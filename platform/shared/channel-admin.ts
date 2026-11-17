@@ -5,7 +5,7 @@
  */
 export const CHANNEL_ADMIN_JOB = 'youtube.channels.admin';
 export const CHANNEL_ADMIN_COMMAND = 'youtube:channels:admin';
-export const CHANNEL_ADMIN_KINDS = ['add-channel', 'add-video', 'add-live', 'set-tags', 'create-tag'] as const;
+export const CHANNEL_ADMIN_KINDS = ['add-channel', 'add-video', 'add-live', 'restore-live', 'set-tags', 'create-tag'] as const;
 export type ChannelAdminKind = typeof CHANNEL_ADMIN_KINDS[number];
 export type ChannelAdminStatus = 'pending' | 'done' | 'failed';
 
@@ -21,6 +21,7 @@ export type ChannelAdminPayload =
   | { kind: 'add-channel'; source: string; tags: number[] }
   | { kind: 'add-video'; source: string; tags: number[] }
   | { kind: 'add-live'; source: string; tags: number[] }
+  | { kind: 'restore-live'; source: string }
   | { kind: 'set-tags'; uId: number; add: number[]; remove: number[] }
   | { kind: 'create-tag'; name: string };
 
@@ -32,6 +33,8 @@ export const CHANNEL_ADMIN_ERRORS = {
   VIDEO_NOT_FOUND: '找不到這部影片，可能已刪除、設為私人或尚未公開',
   VIDEO_NOT_LIVE: '這部影片不是直播或直播預告，請改用加入影片',
   VIDEO_RETIRED: '這場直播已停止追蹤，請先檢查直播頁面的狀態',
+  LIVE_NOT_TRACKED: '找不到這場直播的追蹤紀錄',
+  VIDEO_NOT_ACTIVE: 'YouTube 尚未確認這場直播仍在進行，無法恢復追蹤',
   TAG_NOT_FOUND: '有分類編號不存在',
   TAGS_TOO_LONG: '這個頻道的分類已滿（上限約 20 個）',
   PROVIDER_ERROR: 'YouTube 回應異常，稍後再試',
@@ -121,6 +124,10 @@ export function parsePayload(kind: unknown, value: unknown): ChannelAdminPayload
   if (kind === 'add-channel' || kind === 'add-video' || kind === 'add-live') {
     const source = parseChannelSource(body.source), tags = body.tags === undefined ? [] : tagIdList(body.tags);
     return source && tags && (kind === 'add-channel' || sourceVideoId(source)) ? { kind, source, tags } : null;
+  }
+  if (kind === 'restore-live') {
+    const source = parseChannelSource(body.source);
+    return source && sourceVideoId(source) ? { kind, source } : null;
   }
   if (kind === 'set-tags') {
     const add = body.add === undefined ? [] : tagIdList(body.add), remove = body.remove === undefined ? [] : tagIdList(body.remove);

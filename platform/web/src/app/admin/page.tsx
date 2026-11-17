@@ -13,7 +13,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{add?:st
   <ReaderGate next={next.size?'/admin?'+next:'/admin'} admin><Channels/></ReaderGate>
   <PageMethod>
    <h3 className={methodHeading}>內容工具與頻道管理表</h3>
-   <p>網址查詢與搜尋讀取本站來源資料；「尚未收錄」不代表 YouTube 上不存在。新增操作會先排隊，由工作流程核對 YouTube 資料，通常約 1 分鐘。影片與直播可分別加入，所屬頻道若尚未追蹤會一併納入；頻道標籤可增減，統計與公開報表可能稍後更新。</p>
+   <p>網址查詢與搜尋讀取本站來源資料；「尚未收錄」不代表 YouTube 上不存在。新增操作會先排隊，由工作流程核對 YouTube 資料，通常約 1 分鐘。仍在直播卻已停止追蹤時，可按「恢復追蹤」，由工作流程重新核對後恢復。影片與直播可分別加入，所屬頻道若尚未追蹤會一併納入；頻道標籤可增減，統計與公開報表可能稍後更新。</p>
    <p>列出收錄過的所有頻道，包含已封存、公開頻道列表不再顯示的頻道。預設依 7 天新片由多到少排序；點欄名可改排序，再點一次反向；點表格裡的分類名稱只看該分類，再點一次取消；搜尋、分類與收錄狀態可以一起用，每個選項旁的數字是套用其他條件後剩下的頻道數。</p>
    <dl className={methodList}>
     <dt className={methodTerm}>已封存</dt><dd>頻道已停止收錄（flag_del），歷史影片與報表仍保留。</dd>

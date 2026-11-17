@@ -61,9 +61,9 @@ export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,
   const timer=setTimeout(()=>{void readerFetch<ContentLookup>('/auth/admin/content?'+new URLSearchParams({source}),{signal:controller.signal}).then(value=>{if(seq===sequence.current&&!controller.signal.aborted)setLookup(value);}).catch(e=>{if(!controller.signal.aborted&&seq===sequence.current)setError(accountMessage(e));}).finally(()=>{if(!controller.signal.aborted&&seq===sequence.current)setLoading(false);});},300);
   return()=>{clearTimeout(timer);controller.abort();};
  },[source,refreshKey,check]);
- async function submit(action:'add-channel'|'add-video'|'add-live'){
+ async function submit(action:'add-channel'|'add-video'|'add-live'|'restore-live'){
   if(!source||busy)return;setBusy(true);setError('');setNotice('');
-  try{await submitChannelRequest({kind:action,source,tags:selected} as ChannelAdminPayload);setNotice(`已送出${action==='add-channel'?'加入頻道':action==='add-live'?'加入直播追蹤':'收錄影片'}，等待工作流程核對並套用，通常約 1 分鐘。`);onQueued();}
+  try{await submitChannelRequest((action==='restore-live'?{kind:action,source}:{kind:action,source,tags:selected}) as ChannelAdminPayload);setNotice(`已送出${action==='restore-live'?'恢復直播追蹤':action==='add-channel'?'加入頻道':action==='add-live'?'加入直播追蹤':'收錄影片'}，等待工作流程核對並套用，通常約 1 分鐘。`);onQueued();}
   catch(e){setError(accountMessage(e));}finally{setBusy(false);}
  }
  return <div className="grid items-start gap-6 lg:grid-cols-2"><div className="grid min-w-0 gap-4">
@@ -76,10 +76,11 @@ export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,
    {source&&<div className="grid gap-3">
     <div><h3 className="text-sm font-semibold">選擇要加入的內容</h3><p className="mt-1 text-xs text-zinc-500">加入直播或影片時，會同時加入發布頻道，並套用右側選取的標籤。「只加入頻道」則不會收錄這部內容。</p></div>
     <div className="flex flex-wrap gap-2">
-     {videoId&&<>{!isBroadcast&&<button type="button" className={primary} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.video)} onClick={()=>void submit('add-video')}>{currentLookup?.video?'影片已收錄':'收錄這部影片'}</button>}<button type="button" className={isBroadcast?primary:button} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.live)} onClick={()=>void submit('add-live')}>{currentLookup?.live?(currentLookup.live.retired?'直播已停止追蹤':'直播已追蹤'):currentLookup?.youtube?.broadcast==='live'?'追蹤這場直播':currentLookup?.youtube?.broadcast==='upcoming'?'追蹤直播預告':'加入直播追蹤'}</button></>}
+     {videoId&&<>{!isBroadcast&&<button type="button" className={primary} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.video)} onClick={()=>void submit('add-video')}>{currentLookup?.video?'影片已收錄':'收錄這部影片'}</button>}<button type="button" className={isBroadcast?primary:button} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.live&&!currentLookup.live.retired)} onClick={()=>void submit(currentLookup?.live?.retired?'restore-live':'add-live')}>{currentLookup?.live?(currentLookup.live.retired?'恢復追蹤':'直播已追蹤'):currentLookup?.youtube?.broadcast==='live'?'追蹤這場直播':currentLookup?.youtube?.broadcast==='upcoming'?'追蹤直播預告':'加入直播追蹤'}</button></>}
      <button type="button" className={videoId?button:primary} disabled={busy||loading||Boolean(notice)||Boolean(known)||Boolean(currentLookup?.channel)} onClick={()=>void submit('add-channel')}>{known||currentLookup?.channel?'頻道已加入':videoId?'只加入發布頻道':'加入頻道'}</button>
      {known&&!renderChannelTags&&<button type="button" className={button} onClick={()=>onEdit(known.channelId)}>編輯頻道標籤</button>}
     </div>
+    {currentLookup?.live?.retired&&<p className={quiet}>仍在直播卻停止追蹤時，可點「恢復追蹤」。工作流程確認直播仍在進行後才會恢復，並保留歷史紀錄。</p>}
     {(archived||known?.status==='archived')&&<p className={alert}>此頻道已封存，無法透過這個工具重新加入內容。</p>}
 
    </div>}

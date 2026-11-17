@@ -60,6 +60,17 @@ describe('channel request routes', () => {
     expect(queued).toEqual([{ requestId: ID, kind: 'set-tags', actor: 'user:1', payload: { kind: 'set-tags', uId: 3, add: [5], remove: [] } }]);
   });
 
+  it('queues restoration of the exact example video only for an administrator', async () => {
+    const { store, queued } = memoryChannelStore();
+    const { admin, reader, write } = await setup(store);
+    const body = { requestId: ID, kind: 'restore-live', payload: { source: 'https://www.youtube.com/watch?v=KMMHw8rllic' } };
+    expect((await write(reader, body)).statusCode).toBe(403);
+    expect((await write(admin, { ...body, payload: { source: UC } })).statusCode).toBe(400);
+    expect(queued).toEqual([]);
+    expect((await write(admin, body)).statusCode).toBe(202);
+    expect(queued).toEqual([{ requestId: ID, kind: 'restore-live', actor: 'user:1', payload: { kind: 'restore-live', source: 'https://youtu.be/KMMHw8rllic' } }]);
+  });
+
   it('refuses a write without the CSRF token, from another origin or from a cross-site request, and queues nothing', async () => {
     const { store, queued } = memoryChannelStore();
     const { app, admin, write } = await setup(store);

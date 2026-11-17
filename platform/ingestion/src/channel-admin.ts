@@ -129,6 +129,30 @@ async function addVideo(ctx: SourceJobContext, id: number, payload: Extract<Chan
   return outcome;
 }
 
+/** Explicit restoration keeps the historical row and maximum; only a confirmed active broadcast is eligible. */
+async function restoreLive(ctx: SourceJobContext, id: number, payload: Extract<ChannelAdminPayload, { kind: 'restore-live' }>): Promise<Outcome> {
+  const videoId = sourceVideoId(payload.source)!;
+  const row = await selectOne(ctx.db, 'urt_video_live', { videoId });
+  if (!row) throw new ChannelAdminError('LIVE_NOT_TRACKED', { videoId });
+  const [channels] = await ctx.db.query<RowDataPacket[]>('SELECT u_id, flag_del FROM urt_channel WHERE u_id = ?', [row.u_id]);
+  if (!channels.length) throw new ChannelAdminError('CHANNEL_NOT_FOUND', { videoId });
+  if (Number(channels[0]!.flag_del ?? 0) >= 1) throw new ChannelAdminError('CHANNEL_RETIRED', { videoId });
+  const details = (await ctx.youtube.videoLiveStreamingDetails([videoId])).get(videoId);
+  const count = details?.concurrentViewers;
+  const validCount = (typeof count === 'number' || typeof count === 'string' && /^\d+$/.test(count)) && Number.isSafeInteger(Number(count)) && Number(count) >= 0;
+  const started = typeof details?.actualStartTime === 'string' ? new Date(details.actualStartTime) : null;
+  if (!details || !started || !Number.isFinite(started.getTime()) || started > ctx.now || details.actualEndTime !== undefined || !validCount) throw new ChannelAdminError('VIDEO_NOT_ACTIVE', { videoId });
+  await ctx.assertOwnership();
+  // Leave freshness empty so the live worker records the next history sample. Do not replace logs or reset max_current.
+  const [restored] = await ctx.db.execute<ResultSetHeader>(
+    'UPDATE urt_video_live SET actualStartTime=?, concurrentViewers=?, max_current=GREATEST(COALESCE(max_current,0),?), mtime=NULL, del_flag=NULL WHERE pk=? AND BINARY videoId=BINARY ? AND actualEndTime IS NULL',
+    [taipeiSql(started), Number(count), Number(count), row.pk, videoId]);
+  if (restored.affectedRows !== 1) throw new ChannelAdminError('APPLY_FAILED', { videoId });
+  const outcome = { videoId, restored: Number(row.del_flag ?? 0) >= 1, previousFlag: row.del_flag ?? null, viewers: Number(count) };
+  await finish(ctx.db, id, 'done', null, outcome, ctx.now);
+  return outcome;
+}
+
 const errorCode = (error: unknown): ChannelAdminErrorCode =>
   error instanceof ChannelAdminError ? error.code : error instanceof YoutubeError ? (error.code === 'invalid-response' ? 'CHANNEL_NOT_FOUND' : 'PROVIDER_ERROR') : 'APPLY_FAILED';
 
@@ -153,13 +177,13 @@ export async function channelAdminJob(ctx: SourceJobContext, input: { limit: num
       await ctx.db.beginTransaction();
       let outcome: Outcome;
       try {
-        outcome = payload.kind === 'set-tags' ? await setTags(ctx, id, payload) : payload.kind === 'create-tag' ? await createTag(ctx, id, payload) : payload.kind === 'add-channel' ? await addChannel(ctx, id, payload) : await addVideo(ctx, id, payload);
+        outcome = payload.kind === 'restore-live' ? await restoreLive(ctx, id, payload) : payload.kind === 'set-tags' ? await setTags(ctx, id, payload) : payload.kind === 'create-tag' ? await createTag(ctx, id, payload) : payload.kind === 'add-channel' ? await addChannel(ctx, id, payload) : await addVideo(ctx, id, payload);
         await ctx.db.commit();
       } catch (error) { await ctx.db.rollback().catch(() => undefined); throw error; }
       applied.push({ id, kind, outcome });
     } catch (error) {
       if (isRunStoppingYoutubeError(error)) return { ...summary(), stoppedReason: error.code, remaining: rows.length - applied.length - rejected.length };
-      const code = error instanceof YoutubeError && error.code === 'invalid-response' && (kind === 'add-video' || kind === 'add-live') ? 'PROVIDER_ERROR' : errorCode(error);
+      const code = error instanceof YoutubeError && error.code === 'invalid-response' && (kind === 'add-video' || kind === 'add-live' || kind === 'restore-live') ? 'PROVIDER_ERROR' : errorCode(error);
       await ctx.assertOwnership();
       await finish(ctx.db, id, 'failed', code, error instanceof ChannelAdminError ? error.detail : null, ctx.now);
       rejected.push({ id, kind, code });
