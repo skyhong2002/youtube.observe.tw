@@ -14,6 +14,7 @@ const list=(ids:number[],tag:Names['tag'])=>ids.map(id=>`「${tag(id)}」`).join
 /** What the request asked for, in the words of the page. */
 export function requestSummary(request:ChannelAdminRequest,names:Names):string{
  const p=request.payload;
+ if(p.kind==='restore-live')return `恢復直播追蹤 ${p.source}`;
  if(p.kind==='add-video'||p.kind==='add-live')return `加入${p.kind==='add-live'?'直播':'影片'} ${p.source}${p.tags.length?`，頻道分類 ${list(p.tags,names.tag)}`:''}`;
  if(p.kind==='add-channel')return `新增${sourceVideoId(p.source)?'影片 ':'頻道 '}${p.source}${sourceVideoId(p.source)?' 的頻道':''}${p.tags.length?`，分類 ${list(p.tags,names.tag)}`:''}`;
  if(p.kind==='create-tag')return `新增分類「${p.name}」`;
@@ -26,6 +27,7 @@ export function requestOutcome(request:ChannelAdminRequest):string{
  if(request.status==='pending')return '等待套用，約 1 分鐘內';
  if(request.status==='failed')return request.errorCode?CHANNEL_ADMIN_ERRORS[request.errorCode]:'未能套用';
  const r=request.result??{};
+ if(request.kind==='restore-live')return '已恢復直播追蹤，觀看人數與公開報表將繼續更新';
  if(request.kind==='add-video'||request.kind==='add-live')return `已收錄${request.kind==='add-live'?'直播':'影片'}${typeof r.title==='string'?`「${r.title}」`:''}，公開報表稍後更新`;
  if(request.kind==='add-channel'){const uId=num(r.uId),title=typeof r.title==='string'&&r.title&&typeof r.videoId==='string'?`「${r.title}」`:'';return r.created===false?`已有此頻道${title}${uId?`（#${uId}）`:''}，沒有重複新增`:`已新增${title}${uId?`為 #${uId}`:''}，統計與影片稍後補齊`;}
  if(request.kind==='create-tag'){const id=num(r.tagId);return r.created===false?`已有同名分類${id?`（#${id}）`:''}`:`已建立${id?`，編號 ${id}`:''}`;}

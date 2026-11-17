@@ -113,3 +113,11 @@ Six obsolete jobs are explicit retirements rather than fake runnable workers; se
 Cache validation completed on 2026-10-12: ingestion 58/58 and API 142/142 with their real dedicated MariaDB lanes, no skipped cases; focused cache CLI 3/3 and publication reader 3/3. Jobs/API typechecks pass. Two completed Opus 5.5 reviews informed fixes for lock-loss propagation, null delta semantics, canonical/cache period identities, closed daily/monthly lineage, source caps, partial publication, source freshness, photo retry rotation, and stale predictions. `test/fixtures/channel-prediction-php.json` was generated from the original Laravel private `dailyPredictions` method using its loaded PHP/Carbon dependencies in an ephemeral network-disabled, read-only container (no database). It covers missing observations and an ISO year boundary. Sixteen cache ownership keys plus the two TVBS source variants are implemented; the full 45-job ledger separates the implemented read-only group report from unsupported legacy remote membership sync.
 
 Photo negative observations are separate successful outcomes. Automatic selection rotates attempts and honors a seven-day no-image cooldown or bounded exponential failure backoff; explicit terms are an operator retry. Photos take a dedicated writer lock so network timeouts do not block YouTube source capture. Prediction data unavailability clears prediction columns to NULL and is reported as incomplete coverage; malformed histories are errors. Repeated dates/months are rejected rather than allowing older records to overwrite newer observations.
+
+Administrator content intake supports an explicit `restore-live` request for an existing
+stopped live row. The source worker verifies a current start time, no end time and a
+valid viewer count from YouTube, then clears the retirement flag without replacing the
+row or history. It preserves the maximum and makes the row due for the live poller.
+Missing tracking rows, archived channels and unconfirmed/ended broadcasts are refused;
+ordinary `add-live` requests still cannot reactivate retired rows. Release the worker
+and API support before exposing the new web action; no new table grants are required.

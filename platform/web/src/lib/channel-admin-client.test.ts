@@ -58,3 +58,11 @@ test('refreshing tags preserves the unsaved delta and concurrent channel additio
  assert.deepEqual(rebaseTagDraft([1,2],[1,2],[1,2,4]),[1,2,4]);
  assert.deepEqual(rebaseTagDraft([1,2],[2,3],[2,3]),[2,3]);
 });
+
+
+test('restoration history describes the explicit operation and provider refusal',()=>{
+ const r=set({kind:'restore-live',payload:{kind:'restore-live',source:'https://youtu.be/KMMHw8rllic'}});
+ assert.equal(requestSummary(r,names),'恢復直播追蹤 https://youtu.be/KMMHw8rllic');
+ assert.match(requestOutcome({...r,status:'done'}),/已恢復直播追蹤/);
+ assert.match(requestOutcome({...r,status:'failed',errorCode:'VIDEO_NOT_ACTIVE'}),/無法恢復追蹤/);
+});
