@@ -39,7 +39,13 @@ it('daily trend adds legacy shares and period/metric/group tabs that keep or rep
   expect(d.title).toContain('陣營政黨');expect(d.series.map((s:any)=>s.name)).toEqual(['泛藍','泛白','泛綠','泛紅']);
   expect(d.rows[0]).toMatchObject({total:300,observations:3,viewShare:75,observationShare:75});expect(d.rows[2]).toMatchObject({viewShare:25,observationShare:25});expect(d.rows[1]).toMatchObject({total:null,viewShare:null});
   expect(d.filters.map((f:any)=>f.key)).not.toContain('group');
-  const [period,metric,switches]=d.tabRows;expect(metric.items.map((i:any)=>[i.label,i.active])).toEqual([['正值觀測列數',false],['來源列峰值加總',true]]);expect(period.items.map((i:any)=>i.label)).toEqual(['一週','十天','一個月','一季']);expect(period.items.some((i:any)=>i.active)).toBe(false);
+  const [period,metric,switches]=d.tabRows;expect(metric.items.map((i:any)=>[i.label,i.active])).toEqual([['直播影片數',false],['最高線上人數總合',true]]);expect(period.items.map((i:any)=>i.label)).toEqual(['一週','十天','一個月','一季']);expect(period.items.some((i:any)=>i.active)).toBe(false);
+  expect(d.columns.filter((c:any)=>['total','observations','perObservation','observationShare','viewShare'].includes(c.key)).map((c:any)=>c.label)).toEqual(['最高線上人數總合','直播影片數','平均每部最高線上人數','直播影片數占比','最高線上人數總合占比']);
+  expect(d.series[0].unit).toBe('最高線上人數總合／日');
+  expect(d.notes.join(' ')).toContain('同一影片跨日或有重複記錄時，會分別計入');expect(d.notes.join(' ')).toContain('不代表同一時刻的總在線人數');
+  const countResponse=await app.inject('/api/v1'+metric.items[0].href+'&today=1');expect(countResponse.statusCode).toBe(200);const count=countResponse.json().data;
+  expect(count.tabRows[1].items.map((i:any)=>[i.label,i.active])).toEqual([['直播影片數',true],['最高線上人數總合',false]]);expect(count.series[0].unit).toBe('直播影片數／日');expect(count.rows).toEqual(d.rows);expect(count.series[0].points.at(-1)).toEqual({time:'2026-10-11',value:0});
+  const total=(await app.inject('/api/v1/live/trends/daily?from=2026-10-10&to=2026-10-11&today=1')).json().data;expect(total.series[0].points.at(-1)).toEqual({time:'2026-10-11',value:43});
   expect(period.items[2].href).toBe('/live/trends/daily?group=party&type=total_views&days=30');
   const talk=switches.items.find((i:any)=>i.label==='談話立場');expect(talk.href).toBe('/live/trends/daily?from=2026-10-10&to=2026-10-11&group=talk&type=total_views');
   const week=(await app.inject('/api/v1/live/trends/daily')).json().data;expect(week.tabRows[0].items[0].active).toBe(true);
