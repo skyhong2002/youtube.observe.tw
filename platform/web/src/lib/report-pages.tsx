@@ -15,6 +15,8 @@ import { TagFilters } from '@/components/TagFilters';
 import { VideoAnalytics } from '@/components/VideoAnalytics';
 import { PromptPreview } from '@/components/PromptPreview';
 import { LiveWall } from '@/components/LiveWall';
+import { LiveStreamNavigation } from '@/components/LiveStreamNavigation';
+import { UpcomingLive } from '@/components/UpcomingLive';
 import { AiDailyBoard, aiDailyTitle, AI_DAILY_NETWORK_NOTES } from '@/components/AiDailyBoard';
 import { AiHoursBoard } from '@/components/ai/AiHoursBoard';
 import { AiPeriodsBoard } from '@/components/ai/AiPeriodsBoard';
@@ -35,6 +37,7 @@ import {
     type VideoCollection,
     type VideoData,
     type LiveRow,
+    type UpcomingLiveData,
     type AiDaysData,
     type TagRow,
     type KeywordRow,
@@ -168,10 +171,16 @@ async function ReportBody({
             </>
         );
     }
+    if (route.kind === "live-upcoming") {
+        const result = await api<UpcomingLiveData>(route.apiPath);
+        return result.ok
+            ? <UpcomingLive data={result.response.data} meta={result.response.meta} />
+            : <><LiveStreamNavigation current="upcoming" /><Failure status={result.status} title={route.title} /></>;
+    }
     if (route.kind === "live") {
         const result = await api<Collection<LiveRow>>(route.apiPath, search);
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <><LiveStreamNavigation current="current" /><Failure status={result.status} title={route.title} /></>;
         const { data, meta } = result.response;
         // The live list grows by scrolling up to the API's page cap; offset pages remain for longer lists and old links.
         const liveScrollNext = data.offset === 0 && data.total !== null && data.rows.length < data.total && data.limit < LIVE_SCROLL_MAX
@@ -186,6 +195,7 @@ async function ReportBody({
                     lead={liveScopeLead(search)}
                     meta={meta}
                 />
+                <LiveStreamNavigation current="current" />
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
                 <Tabs items={liveViewTabs(search)} active={path} label="直播排行範圍" />

@@ -5,6 +5,7 @@ import {safeReportHref,reportLinkPrefetch} from '@/lib/report-contract';
 import {topicVideoIds} from '@/lib/topic-video';
 import {coverageFigures} from '@/lib/topic-coverage';
 import {DataNotice,Unavailable} from '@/components/ReportUI';
+import {LiveStreamNavigation} from '@/components/LiveStreamNavigation';
 import Masthead,{mastheadCanvases} from './Masthead';
 import PageMethod from '@/components/PageMethod';
 import MethodLink from '@/components/MethodLink';
@@ -52,10 +53,11 @@ function TopicReferences({topic}:{topic:TopicRow}){const f=coverageFigures(topic
 /** Shared by the ISR entry (/render-isr/home/current, failures throw) and the dynamic fallback at /. */
 export default async function HomePage(){
  // Pictures are optional: any failure (including ISR's thrown reads) leaves the cloud as words.
- const [result,illustrations]=await Promise.all([api<HomeData>('home'),api<unknown>('keywords/illustrations',{},{optional:true}).catch(()=>null)]);if(!result.ok)return <Unavailable status={result.status} title="有影儀表板"/>;
+ const [result,illustrations]=await Promise.all([api<HomeData>('home'),api<unknown>('keywords/illustrations',{},{optional:true}).catch(()=>null)]);if(!result.ok)return <><LiveStreamNavigation/><Unavailable status={result.status} title="有影儀表板"/></>;
  const pictures=cloudPictures(illustrations?.ok?illustrations.response.data:null);
  const {data,meta}=result.response,discovery=data.exploration,lead=data.events[0],rest=data.events.slice(1,5),edition=mastheadEdition(meta.updatedAt,data.aiDate),keywordViews:KeywordView[]=KEYWORD_WINDOWS.map(({value,label})=>({window:value,label,fixture:meta.dataset==='fixture',...keywordView(discovery,value)})),categories=discovery.categories.status==='available'?discovery.categories.rows:[],otherCategories=categories.slice(3),categoryBand=homeCategoryBandState(discovery.categories.status),maxCategoryViews=Math.max(1,...categories.map(r=>r.weeklyViews)),leadChannels=lead?[...new Map(lead.evidence.filter(e=>Number.isSafeInteger(e.channelId)&&e.channelId>0).map(e=>[e.channelId,e])).values()].slice(0,3):[];
  return <div className={styles.home}><div className={styles.main}>
+  <LiveStreamNavigation/>
   <KeywordWindowProvider>
   <Masthead edition={edition} cloud={<div id="home-keyword-cloud">{keywordViews.map(view=><KeywordWindowPane key={view.window} window={view.window} region className="contents"><KeywordCloud view={view} pictures={pictures}/></KeywordWindowPane>)}</div>} caption={<section className={styles.cloudCaption} aria-labelledby="home-cloud-heading"><h2 id="home-cloud-heading">關鍵字文字雲</h2><KeywordWindowSwitch name="home-keyword-window-cloud" className=""/>{keywordViews.map(view=><KeywordWindowPane key={view.window} window={view.window}><KeywordCloudNote view={view}/></KeywordWindowPane>)}</section>}/>
   <DataNotice meta={meta}/>
