@@ -24,6 +24,7 @@ import { registerMayorPerson } from './reports/mayor-person.js';
 import { registerLiveWall } from './reports/live-wall.js';
 import { registerComparisons } from './reports/comparison.js';
 import { registerLiveExtra } from './reports/live-extra.js';
+import { upcomingLive } from './reports/live-upcoming.js';
 import { registerLegacyApi } from './legacy/index.js';
 import { registerAuthors } from './reports/author.js';
 import { registerAspects } from './reports/aspects.js';
@@ -53,7 +54,7 @@ import { sqlKeywordWindowStore } from './reports/home-keyword-store.js';
 import type { KeywordWindows } from './reports/home-exploration.js';
 export const routeRegistry = [
     '/home', '/channels', '/channels/:id', '/channels/:id/videos', '/videos', '/videos/:id', '/videos/:id/tags',
-    '/live/current', '/tags', '/tags/:id/channels', '/tags/:id/videos', '/ai/days', '/ai/events/:id', '/vocabulary', '/keywords',
+    '/live/current', '/live/upcoming', '/tags', '/tags/:id/channels', '/tags/:id/videos', '/ai/days', '/ai/events/:id', '/vocabulary', '/keywords',
 ] as const;
 interface AppOptions {
     rankingPools?:RankedPoolClient|false;
@@ -194,6 +195,7 @@ export function buildApp(options: AppOptions = {}) {
     register('/videos/:id', (p) => service.video(videoId(p.id)));
     register('/videos/:id/tags', (p) => videoTagEvidence(reader, videoId(p.id)));
     register('/live/current', (_p, q) => service.live(q));
+    register('/live/upcoming', () => upcomingLive(reader, clock()));
     register('/tags', (_p, q) => service.tags(q));
     register('/tags/:id/channels', (p, q) => service.channels({ ...q, tagid: mergeTagId(q.tagid, positiveId(p.id)) }, 'tag'));
     register('/tags/:id/videos', (p, q) => service.videos({ ...q, tagid: mergeTagId(q.tagid, positiveId(p.id)) },'taxonomy'));
