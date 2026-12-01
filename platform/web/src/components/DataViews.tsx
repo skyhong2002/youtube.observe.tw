@@ -223,7 +223,7 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
                             <td className={table.lead}>
                               {/* The live title identifies the video; channel attribution stays in its own column. */}
                               <div className={videoLead}>
-                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
+                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
                                 <span className={`${table.leadExtra} shrink-0`}><LivePreviewThumb videoId={row.id} title={row.title||row.channelTitle||row.id}/></span>
                                 <Link className={`${liveVideoName} font-medium hover:underline`}
                                     title={[row.channelTitle, row.title].filter(Boolean).join(" · ") || undefined}

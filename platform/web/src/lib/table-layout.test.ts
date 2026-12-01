@@ -163,7 +163,7 @@ test('live phone title wraps below its thumbnail; rank stays desktop-only and at
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1 \[&amp;_td\]:align-middle/);
- assert.match(html,new RegExp(`<div class="${escape(videoLead)}"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-400">01</span>`));
+ assert.match(html,new RegExp(`<div class="${escape(videoLead)}"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">01</span>`));
  assert.match(html,liveThumb);
  // The thumbnail identifies the video; full titles wrap on phones and the tooltip keeps attribution.
  assert.match(html,new RegExp(`${anchor({class:liveVideoName,title:`來源頻道 · ${longTitle}`,href:'/videos/AbCdEfGh123'})}${longTitle}</a>`));
