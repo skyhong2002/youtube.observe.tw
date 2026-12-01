@@ -60,6 +60,9 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
             ['FutureCase5', '2026-10-11 18:00:00', null, null, null],
             ['FutureCase6', '2026-10-18 18:00:01', null, null, null],
             ['FutureCase7', null, null, null, null],
+            ...Array.from({length: 51}, (_, i) => [
+                'Bad!' + String(i).padStart(7, '0'), '2026-10-11 18:30:00', null, null, null,
+            ] as const),
         ];
         try {
             for (const [id, scheduledAt, startedAt, endedAt, retired] of scheduled) {

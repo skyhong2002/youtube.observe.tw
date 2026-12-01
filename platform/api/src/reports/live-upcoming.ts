@@ -5,6 +5,8 @@ import {taipeiSql, text, timestamp} from './normalize.js';
 
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const LIMIT = 50;
+const VIDEO_ID_PATTERN = '^[A-Za-z0-9_-]{11}$';
+const videoIdPattern = new RegExp(VIDEO_ID_PATTERN);
 
 export async function upcomingLive(reader: Reader, now: Date): Promise<UpcomingLiveData> {
     const through = new Date(+now + WINDOW_MS);
@@ -22,6 +24,8 @@ export async function upcomingLive(reader: Reader, now: Date): Promise<UpcomingL
               AND l.scheduledStartTime <= ${taipeiSql(through)}
               AND l.actualStartTime IS NULL AND l.actualEndTime IS NULL
               AND COALESCE(l.del_flag, 0) = 0
+              AND OCTET_LENGTH(l.videoId) = 11
+              AND BINARY l.videoId REGEXP BINARY ${VIDEO_ID_PATTERN}
             ORDER BY l.scheduledStartTime, l.pk
             LIMIT ${LIMIT + 1}
         ) l
@@ -39,7 +43,7 @@ export async function upcomingLive(reader: Reader, now: Date): Promise<UpcomingL
         rows: rows.slice(0, LIMIT).flatMap(row => {
             const id = text(row.videoId);
             const scheduledAt = timestamp(row.scheduledStartTime);
-            return /^[A-Za-z0-9_-]{11}$/.test(id) && scheduledAt ? [{
+            return videoIdPattern.test(id) && scheduledAt ? [{
                 id, scheduledAt,
                 title: text(row.title).trim() || '直播標題尚未取得',
                 channelTitle: text(row.channelTitle).trim() || '頻道名稱尚未取得',

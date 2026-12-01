@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -30,4 +31,9 @@ test('the schedule resolves through the public report path with the live data ca
     assert.deepEqual(publicRenderDecision(url, 'GET'), {kind: 'render', target: null, eligible: 'report'});
     url.searchParams.set('q', 'test');
     assert.deepEqual(publicRenderDecision(url, 'GET'), {kind: 'render', target: 'filtered', eligible: null});
+});
+
+test('the static gateway fallback also links to upcoming streams', () => {
+    const fallback = readFileSync(new URL('../../public/errors/unavailable.html', import.meta.url), 'utf8');
+    assert.match(fallback, /<a href="\/live\/upcoming">直播預告<\/a>/);
 });
