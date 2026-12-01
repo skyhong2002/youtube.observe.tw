@@ -17,22 +17,20 @@ export type ErrorBoundaryProps = {
 
 /** Shared body of the app's error.tsx boundaries. The raw error and its digest are never rendered.
  * `back` adds a nearer way out (a report family's listing) before the link to the home page. */
-export function ErrorRecovery({ reset, retry: nextRetry, unstable_retry, back }: ErrorBoundaryProps & { back?: { href: string; label: string } | null }) {
+export function ErrorRecovery({ reset, retry: nextRetry, unstable_retry, back, navigation }: ErrorBoundaryProps & {
+    back?: { href: string; label: string } | null;
+    navigation?: React.ReactNode;
+}) {
     // Server data must be re-read: prefer Next's retry, else reload instead of a client-only reset.
     const retry = nextRetry ?? unstable_retry ?? (() => (typeof window === "undefined" ? reset?.() : window.location.reload()));
-    return <AutoRetry retry={retry} actions={<>
+    return <RecoveryFrame>{navigation}<AutoRetry retry={retry} actions={<>
         <button type="button" className={ui.primary} onClick={retry}>重新讀取這一頁</button>
         {back && <a className={statusSecondary} href={back.href}>回到{back.label}</a>}
         <a className={statusSecondary} href="/">回到總覽</a>
-    </>} />;
+    </>} /></RecoveryFrame>;
 }
 
-/** Heading, text and countdown live in their own component so ErrorRecovery itself stays hook-free. While an
- * automatic re-read is pending the page says it is still being prepared, so a cold first load does not
- * read as a broken site; once the automatic tries are used up it says the data cannot be read. */
-function AutoRetry({ retry, actions }: { retry: () => void; actions: React.ReactNode }) {
-    const [countdown, setCountdown] = useState<number | null>(null), retryRef = useRef(retry);
-    retryRef.current = retry;
+function RecoveryFrame({ children }: { children: React.ReactNode }) {
     useLayoutEffect(() => {
         const main = document.getElementById("main");
         const url = window.location.href;
@@ -46,6 +44,13 @@ function AutoRetry({ retry, actions }: { retry: () => void; actions: React.React
             });
         };
     }, []);
+    return <>{children}</>;
+}
+
+/** While a re-read is pending the page explains the wait, then shows an error when retries run out. */
+function AutoRetry({ retry, actions }: { retry: () => void; actions: React.ReactNode }) {
+    const [countdown, setCountdown] = useState<number | null>(null), retryRef = useRef(retry);
+    retryRef.current = retry;
     useEffect(() => {
         const key = `auto-retry:${window.location.pathname}${window.location.search}`;
         let tries = 0;

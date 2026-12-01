@@ -6,5 +6,5 @@ import { usePathname } from "next/navigation";
  * 503). The failure still throws server-side so nothing is cached; the raw error and its
  * digest are never rendered. Report pages have their own boundary (ReportError). */
 export default function ErrorPage(props: ErrorBoundaryProps) {
-    return <>{usePathname() === '/' && <LiveStreamNavigation />}<ErrorRecovery {...props} /></>;
+    return <ErrorRecovery {...props} navigation={usePathname() === '/' && <LiveStreamNavigation />} />;
 }

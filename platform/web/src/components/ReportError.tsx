@@ -9,5 +9,5 @@ import { LiveStreamNavigation } from "./LiveStreamNavigation";
 export function ReportError(props: ErrorBoundaryProps) {
     const path = usePathname();
     const live = path === '/live/current' ? 'current' : path === '/live/upcoming' ? 'upcoming' : null;
-    return <>{live && <LiveStreamNavigation current={live} />}<ErrorRecovery {...props} back={live ? null : reportFamilyIndex(path)} /></>;
+    return <ErrorRecovery {...props} navigation={live && <LiveStreamNavigation current={live} />} back={live ? null : reportFamilyIndex(path)} />;
 }
