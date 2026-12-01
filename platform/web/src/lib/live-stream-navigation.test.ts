@@ -33,7 +33,9 @@ test('the schedule resolves through the public report path with the live data ca
     assert.deepEqual(publicRenderDecision(url, 'GET'), {kind: 'render', target: 'filtered', eligible: null});
 });
 
-test('the static gateway fallback also links to upcoming streams', () => {
+test('the gateway fallback shortcuts match both canonical live destinations', () => {
     const fallback = readFileSync(new URL('../../public/errors/unavailable.html', import.meta.url), 'utf8');
+    assert.match(fallback, /<a href="\/live\/current">即時直播<\/a>/);
     assert.match(fallback, /<a href="\/live\/upcoming">直播預告<\/a>/);
+    assert.equal([...fallback.matchAll(/<a href="\/live\/current\?or=1,2,12,13,14,81">直播<\/a>/g)].length, 2);
 });

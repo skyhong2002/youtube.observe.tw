@@ -21,7 +21,11 @@ export function ErrorRecovery({ reset, retry: nextRetry, unstable_retry, back }:
     // Server data must be re-read: prefer Next's retry, else reload instead of a client-only reset.
     const retry = nextRetry ?? unstable_retry ?? (() => (typeof window === "undefined" ? reset?.() : window.location.reload()));
     return <AutoRetry retry={retry} actions={<>
-        <button type="button" className={ui.primary} onClick={retry}>重新讀取這一頁</button>
+        <button type="button" className={ui.primary} onClick={event => {
+            // The retry button is replaced on recovery. Keep focus in the persistent landmark.
+            event.currentTarget.closest<HTMLElement>("#main")?.focus({preventScroll: true});
+            retry();
+        }}>重新讀取這一頁</button>
         {back && <a className={statusSecondary} href={back.href}>回到{back.label}</a>}
         <a className={statusSecondary} href="/">回到總覽</a>
     </>} />;

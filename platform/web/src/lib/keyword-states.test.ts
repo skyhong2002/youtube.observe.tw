@@ -180,11 +180,15 @@ test('error fallback never shows the raw error or digest, never claims zero, and
  assert.match(markup,/<button type="button" class="[^"]*dark:bg-brand-600[^"]*">重新讀取這一頁<\/button>/);assert.match(markup,/href="\/"/);
  const calls:string[]=[];
  // app/error.tsx passes its props straight to the shared ErrorRecovery body, whose button is read here.
- const click=(props:Parameters<typeof ErrorPage>[0])=>(findElement(ErrorRecovery(props),'button')!.props.onClick as ()=>void)();
+ const retryEvent={currentTarget:{closest:(selector:string)=>{
+  assert.equal(selector,'#main');
+  return {focus:(options:FocusOptions)=>{assert.deepEqual(options,{preventScroll:true});calls.push('focus');}};
+ }}};
+ const click=(props:Parameters<typeof ErrorPage>[0])=>(findElement(ErrorRecovery(props),'button')!.props.onClick as (event:typeof retryEvent)=>void)(retryEvent);
  // Next 16.3 passes the stable `retry`; it wins over the 16.2 name and the client-only reset.
  click({error,retry:()=>calls.push('retry'),unstable_retry:()=>calls.push('unstable'),reset:()=>calls.push('reset')});
  click({error,unstable_retry:()=>calls.push('unstable'),reset:()=>calls.push('reset')});
- assert.deepEqual(calls,['retry','unstable']);
+ assert.deepEqual(calls,['focus','retry','focus','unstable']);
  // Report segments (ReportError) add their family's listing before the home link; the root page has none.
  const report=renderToStaticMarkup(createElement(ErrorRecovery,{error,back:{href:'/channels',label:'頻道觀測'}}));
  assert.match(report,/<a [^>]*href="\/channels"[^>]*>回到頻道觀測<\/a><a [^>]*href="\/"[^>]*>回到總覽<\/a>/);
