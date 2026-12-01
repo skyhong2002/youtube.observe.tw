@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reportStyle as ui } from "../lib/report-styles";
 import { StatusCard, statusSecondary } from "./StatusCard";
 /** A cold page usually times out while the API is still computing it; that result is then cached, so a
@@ -21,11 +21,7 @@ export function ErrorRecovery({ reset, retry: nextRetry, unstable_retry, back }:
     // Server data must be re-read: prefer Next's retry, else reload instead of a client-only reset.
     const retry = nextRetry ?? unstable_retry ?? (() => (typeof window === "undefined" ? reset?.() : window.location.reload()));
     return <AutoRetry retry={retry} actions={<>
-        <button type="button" className={ui.primary} onClick={event => {
-            // The retry button is replaced on recovery. Keep focus in the persistent landmark.
-            event.currentTarget.closest<HTMLElement>("#main")?.focus({preventScroll: true});
-            retry();
-        }}>重新讀取這一頁</button>
+        <button type="button" className={ui.primary} onClick={retry}>重新讀取這一頁</button>
         {back && <a className={statusSecondary} href={back.href}>回到{back.label}</a>}
         <a className={statusSecondary} href="/">回到總覽</a>
     </>} />;
@@ -37,6 +33,19 @@ export function ErrorRecovery({ reset, retry: nextRetry, unstable_retry, back }:
 function AutoRetry({ retry, actions }: { retry: () => void; actions: React.ReactNode }) {
     const [countdown, setCountdown] = useState<number | null>(null), retryRef = useRef(retry);
     retryRef.current = retry;
+    useLayoutEffect(() => {
+        const main = document.getElementById("main");
+        const url = window.location.href;
+        return () => {
+            // Capture focus before React removes the fallback, then inspect the committed DOM.
+            const focused = document.activeElement;
+            if (!focused || !main?.contains(focused)) return;
+            queueMicrotask(() => {
+                if (!focused.isConnected && main.isConnected && window.location.href === url &&
+                    document.activeElement === document.body) main.focus({ preventScroll: true });
+            });
+        };
+    }, []);
     useEffect(() => {
         const key = `auto-retry:${window.location.pathname}${window.location.search}`;
         let tries = 0;

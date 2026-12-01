@@ -199,8 +199,8 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
                 <span className="absolute left-1 top-1 rounded bg-brand-600 px-1 text-xs font-semibold leading-4 text-white">{String(offset+index+1).padStart(2,'0')}</span>
               </Link>
               <div className="min-w-0 flex-1">
-                <Link className="block whitespace-normal break-words text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title||"直播標題尚未取得"}</Link>
-                <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400"><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/></div>
+                <Link className="block min-h-6 whitespace-normal break-words text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title||"直播標題尚未取得"}</Link>
+                <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400 [&_a]:min-h-6"><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/></div>
               </div>
             </div>
             <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
