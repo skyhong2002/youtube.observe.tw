@@ -146,6 +146,20 @@ body {
     line-height: 1.5;
 }
 
+.skip-link {
+    position: fixed;
+    top: -100px;
+    left: 1rem;
+    z-index: 2;
+    padding: 1rem;
+    background: var(--panel);
+    color: var(--fg);
+}
+
+.skip-link:focus {
+    top: 0.5rem;
+}
+
 /* The checkbox behind the theme switch: hidden, but still reachable by keyboard. */
 .theme-input {
     position: absolute;
@@ -178,6 +192,15 @@ body {
     flex: none;
     padding: 0.25rem 0;
     color: var(--fg);
+}
+
+.bar-inner > .brand {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.bar-inner .wordmark {
+    max-width: 100%;
 }
 
 /* The same eight sections as the site header: a row on wide screens, a no-script <details> menu on phones. */
