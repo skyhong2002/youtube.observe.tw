@@ -59,21 +59,48 @@ describe('draining notices', () => {
   const NOW = 1_800_000_000_000, MIN = 60000;
   type Row = { id: number; channel_id: string; video_id: string };
   type Seen = { sql?: string; params?: unknown[]; inserts: { table: string; row: Record<string, unknown> }[] };
-  /** Answers the drain's reads and records the rows publishUploads inserts. Only channel A and B are active. */
-  function fakeDb(rows: Row[], known: string[], seen: Seen = { inserts: [] }) {
+  /** Stores rows across drains so a retry sees the writes that survived a fixture failure. */
+  function fakeDb(rows: Row[], known: string[], seen: Seen = { inserts: [] }, failOnceAt?: string) {
+    type StoredRow = Record<string, unknown> & { pk: number };
+    const videos = new Map<string, StoredRow>(), schedules = new Map<string, StoredRow>(), live = new Map<string, StoredRow>();
+    const tables: Record<string, Map<string, StoredRow>> = { urt_video: videos, urt_video_schedule: schedules, urt_video_live: live };
+    let pk = 0;
+    for (const id of known) {
+      videos.set(id, { pk: ++pk, videoId: id });
+      schedules.set(id, { pk: ++pk, videoId: id });
+    }
     return {
       async query(sql: string, params: unknown[] = []) {
         if (sql.includes('FROM ts_websub_events')) { seen.sql = sql; seen.params = params; const after = sql.includes('id > ?') ? Number(params[0]) : 0; return [rows.filter(r => r.id > after)]; }
-        if (sql.includes('SELECT videoId FROM urt_video')) return [(params[0] as string[]).filter(id => known.includes(id)).map(videoId => ({ videoId }))];
+        if (sql === 'SELECT videoId FROM urt_video WHERE videoId IN (?)') return [(params[0] as string[]).filter(id => videos.has(id)).map(videoId => ({ videoId }))];
+        if (sql.includes('FROM urt_video v')) return [(params[0] as string[]).flatMap(videoId => {
+          const row = videos.get(videoId);
+          return row ? [{ ...row, schedulePk: schedules.get(videoId)?.pk ?? null, livePk: live.get(videoId)?.pk ?? null }] : [];
+        })];
         if (sql.includes('FROM urt_channel')) return [(params[0] as string[]).filter(id => id === A || id === B).map(youtube_id => ({ u_id: youtube_id === A ? 7 : 8, youtube_id }))];
-        if (sql.startsWith('SELECT * FROM')) return [[]];
+        const select = /^SELECT \* FROM `(\w+)`/.exec(sql);
+        if (select) {
+          const row = tables[select[1]!]!.get(String(params[0]));
+          return [row ? [row] : []];
+        }
         throw new Error('unexpected query ' + sql);
       },
       async execute(sql: string, params: unknown[]) {
+        const update = /^UPDATE `(\w+)` SET (.*?) WHERE `pk` <=> \?$/.exec(sql);
+        if (update) {
+          const row = [...tables[update[1]!]!.values()].find(row => row.pk === params.at(-1));
+          if (!row) throw new Error('update did not match a stored row');
+          for (const [i, column] of [...update[2]!.matchAll(/`(\w+)` = \?/g)].entries()) row[column[1]!] = params[i];
+          return [{ affectedRows: 1 }];
+        }
         const match = /^INSERT INTO `(\w+)` \((.*?)\)/.exec(sql);
         if (!match) throw new Error('unexpected write ' + sql);
+        const table = match[1]!;
+        if (table === failOnceAt) { failOnceAt = undefined; throw new Error('fixture write interrupted'); }
         const columns = match[2]!.split(', ').map(c => c.replace(/`/g, ''));
-        seen.inserts.push({ table: match[1]!, row: Object.fromEntries(columns.map((c, i) => [c, params[i]])) });
+        const row = Object.fromEntries(columns.map((c, i) => [c, params[i]]));
+        tables[table]!.set(String(row.videoId), { ...row, pk: ++pk });
+        seen.inserts.push({ table, row });
         return [{ affectedRows: 1 }];
       },
     } as unknown as Connection;
@@ -96,6 +123,50 @@ describe('draining notices', () => {
     expect(hashes[websubKeys.stats]).toEqual({ drained: '6', ignored: '1', watched: '3', published: '2', published_live: '1', unavailable: '1', lookups: '1' });
     expect(strings[websubKeys.cursor]).toBe('106');
     expect(strings[websubKeys.lookup]).toBe(String(NOW));
+  });
+  it.each(['urt_video_schedule', 'urt_video_live'])('replays an upload interrupted at %s before discarding its watch', async failedTable => {
+    const videoId = 'zpqFQ8ilYD0', seen: Seen = { inserts: [] }, asked: string[][] = [];
+    const rows = notices([A, videoId]);
+    const { redis, hashes, strings } = fakeRedis({}, { [websubKeys.cursor]: '100' });
+    const db = fakeDb(rows, [], seen, failedTable);
+    await expect(drainNotices(db, redis, owner, lookupOf([video(videoId, A, 'upcoming')], asked), NOW))
+      .rejects.toThrow('fixture write interrupted');
+    expect(strings[websubKeys.cursor]).toBe('100');
+    expect(seen.inserts.map(row => row.table)).toEqual(failedTable === 'urt_video_live' ? ['urt_video', 'urt_video_schedule'] : ['urt_video']);
+
+    // The cursor may move during the quota cooldown because the live upload's watch is already durable.
+    const waiting = await drainNotices(db, redis, owner, lookupOf([], asked), NOW + 2 * MIN);
+    expect(waiting).toMatchObject({ ignored: 0, watching: 1, lookups: { attempted: 0 } });
+    expect(hashes[websubKeys.watch]?.[videoId]).toBe(`${A}|${NOW}|0|0|live`);
+    expect(strings[websubKeys.cursor]).toBe('101');
+
+    // The original API observation is still evidence of a broadcast after its live status changes.
+    const repaired = await drainNotices(db, redis, owner, lookupOf([video(videoId, A)], asked), NOW + 4 * MIN);
+    expect(repaired).toMatchObject({ watching: 0, lookups: { published: 1, live: 1 } });
+    expect(asked).toEqual([[videoId], [videoId]]);
+    expect(seen.inserts.map(row => row.table)).toEqual(['urt_video', 'urt_video_schedule', 'urt_video_live']);
+    expect(hashes[websubKeys.watch]).toEqual({});
+
+    rows.push({ id: 102, channel_id: A, video_id: videoId });
+    expect(await drainNotices(db, redis, owner, lookupOf([], asked), NOW + 8 * MIN))
+      .toMatchObject({ ignored: 1, lookups: { attempted: 0 } });
+    expect(strings[websubKeys.cursor]).toBe('102');
+  });
+
+  it.each([
+    { failedTable: 'urt_video_schedule', live: false },
+    { failedTable: 'urt_video_live', live: true },
+  ])('recovers a legacy partial upload missing $failedTable', async ({ failedTable, live }) => {
+    const videoId = 'zpqFQ8ilYD0', seen: Seen = { inserts: [] };
+    const { redis, hashes } = fakeRedis({}, { [websubKeys.cursor]: '100' });
+    const db = fakeDb(notices([A, videoId]), [], seen, failedTable);
+    const item = video(videoId, A);
+    if (live) item.thumbnails += '?v=ee';
+    await expect(drainNotices(db, redis, owner, lookupOf([item]), NOW)).rejects.toThrow('fixture write interrupted');
+    delete hashes[websubKeys.watch]?.[videoId];
+    expect(await drainNotices(db, redis, owner, lookupOf([video(videoId, A)]), NOW + 4 * MIN))
+      .toMatchObject({ ignored: 0, lookups: { published: 1, live: Number(live) } });
+    expect(seen.inserts.map(row => row.table)).toEqual(['urt_video', 'urt_video_schedule', ...(live ? ['urt_video_live'] : [])]);
   });
   it('never moves channels in the general discovery queue', async () => {
     const { redis } = fakeRedis(), db = fakeDb(notices([A, 'zpqFQ8ilYD0']), []);

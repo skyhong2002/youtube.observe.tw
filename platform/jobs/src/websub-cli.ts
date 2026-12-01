@@ -4,7 +4,7 @@ import type { Connection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { connectDatabase, withWriterLock } from './database.js';
 import { assertExecute, executionPolicy } from './policy.js';
 import { workflowShutdownSignal } from '../../shared/shutdown.js';
-import { isLiveCandidate, MysqlQuotaLedger, publishUploads, YoutubeDataApiClient, YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
+import { isLiveCandidate, isLiveThumbnail, MysqlQuotaLedger, publishUploads, YoutubeDataApiClient, YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
 import { youtubeQuotaOptions, youtubeRetryOptions } from './youtube-cli.js';
 import {
   WEBSUB_CHANNEL_ID, WEBSUB_COMMAND, WEBSUB_VIDEO_ID, WEBSUB_HUB_URL, WEBSUB_JOB, WEBSUB_LEASE_SECONDS, callbackUrl, hubSecret, websubKeys, websubSecret, websubTopic,
@@ -47,18 +47,18 @@ export async function scopedChannels(db: Connection, tagIds: number[]) {
 
 /** Looks up notified videos by id; `null` when the job has no YouTube access (no key configured). */
 export type VideoLookup = ((videoIds: string[]) => Promise<PlaylistItem[]>) | null;
-type Watched = { channelId: string; first: number; last: number; checks: number };
-/** `<channelId>|<firstSeenMs>|<lastCheckMs>|<checks>`; entries written before 2026-10-30 carried bumps in the last field. */
+type Watched = { channelId: string; first: number; last: number; checks: number; requireLiveRow?: boolean };
+/** The optional fifth field records live-row intent before publication. Older watch entries have four fields. */
 function parseWatch(value: string): Watched | null {
-  const [channelId = '', first, last, checks] = value.split('|');
+  const [channelId = '', first, last, checks, publication] = value.split('|');
   const numbers = [first, last, checks].map(Number);
-  return WEBSUB_CHANNEL_ID.test(channelId) && numbers.every(n => Number.isSafeInteger(n) && n >= 0) ? { channelId, first: numbers[0]!, last: numbers[1]!, checks: numbers[2]! } : null;
+  return WEBSUB_CHANNEL_ID.test(channelId) && numbers.every(n => Number.isSafeInteger(n) && n >= 0) ? { channelId, first: numbers[0]!, last: numbers[1]!, checks: numbers[2]!, requireLiveRow: publication === 'live' } : null;
 }
-const watchValue = (w: Watched) => `${w.channelId}|${w.first}|${w.last}|${w.checks}`;
+const watchValue = (w: Watched) => `${w.channelId}|${w.first}|${w.last}|${w.checks}${w.requireLiveRow ? '|live' : ''}`;
 
 /**
- * Turn pushed notices into stored videos without spending general discovery slots. A notice for a video we already hold
- * is a metadata edit and is ignored. An unknown video is watched and looked up by id with videos.list: one quota unit
+ * Turn pushed notices into stored videos without spending general discovery slots. Metadata edits for fully stored
+ * videos are ignored. An unknown or partially stored video is watched and looked up by id with videos.list: one quota unit
  * covers up to 50 notified videos across channels, where reading each channel's uploads playlist would cost one unit per
  * channel. Found videos are written exactly like an uploads sweep writes them (urt_video, urt_video_schedule and, for
  * live or upcoming broadcasts, urt_video_live), so live.poll picks them up as before.
@@ -80,15 +80,25 @@ export async function drainNotices(db: Connection, redis: Redis, assertOwnership
     const channelId = String(row.channel_id), videoId = String(row.video_id);
     if (WEBSUB_CHANNEL_ID.test(channelId) && WEBSUB_VIDEO_ID.test(videoId)) noticed.push({ channelId, videoId }); else invalid++;
   }
+  const watchedEntries = Object.entries(watch).map(([videoId, value]) => [videoId, parseWatch(value)] as const);
+  const requireLive = new Set(watchedEntries.filter(([, entry]) => entry?.requireLiveRow).map(([videoId]) => videoId));
   const wanted = [...new Set([...noticed.map(event => event.videoId), ...Object.keys(watch)])], known = new Set<string>();
   if (wanted.length) {
-    const [rows] = await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE videoId IN (?)', [wanted]);
-    for (const row of rows) known.add(String(row.videoId));
+    const [rows] = await db.query<RowDataPacket[]>(
+      `SELECT v.videoId, v.thumbnails, s.pk AS schedulePk, l.pk AS livePk
+       FROM urt_video v
+       LEFT JOIN urt_video_schedule s ON s.videoId = v.videoId AND BINARY s.videoId = BINARY v.videoId
+       LEFT JOIN urt_video_live l ON l.videoId = v.videoId AND BINARY l.videoId = BINARY v.videoId
+       WHERE v.videoId IN (?)`, [wanted]);
+    for (const row of rows) {
+      const videoId = String(row.videoId);
+      if (row.livePk === null && isLiveThumbnail(String(row.thumbnails ?? ''))) requireLive.add(videoId);
+      if (row.schedulePk !== null && (row.livePk !== null || !requireLive.has(videoId))) known.add(videoId);
+    }
   }
   const active = new Map<string, Watched>(), changed = new Set<string>(), removals: string[] = [];
   let ignored = 0, watched = 0, resolved = 0, expired = 0;
-  for (const [videoId, value] of Object.entries(watch)) {
-    const entry = parseWatch(value);
+  for (const [videoId, entry] of watchedEntries) {
     if (entry && known.has(videoId)) { removals.push(videoId); resolved++; }
     else if (!entry || now - entry.first > WATCH_EXPIRE_MS) { removals.push(videoId); expired++; }
     else active.set(videoId, entry);
@@ -119,8 +129,13 @@ export async function drainNotices(db: Connection, redis: Redis, assertOwnership
       for (const [videoId, entry] of due) {
         const item = byVideo.get(videoId), uId = item ? channels.get(item.channelId) : undefined;
         if (item && uId !== undefined) {
-          await publishUploads({ db, now: new Date(now), assertOwnership }, uId, [item]);
-          if (isLiveCandidate(item)) lookups.live++;
+          const requireLiveRow = requireLive.has(videoId) || isLiveCandidate(item);
+          // The API can flag live videos with ordinary thumbnails. Preserve that evidence before any DB write.
+          if (requireLiveRow && !entry.requireLiveRow) {
+            await redis.hset(websubKeys.watch, videoId, watchValue({ ...entry, requireLiveRow }));
+          }
+          await publishUploads({ db, now: new Date(now), assertOwnership, requireLiveRow }, uId, [item]);
+          if (requireLiveRow) lookups.live++;
           lookups.published++; active.delete(videoId); changed.delete(videoId); removals.push(videoId);
         } else if (item) { lookups.unknownChannel++; active.delete(videoId); changed.delete(videoId); removals.push(videoId); }
         else { lookups.unavailable++; active.set(videoId, { ...entry, last: now, checks: entry.checks + 1 }); changed.add(videoId); }

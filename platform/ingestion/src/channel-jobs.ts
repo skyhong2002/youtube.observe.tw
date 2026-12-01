@@ -86,7 +86,7 @@ export async function channelRetirementJob(ctx: SourceJobContext, input: { uId?:
   return { mode: 'execute', selected: rows.length, apiAttempts: ctx.youtube.attemptsMade, applied, skipped };
 }
 /** Laravel upsertByKeys: insert or overwrite every column, including `ctime` (re-discovery refreshes it), with no owner check. */
-export async function publishUploads(ctx: Pick<SourceJobContext, 'db' | 'now' | 'assertOwnership'>, uId: number, items: Iterable<PlaylistItem>, tvbs = false, publishedVideos: string[] = []) {
+export async function publishUploads(ctx: Pick<SourceJobContext, 'db' | 'now' | 'assertOwnership'> & { requireLiveRow?: boolean }, uId: number, items: Iterable<PlaylistItem>, tvbs = false, publishedVideos: string[] = []) {
   const at = taipeiSql(ctx.now);
   for (const item of items) {
     await ctx.assertOwnership();
@@ -94,7 +94,7 @@ export async function publishUploads(ctx: Pick<SourceJobContext, 'db' | 'now' | 
     await upsert(ctx.db, 'urt_video', { videoId: item.videoId }, { ctime: at, id: item.id, publishedAt, channelId: item.channelId, title: item.title, thumbnails: item.thumbnails, channelTitle: item.channelTitle, playlistId: item.playlistId, position: item.position, u_id: uId, description: item.description });
     publishedVideos.push(item.videoId);
     await upsert(ctx.db, 'urt_video_schedule', { videoId: item.videoId }, { ctime: at, publishedAt });
-    if (isLiveCandidate(item)) await upsert(ctx.db, tvbs ? 'urt_video_live_tvbs' : 'urt_video_live', { videoId: item.videoId }, { ctime: at, publishedAt, u_id: uId });
+    if (ctx.requireLiveRow || isLiveCandidate(item)) await upsert(ctx.db, tvbs ? 'urt_video_live_tvbs' : 'urt_video_live', { videoId: item.videoId }, { ctime: at, publishedAt, u_id: uId });
   }
 }
 /** Laravel/legacy marked live and upcoming uploads by a `default_live.jpg` thumbnail. Since 2026-10-22 04:00 Taipei YouTube

@@ -34,7 +34,14 @@ export async function livePollingJob(ctx: SourceJobContext, input: { videoId?: s
   // Laravel LivePollingPreview / TvbsLivePollingPreview: strict cutoffs, del_flag NULL or < 1, a fixed 50-row legacy batch
   // (the threshold counts that batch), then the first `limit` rows are polled. Unlike Laravel, upcoming streams become due
   // UPCOMING_LEAD_MS before their scheduled start, so a stream that goes live early is picked up within one interval.
-  const [batch] = await ctx.db.query<RowDataPacket[]>(input.videoId ? `SELECT * FROM ${liveTable} WHERE BINARY videoId = BINARY ? LIMIT 1` : `SELECT v.* FROM ${liveTable} v WHERE (v.mtime IS NULL OR v.mtime < ?) AND v.actualEndTime IS NULL AND (v.scheduledStartTime IS NULL OR v.scheduledStartTime < ?) AND (v.del_flag IS NULL OR v.del_flag < 1) ORDER BY v.mtime, v.videoId LIMIT 50`, input.videoId ? [input.videoId] : [taipeiSql(new Date(ctx.now.getTime() - delay)), taipeiSql(new Date(ctx.now.getTime() + UPCOMING_LEAD_MS))]);
+  // A named video is an explicit retry, consistent with the other source jobs.
+  const [batch] = await ctx.db.query<RowDataPacket[]>(
+    input.videoId ? `SELECT * FROM ${liveTable} WHERE BINARY videoId = BINARY ? LIMIT 1` : `SELECT v.* FROM ${liveTable} v
+      LEFT JOIN ts_youtube_item_backoff b ON b.workflow = ? AND b.video_id = BINARY v.videoId
+      WHERE (v.mtime IS NULL OR v.mtime < ?) AND v.actualEndTime IS NULL AND (v.scheduledStartTime IS NULL OR v.scheduledStartTime < ?)
+        AND (v.del_flag IS NULL OR v.del_flag < 1) AND (b.retry_after IS NULL OR b.retry_after <= ?)
+      ORDER BY v.mtime, v.videoId LIMIT 50`,
+    input.videoId ? [input.videoId] : [job, taipeiSql(new Date(ctx.now.getTime() - delay)), taipeiSql(new Date(ctx.now.getTime() + UPCOMING_LEAD_MS)), taipeiSql(ctx.now)]);
   const rows = batch.slice(0, input.limit);
   // Legacy get_live.php exits below ten due streams unless one video is named; the TVBS poller polls any due row.
   const wouldCallApi = rows.length > 0 && (!!input.tvbs || !!input.videoId || batch.length >= 10);
