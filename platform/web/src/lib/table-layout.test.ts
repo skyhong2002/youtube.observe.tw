@@ -153,11 +153,12 @@ test('a channel\'s own video list drops the repeated channel column and gives it
  assert.match(html,new RegExp(`<div class="${escape(videoLead)}">`));
 });
 
-test('live phone title wraps below its thumbnail; rank stays desktop-only and attribution and metrics stay in their columns',()=>{
+test('live phone cards expose their original rank, and desktop attribution and metrics stay in their columns',()=>{
  const live:LiveRow={...video,currentViewers:10,todayPeak:20,allTimePeak:null,startedAt:null,trend:[],tags:[tag],partialLogEvidence:true};
  const all=render(createElement(LiveTable,{rows:[live],offset:0}));
  const html=all.slice(all.indexOf('<div class="table-frame'));
  assert.match(all,/aria-label="直播觀測清單"/);
+ assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
  assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','同時在線','今日高峰','今日走勢','歷史高峰','頻道','頻道分類','開播時間']);
  assert.doesNotMatch(html,/aria-sort=/);
