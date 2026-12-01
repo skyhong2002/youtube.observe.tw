@@ -60,8 +60,8 @@ const watchValue = (w: Watched) => `${w.channelId}|${w.first}|${w.last}|${w.chec
  * Turn pushed notices into stored videos without spending general discovery slots. Metadata edits for fully stored
  * videos are ignored. An unknown or partially stored video is watched and looked up by id with videos.list: one quota unit
  * covers up to 50 notified videos across channels, where reading each channel's uploads playlist would cost one unit per
- * channel. Found videos are written exactly like an uploads sweep writes them (urt_video, urt_video_schedule and, for
- * live or upcoming broadcasts, urt_video_live), so live.poll picks them up as before.
+ * channel. Publication fills missing rows in urt_video, urt_video_schedule and, for live or upcoming broadcasts,
+ * urt_video_live. Existing metadata and polling state are preserved.
  *
  * The hub can announce a video before YouTube serves it (still processing, scheduled privately), so a video the lookup
  * does not return stays watched and is asked again every ten minutes for up to two hours. Lookups run at most every four
@@ -134,7 +134,7 @@ export async function drainNotices(db: Connection, redis: Redis, assertOwnership
           if (requireLiveRow && !entry.requireLiveRow) {
             await redis.hset(websubKeys.watch, videoId, watchValue({ ...entry, requireLiveRow }));
           }
-          await publishUploads({ db, now: new Date(now), assertOwnership, requireLiveRow }, uId, [item]);
+          await publishUploads({ db, now: new Date(now), assertOwnership, insertOnly: true, requireLiveRow }, uId, [item]);
           if (requireLiveRow) lookups.live++;
           lookups.published++; active.delete(videoId); changed.delete(videoId); removals.push(videoId);
         } else if (item) { lookups.unknownChannel++; active.delete(videoId); changed.delete(videoId); removals.push(videoId); }

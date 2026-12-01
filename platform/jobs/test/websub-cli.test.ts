@@ -5,7 +5,7 @@ import { WEBSUB_COMMAND, WEBSUB_JOB, drainNotices, executeWebsubWorkflow, loadLe
 import { validateWorkflowInput, workflowArgs } from '../src/workflow-registry.js';
 import { validateScheduleConfig } from '../src/scheduler.js';
 import { callbackToken, parseNotification, websubKeys, websubTopic } from '../../shared/websub.js';
-import { YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
+import { publishUploads, taipeiSql, YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
 
 const SECRET = 's'.repeat(40), A = 'UC9EWrkZoT3agfx45s6FdVtQ', B = 'UCxxxxxxxxxxxxxxxxxxxxxx', C = 'UCyyyyyyyyyyyyyyyyyyyyyy';
 /** Just the Redis commands the job uses, over plain maps. */
@@ -59,20 +59,21 @@ describe('draining notices', () => {
   const NOW = 1_800_000_000_000, MIN = 60000;
   type Row = { id: number; channel_id: string; video_id: string };
   type Seen = { sql?: string; params?: unknown[]; inserts: { table: string; row: Record<string, unknown> }[] };
+  type BeforeInsert = { table: string; run: (db: Connection) => Promise<void> };
   /** Stores rows across drains so a retry sees the writes that survived a fixture failure. */
-  function fakeDb(rows: Row[], known: string[], seen: Seen = { inserts: [] }, failOnceAt?: string) {
+  function fakeStore(rows: Row[], known: string[], seen: Seen = { inserts: [] }, failOnceAt?: string, beforeInsert?: BeforeInsert) {
     type StoredRow = Record<string, unknown> & { pk: number };
     const videos = new Map<string, StoredRow>(), schedules = new Map<string, StoredRow>(), live = new Map<string, StoredRow>();
-    const tables: Record<string, Map<string, StoredRow>> = { urt_video: videos, urt_video_schedule: schedules, urt_video_live: live };
+    const tables = { urt_video: videos, urt_video_schedule: schedules, urt_video_live: live };
+    const tableRows = (table: string) => tables[table as keyof typeof tables];
     let pk = 0;
     for (const id of known) {
       videos.set(id, { pk: ++pk, videoId: id });
       schedules.set(id, { pk: ++pk, videoId: id });
     }
-    return {
+    const db = {
       async query(sql: string, params: unknown[] = []) {
         if (sql.includes('FROM ts_websub_events')) { seen.sql = sql; seen.params = params; const after = sql.includes('id > ?') ? Number(params[0]) : 0; return [rows.filter(r => r.id > after)]; }
-        if (sql === 'SELECT videoId FROM urt_video WHERE videoId IN (?)') return [(params[0] as string[]).filter(id => videos.has(id)).map(videoId => ({ videoId }))];
         if (sql.includes('FROM urt_video v')) return [(params[0] as string[]).flatMap(videoId => {
           const row = videos.get(videoId);
           return row ? [{ ...row, schedulePk: schedules.get(videoId)?.pk ?? null, livePk: live.get(videoId)?.pk ?? null }] : [];
@@ -80,7 +81,7 @@ describe('draining notices', () => {
         if (sql.includes('FROM urt_channel')) return [(params[0] as string[]).filter(id => id === A || id === B).map(youtube_id => ({ u_id: youtube_id === A ? 7 : 8, youtube_id }))];
         const select = /^SELECT \* FROM `(\w+)`/.exec(sql);
         if (select) {
-          const row = tables[select[1]!]!.get(String(params[0]));
+          const row = tableRows(select[1]!).get(String(params[0]));
           return [row ? [row] : []];
         }
         throw new Error('unexpected query ' + sql);
@@ -88,7 +89,7 @@ describe('draining notices', () => {
       async execute(sql: string, params: unknown[]) {
         const update = /^UPDATE `(\w+)` SET (.*?) WHERE `pk` <=> \?$/.exec(sql);
         if (update) {
-          const row = [...tables[update[1]!]!.values()].find(row => row.pk === params.at(-1));
+          const row = [...tableRows(update[1]!).values()].find(row => row.pk === params.at(-1));
           if (!row) throw new Error('update did not match a stored row');
           for (const [i, column] of [...update[2]!.matchAll(/`(\w+)` = \?/g)].entries()) row[column[1]!] = params[i];
           return [{ affectedRows: 1 }];
@@ -97,16 +98,26 @@ describe('draining notices', () => {
         if (!match) throw new Error('unexpected write ' + sql);
         const table = match[1]!;
         if (table === failOnceAt) { failOnceAt = undefined; throw new Error('fixture write interrupted'); }
+        if (beforeInsert?.table === table) {
+          const { run } = beforeInsert;
+          beforeInsert = undefined;
+          await run(db);
+        }
         const columns = match[2]!.split(', ').map(c => c.replace(/`/g, ''));
         const row = Object.fromEntries(columns.map((c, i) => [c, params[i]]));
-        tables[table]!.set(String(row.videoId), { ...row, pk: ++pk });
+        const videoId = String(row.videoId), stored = tableRows(table);
+        if (stored.has(videoId)) throw Object.assign(new Error('Duplicate videoId'), { code: 'ER_DUP_ENTRY' });
+        stored.set(videoId, { ...row, pk: ++pk });
         seen.inserts.push({ table, row });
         return [{ affectedRows: 1 }];
       },
     } as unknown as Connection;
+    return { db, tables };
   }
+  const fakeDb = (...args: Parameters<typeof fakeStore>) => fakeStore(...args).db;
   const notices = (...list: [string, string][]): Row[] => list.map(([channel_id, video_id], i) => ({ id: 101 + i, channel_id, video_id }));
   const video = (videoId: string, channelId: string, live: PlaylistItem['liveBroadcastContent'] = 'none'): PlaylistItem => ({ id: '', videoId, publishedAt: '2027-01-15T08:00:00Z', channelId, title: 't ' + videoId, description: '', thumbnails: `https://i.ytimg.com/vi/${videoId}/default.jpg`, channelTitle: 'c', playlistId: 'UU' + channelId.slice(2), position: 0, liveBroadcastContent: live });
+  const playlistItem = (videoId: string): PlaylistItem => ({ ...video(videoId, A, 'upcoming'), id: 'playlist-item-id', position: 17, title: 'Playlist title', publishedAt: '2027-01-15T07:00:00Z' });
   const lookupOf = (found: PlaylistItem[], asked: string[][] = []) => async (ids: string[]) => { asked.push(ids); return found.filter(item => ids.includes(item.videoId)); };
 
   it('looks up unseen videos by id in one batch, stores them and their live rows, and ignores edits of known videos', async () => {
@@ -167,6 +178,60 @@ describe('draining notices', () => {
     expect(await drainNotices(db, redis, owner, lookupOf([video(videoId, A)]), NOW + 4 * MIN))
       .toMatchObject({ ignored: 0, lookups: { published: 1, live: Number(live) } });
     expect(seen.inserts.map(row => row.table)).toEqual(['urt_video', 'urt_video_schedule', ...(live ? ['urt_video_live'] : [])]);
+  });
+  it.each(['urt_video_schedule', 'urt_video_live'] as const)('fills missing %s while preserving all stored metadata and polling state', async missing => {
+    const videoId = 'zpqFQ8ilYD0', playlist = playlistItem(videoId);
+    const { db, tables } = fakeStore(notices([A, videoId]), []);
+    const { redis, hashes } = fakeRedis({ [websubKeys.watch]: { [videoId]: `${A}|${NOW - MIN}|0|0|live` } });
+    const existing = missing === 'urt_video_live' ? 'urt_video_schedule' : 'urt_video_live';
+    await publishUploads({ db, now: new Date(NOW - MIN), assertOwnership: owner }, 7, [playlist]);
+    Object.assign(tables[existing].get(videoId)!, existing === 'urt_video_live'
+      ? { mtime: '2027-01-15 15:45:00', concurrentViewers: 400, del_flag: 1 }
+      : { mtime: '2027-01-15 15:45:00', stime: '2027-01-15 17:00:00', viewCount: 500 });
+    const storedVideo = { ...tables.urt_video.get(videoId) }, storedPollingRow = { ...tables[existing].get(videoId) };
+    tables[missing].delete(videoId);
+
+    const result = await drainNotices(db, redis, owner, lookupOf([video(videoId, A)]), NOW);
+    expect(result).toMatchObject({ watching: 0, lookups: { published: 1, live: 1 } });
+    expect(tables[missing].get(videoId)).toMatchObject({ ctime: taipeiSql(new Date(NOW)), publishedAt: '2027-01-15 16:00:00' });
+    expect(tables.urt_video.get(videoId)).toEqual(storedVideo);
+    expect(tables[existing].get(videoId)).toEqual(storedPollingRow);
+    expect(hashes[websubKeys.watch]).toEqual({});
+  });
+  it.each(['urt_video', 'urt_video_schedule', 'urt_video_live'])('keeps the playlist writer’s rows when it wins the insert race at %s', async table => {
+    const videoId = 'zpqFQ8ilYD0', playlist = playlistItem(videoId), playlistNow = new Date(NOW + MIN);
+    const seen: Seen = { inserts: [] }, { redis, hashes } = fakeRedis();
+    const { db, tables } = fakeStore(notices([A, videoId]), [], seen, undefined, {
+      table,
+      run: db => publishUploads({ db, now: playlistNow, assertOwnership: owner }, 7, [playlist]),
+    });
+
+    const result = await drainNotices(db, redis, owner, lookupOf([video(videoId, A, 'upcoming')]), NOW);
+    expect(result).toMatchObject({ watching: 0, lookups: { published: 1, live: 1 } });
+    expect(seen.inserts).toHaveLength(3);
+    expect(tables.urt_video.get(videoId)).toMatchObject({ id: playlist.id, position: playlist.position, title: playlist.title });
+    for (const rows of Object.values(tables)) {
+      expect(rows.get(videoId)).toMatchObject({ ctime: taipeiSql(playlistNow), publishedAt: '2027-01-15 15:00:00' });
+    }
+    expect(hashes[websubKeys.watch]).toEqual({});
+  });
+  it('completes publication when a concurrent playlist writer only inserted the video', async () => {
+    const videoId = 'zpqFQ8ilYD0', playlist = playlistItem(videoId), playlistNow = new Date(NOW - MIN);
+    const { redis, hashes } = fakeRedis();
+    const { db, tables } = fakeStore(notices([A, videoId]), [], { inserts: [] }, 'urt_video_schedule', {
+      table: 'urt_video',
+      run: async db => {
+        await expect(publishUploads({ db, now: playlistNow, assertOwnership: owner }, 7, [playlist])).rejects.toThrow('fixture write interrupted');
+      },
+    });
+
+    await expect(drainNotices(db, redis, owner, lookupOf([video(videoId, A, 'upcoming')]), NOW))
+      .resolves.toMatchObject({ lookups: { published: 1, live: 1 } });
+    expect(tables.urt_video.get(videoId)).toMatchObject({ id: playlist.id, position: playlist.position, ctime: taipeiSql(playlistNow) });
+    for (const rows of [tables.urt_video_schedule, tables.urt_video_live]) {
+      expect(rows.get(videoId)).toMatchObject({ ctime: taipeiSql(new Date(NOW)), publishedAt: '2027-01-15 16:00:00' });
+    }
+    expect(hashes[websubKeys.watch]).toEqual({});
   });
   it('never moves channels in the general discovery queue', async () => {
     const { redis } = fakeRedis(), db = fakeDb(notices([A, 'zpqFQ8ilYD0']), []);
