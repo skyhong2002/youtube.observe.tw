@@ -26,7 +26,7 @@ export const websubKeys = Object.freeze({
   cursor: 'yt-ts:websub:cursor',
   /** Hash channelId -> epoch ms before which the job does not ask the hub again. */
   retry: 'yt-ts:websub:retry',
-  /** Hash videoId -> `<channelId>|<firstSeenMs>|<lastCheckMs>|<checks>`: notified videos not yet stored, looked up for a while. */
+  /** Hash videoId -> `<channelId>|<firstSeenMs>|<lastCheckMs>|<checks>`: notified videos not yet fully stored, optionally suffixed with `|live` once a live row is required. */
   watch: 'yt-ts:websub:watch',
   /** Epoch ms of the last videos.list lookup, which spaces lookups out to bound quota. */
   lookup: 'yt-ts:websub:lookup',

@@ -33,11 +33,22 @@ export async function update(db: Connection, table: string, keys: Record<string,
   if (!tables.has(table)) throw new Error('Unregistered write table'); if (!Object.keys(values).length) return;
   const where = whereKeys(keys); await db.execute(`UPDATE ${identifier(table)} SET ${Object.keys(values).map(k => identifier(k) + ' = ?').join(', ')} WHERE ${where.sql}`, params([...Object.values(values), ...where.values]));
 }
+async function insert(db: Connection, table: string, row: Record<string, unknown>): Promise<void> {
+  await db.execute<ResultSetHeader>(`INSERT INTO ${identifier(table)} (${Object.keys(row).map(identifier).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, params(Object.values(row)));
+}
 /** Only under the workflow writer lock; works on MyISAM without claiming rollback. */
 export async function upsert(db: Connection, table: string, keys: Record<string, unknown>, values: Record<string, unknown>): Promise<void> {
   const existing = await selectOne(db, table, keys);
   if (existing) return update(db, table, { [primaryKey[table] ?? 'pk']: existing[primaryKey[table] ?? 'pk'] }, values);
-  const row = { ...keys, ...values }; await db.execute<ResultSetHeader>(`INSERT INTO ${identifier(table)} (${Object.keys(row).map(identifier).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, params(Object.values(row)));
+  await insert(db, table, { ...keys, ...values });
+}
+/** The identity must have a unique constraint so another workflow can safely win the insert race. */
+export async function insertIfAbsent(db: Connection, table: string, keys: Record<string, unknown>, values: Record<string, unknown>): Promise<void> {
+  if (await selectOne(db, table, keys)) return;
+  try { await insert(db, table, { ...keys, ...values }); }
+  catch (error) {
+    if ((error as { code?: string } | null)?.code !== 'ER_DUP_ENTRY' || !await selectOne(db, table, keys)) throw error;
+  }
 }
 export function jsonMap(value: unknown): Record<string, unknown> {
   if (value === null || value === undefined || value === '') return {};

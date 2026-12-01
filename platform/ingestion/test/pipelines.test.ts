@@ -6,6 +6,7 @@ import { YoutubeDataApiClient } from '../src/youtube.js';
 import { MysqlQuotaLedger } from '../src/quota.js';
 import { videoStatisticsJob, type SourceJobContext } from '../src/video-statistics.js';
 import { livePollingJob } from '../src/live-polling.js';
+import { clearItemBackoff, recordItemBackoff } from '../src/backoff.js';
 import { tagBackfillJob, type BackfillInput } from '../src/tag-backfill.js';
 const enabled = process.env.INGESTION_DB_TEST === '1';
 const now = new Date('2026-10-12T02:00:00Z');
@@ -61,6 +62,47 @@ it.skipIf(!enabled)('live polling preserves malformed rows, publishes minute log
     await livePollingJob(ctx(db, api([{ items: [] }])), { videoId: id, limit: 1 });
     const [retired] = await db.query<RowDataPacket[]>('SELECT del_flag FROM urt_video_live WHERE BINARY videoId = BINARY ?', [id]); expect(retired[0]?.del_flag).toBe(1);
   } finally { await cleanVideo(db, id); await db.end(); }
+});
+it.skipIf(!enabled).each([
+  { tvbs: false, firstBatch: 10, table: 'urt_video_live', job: 'youtube.live.poll', otherJob: 'youtube.tvbs.live.poll' },
+  { tvbs: true, firstBatch: 2, table: 'urt_video_live_tvbs', job: 'youtube.tvbs.live.poll', otherJob: 'youtube.live.poll' },
+])('$job skips held IDs before applying the batch limit and polls them when retry_after arrives', async ({ tvbs, firstBatch, table, job, otherJob }) => {
+  const db = await connect(), held = 'A0000000000', next = 'B0000000000';
+  const input = { tvbs, limit: 1 };
+  const invalid = { items: [{ id: held, liveStreamingDetails: { concurrentViewers: 'invalid' } }] };
+  try {
+    for (const name of [table, 'ts_youtube_item_backoff']) {
+      const [[definition]] = await db.query<RowDataPacket[]>(`SHOW CREATE TABLE ${name}`);
+      await db.query(String(definition!['Create Table']).replace(/^CREATE TABLE /, 'CREATE TEMPORARY TABLE '));
+    }
+    for (const videoId of [held, ...Array.from({ length: firstBatch - 1 }, (_, i) => `B${String(i).padStart(10, '0')}`)]) {
+      await db.execute(`INSERT INTO ${table} (ctime, publishedAt, videoId, u_id) VALUES (?, ?, ?, 1)`, ['2026-10-11 09:00:00', '2026-10-11 09:00:00', videoId]);
+    }
+    const first = await livePollingJob(ctx(db, api([invalid])), { ...input, videoId: held });
+    expect(first.skipped).toEqual([{ videoId: held, reason: 'api-item-invalid' }]);
+    await recordItemBackoff(db, otherJob, next, 'fixture-other-workflow', now);
+    await recordItemBackoff(db, job, next.toLowerCase(), 'fixture-other-id', now);
+
+    const before = new Date(now.getTime() + 4 * 60000 + 59 * 1000);
+    const preview = await livePollingJob({ ...ctx(db, api([])), now: before, execute: false }, { tvbs, limit: 50 });
+    expect(preview).toMatchObject({ selected: firstBatch - 1, wouldCallApi: tvbs });
+    expect(await livePollingJob({ ...ctx(db, api([])), now: before, execute: false }, { ...input, videoId: held }))
+      .toMatchObject({ selected: 1, wouldCallApi: true });
+
+    // Keep the general poller's ten-stream threshold satisfied while the oldest ID is held.
+    if (!tvbs) await db.execute(`INSERT INTO ${table} (ctime, publishedAt, videoId, u_id) VALUES (?, ?, ?, 1)`, ['2026-10-11 09:00:00', '2026-10-11 09:00:00', 'Z0000000000']);
+    const valid = (id: string) => api([{ items: [{ id, liveStreamingDetails: { actualStartTime: '2026-10-12T01:00:00Z' } }] }]);
+    expect((await livePollingJob({ ...ctx(db, valid(next)), now: before }, input)).applied).toEqual([next]);
+    const [backoff] = await db.query<RowDataPacket[]>('SELECT failures, retry_after FROM ts_youtube_item_backoff WHERE workflow = ? AND video_id = ?', [job, held]);
+    expect(backoff).toEqual([{ failures: 1, retry_after: '2026-10-12 10:05:00' }]);
+
+    const retry = await livePollingJob({ ...ctx(db, valid(held)), now: new Date(now.getTime() + 5 * 60000) }, input);
+    expect(retry.applied).toEqual([held]);
+    const [remaining] = await db.query<RowDataPacket[]>('SELECT workflow, video_id FROM ts_youtube_item_backoff ORDER BY workflow, video_id');
+    expect(remaining).toHaveLength(2);
+    expect(remaining).toContainEqual({ workflow: otherJob, video_id: next });
+    expect(remaining).toContainEqual({ workflow: job, video_id: next.toLowerCase() });
+  } finally { await db.end(); }
 });
 it.skipIf(!enabled)('tag backfill refuses truncated crawl publication, then fills source/schedule and versioned tag-date caches', async () => {
   const db = await connect(), id = uid(), olderId = uid(), youtubeId = 'UC' + randomUUID().replaceAll('-', '').slice(0, 22), tag = 900000000 + Math.floor(Math.random() * 1000000);
@@ -124,7 +166,6 @@ it.skipIf(!enabled)('duplicate logical live history rows fail closed instead of 
   } finally { await cleanVideo(db, id); await db.end(); }
 });
 it.skipIf(!enabled)('missing statistics use isolated exponential backoff, preserve source timestamps and keep case-sensitive identities separate', async () => {
-  const { recordItemBackoff, clearItemBackoff } = await import('../src/backoff.js');
   const db = await connect(), id = uid(), lower = id.toLowerCase();
   try {
     await insertVideo(db, id);
