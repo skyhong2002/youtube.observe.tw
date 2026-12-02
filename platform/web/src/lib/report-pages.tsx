@@ -206,7 +206,7 @@ async function ReportBody({
                         <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{count(data.total)}</strong> 場直播
                         <span aria-hidden="true" className="mx-2 text-zinc-300 dark:text-zinc-700">·</span>
                         已列出的同時在線加總 <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{compact(data.rows.reduce((sum, row) => sum + row.currentViewers, 0))}</strong> 人
-                        <span className="ml-1 text-xs text-zinc-500">（同一觀眾可能重複計入）</span>
+                        <span className="ml-1 text-xs text-zinc-500 dark:text-zinc-400">（同一觀眾可能重複計入）</span>
                     </p>
                     <RefreshControl />
                 </div>
