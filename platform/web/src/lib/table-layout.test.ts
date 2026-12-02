@@ -231,6 +231,14 @@ test('mobile live cards keep full distinguishing titles, attribution and every o
  assert.match(mobile,/dark:text-zinc-400/);
 });
 
+test('mobile live cards link to an available YouTube source without a dead placeholder',()=>{
+ const live={...video,currentViewers:10,todayPeak:20,allTimePeak:null,startedAt:null,trend:[],tags:[]} satisfies LiveRow;
+ assert.match(render(createElement(LiveTable,{rows:[live]})),/href="https:\/\/www\.youtube\.com\/watch\?v=AbCdEfGh123"[^>]+>YouTube 原始來源 ↗<\/a>/);
+ for(const youtubeUrl of ['', 'https://example.test/watch?v=AbCdEfGh123']){
+  assert.doesNotMatch(render(createElement(LiveTable,{rows:[{...live,youtubeUrl}]})),/YouTube 原始來源/);
+ }
+});
+
 test('report channel categories disclose additional values without hiding single or empty values',()=>{
  const columns:ReportColumn[]=[{key:'tags',label:'頻道分類'}];
  const html=render(createElement(ReportTable,{columns,rows:[{tags:'社論 · 泛藍 · 中國立場 · 廣播 · 泛紅'},{tags:'泛綠'},{tags:''}],label:'分類'}));
