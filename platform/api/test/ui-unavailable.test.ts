@@ -56,6 +56,23 @@ it('validates bounded trusted fallback assets before serving',async()=>{
   expect(()=>unavailableResponder({...security,unavailableHtml:Buffer.from('<script>/* unused static fallback */</script>')})).toThrow('scriptless');
   expect(()=>unavailableResponder({...security,unavailableCss:Buffer.alloc(65537)})).toThrow('cap');
 });
+it('offers distinct alternate pages and preserves the clean route for a filtered failure',async()=>{
+  const app=Fastify();
+  const document=Buffer.from('<html><body><a href="">重新讀取</a><ul><li data-alternate><a href="/live/upcoming">直播預告</a></li><li data-alternate><a href="/live/current">即時直播</a></li></ul></body></html>');
+  const fallback=unavailableResponder({unavailableHtml:document});
+  app.route({method:['GET','HEAD'],url:'/*',handler:(_request,reply)=>fallback.send(reply)});
+  try{
+    const exact=await app.inject('/live/upcoming');
+    expect(exact.statusCode).toBe(503);
+    expect(exact.body).toContain('<a href="">重新讀取</a>');
+    expect(exact.body).toContain('href="/live/current"');
+    expect(exact.body).not.toContain('href="/live/upcoming"');
+    const filtered=await app.inject('/live/upcoming?q=workshop');
+    expect(filtered.body).toContain('href="/live/upcoming"');
+    const head=await app.inject({method:'HEAD',url:'/live/upcoming'});
+    expect(head.headers['content-length']).toBe(String(Buffer.byteLength(exact.body)));
+  }finally{await app.close();}
+});
 it('loads fixed packaged files with bounded reads',async()=>{
   const directory=await mkdtemp(join(tmpdir(),'youtube-unavailable-'));
   try{

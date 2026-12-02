@@ -217,7 +217,7 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
               <div className="flex gap-1"><dt>開播</dt><dd className="m-0 tabular-nums"><time dateTime={liveStart(row) ?? undefined}>{shortDateTime(liveStart(row))}</time></dd></div>
               <div className="flex gap-1"><dt>更新時間</dt><dd className="m-0 tabular-nums">{clockTime(row.updatedAt)}</dd></div>
               <div className="flex min-w-0 gap-1"><dt>頻道分類</dt><dd className="m-0 min-w-0">{row.tags.length?row.tags.map((tag,i)=><Fragment key={tag.id}>{i>0&&'、'}<Link className="underline decoration-zinc-300 underline-offset-2 hover:text-brand-700 dark:decoration-zinc-600" href={`/live/current?tagid=${tag.id}`} prefetch={false}>{tag.name}</Link></Fragment>):'—'}</dd></div>
-              <div><dt className="sr-only">原始來源</dt><dd className="m-0"><a className="text-brand-700 underline underline-offset-2 dark:text-brand-400" href={youtubeUrl(row.youtubeUrl)} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a></dd></div>
+              <div><dt className="sr-only">原始來源</dt><dd className="m-0"><a className="inline-flex min-h-6 min-w-6 items-center text-brand-700 underline underline-offset-2 dark:text-brand-400" href={youtubeUrl(row.youtubeUrl)} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a></dd></div>
             </dl>
           </>,
         cells:<>

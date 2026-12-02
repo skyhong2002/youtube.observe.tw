@@ -26,11 +26,17 @@ export async function loadUnavailableAssets(directory:URL):Promise<Required<Unav
 }
 export function unavailableResponder(assets:UnavailableAssets){
   let html:Buffer|undefined;
+  const alternatePages=new Map<string,Buffer>();
   if(assets.unavailableHtml){
     if(!assets.unavailableHtml.length||assets.unavailableHtml.length>MAX_ASSET_BYTES)throw new Error('Unavailable HTML size outside cap');
     const checked=securePublicHtml(assets.unavailableHtml,{assets:new Map(),themeScript:'/* unused static fallback */'});
     if(!checked.csp.includes("script-src 'none'"))throw new Error('Unavailable HTML must be scriptless');
     html=checked.body;
+    // Prepare a scriptless variant for each exact shortcut URL using only the owned HTML.
+    const text=html.toString('utf8');
+    for(const [item,path] of text.matchAll(/<li data-alternate><a href="(\/[a-z/-]+)">[^<]+<\/a><\/li>\n?/g)){
+      alternatePages.set(path!,Buffer.from(text.replace(item,'')));
+    }
   }
   const css=assets.unavailableCss?Buffer.from(assets.unavailableCss):undefined;
   if(css&&(!css.length||css.length>MAX_ASSET_BYTES))throw new Error('Unavailable CSS exceeds cap');
@@ -49,7 +55,7 @@ export function unavailableResponder(assets:UnavailableAssets){
         .header('Retry-After','5').header('X-Content-Type-Options','nosniff')
         .header('Strict-Transport-Security','max-age=31536000');
       reply.removeHeader(PUBLIC_RENDER_HEADER);
-      const body=page&&html?html:Buffer.from('Public page temporarily unavailable.');
+      const body=page&&html?(alternatePages.get(reply.request.url)??html):Buffer.from('Public page temporarily unavailable.');
       reply.type(page&&html?'text/html; charset=utf-8':'text/plain; charset=utf-8');
       if(reply.request.method==='HEAD')return reply.header('Content-Length',body.length).send();
       return reply.send(body);
