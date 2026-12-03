@@ -13,6 +13,7 @@ const laravelActiveChannel = 'c.flag_del IS NULL';
 /** Errors that make Laravel stop the whole run (all keys exhausted, quota window/budget): no per-channel write. */
 const RUN_STOPPING = new Set(['quota-exhausted', 'quota-budget', 'quota-comment-budget', 'quota-daily', 'quota-window', 'authentication', 'rate-limit', 'not-configured']);
 export const isRunStoppingYoutubeError = (error: unknown): error is YoutubeError => error instanceof YoutubeError && RUN_STOPPING.has(error.code);
+const UPLOADS_QUOTA_STOPS = new Set(['quota-exhausted', 'quota-budget', 'quota-daily', 'quota-window']);
 const missingLog = 'NOT EXISTS (SELECT 1 FROM urt_log l WHERE l.u_id = c.u_id)';
 const utcSql = (date: Date) => date.toISOString().slice(0, 19).replace('T', ' ');
 /** Append the observed name before urt_channel changes, so a failed write retries without losing the rename. A channel's
@@ -165,13 +166,13 @@ export async function channelUploadsJob(ctx: SourceJobContext, input: UploadsInp
   else if (input.uId) [rows] = await ctx.db.query<RowDataPacket[]>('SELECT c.* FROM urt_channel c WHERE c.u_id = ? ORDER BY c.u_id LIMIT ?', [input.uId, limit]);
   else if (input.live) [rows] = await ctx.db.query<RowDataPacket[]>(`SELECT c.* FROM urt_channel c WHERE ${laravelActiveChannel} AND EXISTS (SELECT 1 FROM urt_count n WHERE n.u_id = c.u_id AND n.tags LIKE ?) ORDER BY c.vtime, c.u_id LIMIT ?`, [`%[${input.live === 1 ? 52 : 89}]%`, limit]);
   else [rows] = await ctx.db.query<RowDataPacket[]>(`SELECT c.* FROM urt_channel c WHERE ${laravelActiveChannel} AND (c.vtime <= ? OR c.vtime IS NULL) ORDER BY c.vtime, c.u_id LIMIT ?`, [taipeiSql(ctx.now), limit]);
-  const applied: { uId: number; videos: number; apiItems: number; oldestPublishedAt: string | null; pageExhausted: boolean; pages: number }[] = [], skipped: { uId: number; reason: string; partialVideos: string[]; failure?: ReturnType<typeof youtubeFailureDetail> }[] = [];
+  const applied: { uId: number; videos: number; apiItems: number; oldestPublishedAt: string | null; pageExhausted: boolean; pages: number; windowComplete?: boolean }[] = [], skipped: { uId: number; reason: string; partialVideos: string[]; failure?: ReturnType<typeof youtubeFailureDetail> }[] = [];
   let discoveryFailures = 0;
   const summary = () => ({ allSkipped: rows.length > 0 && skipped.length === rows.length, discoveryFailures,
     skipCounts: Object.fromEntries([...new Set(skipped.map(item => item.reason))].map(reason => [reason, skipped.filter(item => item.reason === reason).length])),
-    failureCounts: Object.fromEntries([...new Set(skipped.flatMap(item => item.failure ? [item.failure.category] : []))].map(category => [category, skipped.filter(item => item.failure?.category === category).length])) });
+    failureCounts: Object.fromEntries([...new Set(skipped.flatMap(item => item.failure ? [item.failure.category] : []))].map(category => [category, skipped.filter(item => item.failure?.category === category).length])),
+    truncated: applied.some(item => item.windowComplete === false) });
   if (!ctx.execute) return { mode: 'dry-run', selected: rows.length, apiAttempts: 0, applied, skipped, ...summary() };
-  const stopped = (error: YoutubeError) => ({ mode:'execute', selected:rows.length, apiAttempts:ctx.youtube.attemptsMade, applied, skipped, ...summary(), stoppedReason:error.code, remaining:rows.length-applied.length-skipped.length });
   for (const row of rows) {
     await ctx.assertOwnership();
     const uId = Number(row.u_id), partialVideos: string[] = [];
@@ -183,19 +184,31 @@ export async function channelUploadsJob(ctx: SourceJobContext, input: UploadsInp
     let crawl: Awaited<ReturnType<typeof crawlUploads>>;
     try { crawl = await crawlUploads(ctx, row, input.maxPages, maxResults, input.stopAt); }
     catch (error) {
-      if (isRunStoppingYoutubeError(error)) return stopped(error);
+      if (isRunStoppingYoutubeError(error)) return {
+        mode: 'execute', selected: rows.length, apiAttempts: ctx.youtube.attemptsMade, applied, skipped, ...summary(),
+        stoppedReason: error.code,
+        stoppedChannel: {
+          uId, failure: youtubeFailureDetail(error),
+          ...(error.code === 'quota-budget' ? { budgetScope: ctx.youtube.attemptLimitReached ? 'run' as const : 'shared' as const } : {}),
+        },
+        remaining: rows.length - applied.length - skipped.length,
+        ...(UPLOADS_QUOTA_STOPS.has(error.code) ? { capacityBlocked: error.code } : {}),
+      };
       await ctx.assertOwnership();
       const failure = youtubeFailureDetail(error), missing = missingPlaylist(failure);
       if (!input.tvbs) await update(ctx.db, 'urt_channel', { u_id: uId }, { vtime: later(ctx.now, missing ? MISSING_PLAYLIST_RECHECK_SECONDS : 3600) });
       // A genuinely missing/inaccessible playlist remains an expected per-item skip.
       if (!missing) discoveryFailures++;
-      skipped.push({ uId, reason: 'playlist-api-error', partialVideos, failure }); continue;
+      skipped.push({ uId, reason: missing ? 'uploads-playlist-unavailable' : 'playlist-api-error', partialVideos, failure }); continue;
     }
+    const windowComplete = input.stopAt === undefined ? undefined : crawl.pageExhausted ||
+      (crawl.oldestPublishedAt !== null && Date.parse(crawl.oldestPublishedAt) <= input.stopAt);
     try {
       await publishUploads(ctx, uId, crawl.items.values(), input.tvbs, partialVideos);
       // TVBS discovery rotates by offset and never touches the general discovery cadence column.
-      if (!input.tvbs) await update(ctx.db, 'urt_channel', { u_id: uId }, { vtime: nextUploadsCheck(ctx.now, crawl.weekCount) });
-      applied.push({ uId, videos: crawl.items.size, apiItems: crawl.apiItems, oldestPublishedAt: crawl.oldestPublishedAt, pageExhausted: crawl.pageExhausted, pages: crawl.pages });
+      // A capped time-window attempt leaves the channel eligible on its previous cadence.
+      if (!input.tvbs && windowComplete !== false) await update(ctx.db, 'urt_channel', { u_id: uId }, { vtime: nextUploadsCheck(ctx.now, crawl.weekCount) });
+      applied.push({ uId, videos: crawl.items.size, apiItems: crawl.apiItems, oldestPublishedAt: crawl.oldestPublishedAt, pageExhausted: crawl.pageExhausted, pages: crawl.pages, ...(windowComplete === undefined ? {} : { windowComplete }) });
     } catch {
       await ctx.assertOwnership();
       // Laravel DATABASE_FAILURE_RETRY_MINUTES: a five-minute cooldown so a capped batch rotates and retries idempotently.

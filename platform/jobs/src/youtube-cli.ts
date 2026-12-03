@@ -35,6 +35,11 @@ export async function playlistOwner(env: NodeJS.ProcessEnv, ledger: QuotaLedger)
   return new YoutubePlaylistOwner({ credentials: parseOwnerCredentials(text), ledger });
 }
 export function youtubeResultState(result: { skipped: unknown[]; applied?:unknown[]; enqueued?:unknown[]; truncated?: boolean; checkpointed?: unknown[]; stoppedReason?: string; capacityBlocked?: string; allSkipped?: boolean; discoveryFailures?: number; removeError?: string }): 'failed' | 'incomplete' | 'completed' | 'skipped' {
+  // Uploads discovery identifies quota stops separately from channel failures.
+  if (result.stoppedReason && result.capacityBlocked === result.stoppedReason) {
+    if (result.applied?.length) return 'incomplete';
+    return (result.discoveryFailures ?? 0) > 0 ? 'failed' : 'skipped';
+  }
   if(result.stoppedReason==='quota-exhausted'||result.stoppedReason==='quota-comment-budget')return result.applied?.length || result.enqueued?.length || result.checkpointed?.length ? 'incomplete' : 'skipped';
   if (result.stoppedReason) return 'failed';
   if (result.allSkipped && (result.discoveryFailures ?? 0) > 0) return 'failed';

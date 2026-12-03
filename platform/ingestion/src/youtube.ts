@@ -31,6 +31,7 @@ export class YoutubeDataApiClient {
   private exhausted = false;
   constructor(private readonly options: YoutubeOptions) { this.keys = [...new Set(options.keys.map(k => k.trim()).filter(Boolean))]; if (!Number.isInteger(options.transientRetries ?? 1) || (options.transientRetries ?? 1) < 0 || (options.transientRetries ?? 1) > 3 || this.keys.length > 20 || !Number.isInteger(options.maxAttempts ?? 1000) || (options.maxAttempts ?? 1000) < 1 || (options.maxAttempts ?? 1000) > 10000) throw new YoutubeError('request-failed'); }
   get attemptsMade() { return this.attempts; }
+  get attemptLimitReached() { return this.attempts >= (this.options.maxAttempts ?? 1000); }
   private ids(ids: string[]): string[] {
     const unique = [...new Set(ids.map(id => id.trim()).filter(Boolean))];
     if (unique.length > 50 || unique.some(id => !/^[A-Za-z0-9_-]{1,128}$/.test(id))) throw new YoutubeError('request-failed');
@@ -48,7 +49,7 @@ export class YoutubeDataApiClient {
       const retries = Math.max(0, Math.min(3, this.options.transientRetries ?? 1));
       for (let retry = 0; retry <= retries; retry++) {
         workflowShutdownSignal().throwIfAborted();
-        if (this.attempts >= (this.options.maxAttempts ?? 1000)) throw new YoutubeError('quota-budget');
+        if (this.attemptLimitReached) throw new YoutubeError('quota-budget');
         if (this.quotaDate) assertQuotaWindow(now(), timeoutMs, this.quotaDate);
         lastDate = await this.options.ledger.precharge(timeoutMs);
         workflowShutdownSignal().throwIfAborted();

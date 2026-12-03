@@ -25,8 +25,8 @@ function fakeDb(select: (sql: string, params: unknown[]) => unknown[] = () => []
 /** Column → value map of an `UPDATE t SET a = ?, b = ? WHERE ...` produced by legacy-db.update. */
 function setValues(call: Call) { const columns = [...call.sql.split(' WHERE ')[0]!.matchAll(/`([A-Za-z_]+)` = \?/g)].map(m => m[1]!).slice(0); return Object.fromEntries(columns.map((c, i) => [c, call.params[i]])); }
 function insertValues(call: Call) { const columns = [...call.sql.split('VALUES')[0]!.matchAll(/`([A-Za-z_]+)`/g)].map(m => m[1]!).slice(1); return Object.fromEntries(columns.map((c, i) => [c, call.params[i]])); }
-function youtube(handler: (url: URL) => { status?: number; body: unknown }) {
-  return new YoutubeDataApiClient({ keys: ['k1', 'k2'], ledger: { precharge: async () => '2026-10-11', markDailyExhausted: async () => {} }, now: () => now, sleep: async () => {}, fetcher: async url => { const r = handler(new URL(String(url))); return new Response(JSON.stringify(r.body), { status: r.status ?? 200 }); } });
+function youtube(handler: (url: URL) => { status?: number; body: unknown }, options: { maxAttempts?: number; precharge?: () => Promise<string> } = {}) {
+  return new YoutubeDataApiClient({ keys: ['k1', 'k2'], maxAttempts: options.maxAttempts, ledger: { precharge: options.precharge ?? (async () => '2026-10-11'), markDailyExhausted: async () => {} }, now: () => now, sleep: async () => {}, fetcher: async url => { const r = handler(new URL(String(url))); return new Response(JSON.stringify(r.body), { status: r.status ?? 200 }); } });
 }
 const noApi = youtube(() => { throw new Error('no API call expected'); });
 const ctx = (db: Connection, client = noApi, execute = true): SourceJobContext => ({ db, youtube: client, now, execute, assertOwnership: async () => {} });
@@ -44,10 +44,22 @@ describe('channel discovery (youtube.channels.videos.* / youtube.tvbs.videos)', 
     const f = fakeDb(sql => sql.includes('FROM urt_channel c') ? [{ u_id: 1, uploads: 'UUfixture' }, { u_id: 2, uploads: 'UUfixture' }] : []);
     const client = youtube(() => ({ status, body: { error: { message: 'private-fixture raw provider content', errors: [{ reason }] } } }));
     const result = await channelUploadsJob(ctx(f.db, client), { limit: 2, maxPages: 1, days: 7 });
-    expect(result).toMatchObject({ selected: 2, applied: [], allSkipped: true, discoveryFailures: failures, skipCounts: { 'playlist-api-error': 2 }, failureCounts: { [category]: 2 } });
+    const skipReason = failures === 0 ? 'uploads-playlist-unavailable' : 'playlist-api-error';
+    expect(result).toMatchObject({ selected: 2, applied: [], allSkipped: true, discoveryFailures: failures, skipCounts: { [skipReason]: 2 }, failureCounts: { [category]: 2 } });
     expect(result.skipped[0]?.failure).toEqual({ category, status, reason: reason.startsWith('https:') ? 'other' : reason });
     expect(JSON.stringify(result)).not.toContain('private-fixture');
     expect(f.writes().map(setValues)).toEqual([{ vtime }, { vtime }]);
+  });
+
+  it('publishes the next channel after an unavailable playlist', async () => {
+    const f = fakeDb(sql => sql.includes('FROM urt_channel c') ? [{ u_id: 1, uploads: 'UUmissing' }, { u_id: 2, uploads: 'UUfixture' }] : []);
+    const client = youtube(url => url.searchParams.get('playlistId') === 'UUmissing'
+      ? { status: 404, body: { error: { errors: [{ reason: 'playlistNotFound' }] } } }
+      : { body: { items: [item('Vid00000002', '2026-10-11T03:00:00Z')] } });
+    const result = await channelUploadsJob(ctx(f.db, client), { limit: 2, maxPages: 1, days: 7 });
+    expect(result).toMatchObject({ applied: [{ uId: 2, videos: 1 }], skipped: [{ uId: 1, reason: 'uploads-playlist-unavailable' }], discoveryFailures: 0 });
+    expect(f.writes('urt_channel')[0]?.params).toEqual(['2026-10-13 10:00:00', 1]);
+    expect(f.writes('urt_video').map(insertValues)).toEqual([expect.objectContaining({ u_id: 2 })]);
   });
 
   it('does not retain arbitrary thrown messages or error objects in discovery diagnostics', () => {
@@ -89,7 +101,7 @@ describe('channel discovery (youtube.channels.videos.* / youtube.tvbs.videos)', 
     const rows = [{ u_id: 7, youtube_id: 'UCfixture', uploads: 'UUfixture' }, { u_id: 8, youtube_id: 'UCother', uploads: '' }];
     const f = fakeDb(sql => sql.includes('FROM urt_channel c') ? rows : []);
     const missing = await channelUploadsJob(ctx(f.db, youtube(() => ({ status: 404, body: { error: { errors: [{ reason: 'playlistNotFound' }] } } }))), { limit: 5, maxPages: 1, days: 7 });
-    expect(missing.skipped.map(s => s.reason)).toEqual(['playlist-api-error', 'missing-uploads-playlist']);
+    expect(missing.skipped.map(s => s.reason)).toEqual(['uploads-playlist-unavailable', 'missing-uploads-playlist']);
     expect(f.writes().map(setValues)).toEqual([{ vtime: '2026-10-13 10:00:00' }, { vtime: '2026-10-12 11:00:00' }]);
     const transient = fakeDb(sql => sql.includes('FROM urt_channel c') ? rows.slice(0, 1) : []);
     await channelUploadsJob(ctx(transient.db, youtube(() => ({ status: 503, body: {} }))), { limit: 5, maxPages: 1, days: 7 });
@@ -99,7 +111,69 @@ describe('channel discovery (youtube.channels.videos.* / youtube.tvbs.videos)', 
     expect(setValues(failing.writes('urt_channel').at(-1)!)).toEqual({ vtime: '2026-10-12 10:05:00' });
     const quota = fakeDb(sql => sql.includes('FROM urt_channel c') ? rows : []);
     const stopped = await channelUploadsJob(ctx(quota.db, youtube(() => ({ status: 403, body: { error: { errors: [{ reason: 'quotaExceeded' }] } } }))), { limit: 5, maxPages: 1, days: 7 });
-    expect(stopped).toMatchObject({ stoppedReason: 'quota-daily', remaining: 2 }); expect(quota.writes()).toEqual([]);
+    expect(stopped).toMatchObject({ stoppedReason: 'quota-daily', stoppedChannel: { uId: 7, failure: { category: 'quota-daily' } }, capacityBlocked: 'quota-daily', remaining: 2 });
+    expect(quota.writes()).toEqual([]);
+  });
+
+  it('keeps a capped time window incomplete and starts its retry from the first page', async () => {
+    const fixture = () => fakeDb(sql => sql.includes('FROM urt_channel c') ? [{ u_id: 7, uploads: 'UUfixture' }] : []);
+    const tokens: (string | null)[] = [];
+    const client = youtube(url => {
+      const token = url.searchParams.get('pageToken'); tokens.push(token);
+      return token === 'older'
+        ? { body: { items: [item('Vid00000002', '2026-10-11T02:00:00Z')], nextPageToken: 'more' } }
+        : { body: { items: [item('Vid00000001', '2026-10-11T03:00:00Z')], nextPageToken: 'older' } };
+    });
+    const input = { uId: 7, limit: 1, maxPages: 1, days: 7, stopAt: Date.parse('2026-10-11T02:00:00Z') };
+    const first = fixture();
+    const result = await channelUploadsJob(ctx(first.db, client), input);
+    expect(result).toMatchObject({ truncated: true, applied: [{ uId: 7, windowComplete: false, pages: 1, videos: 1, pageExhausted: false }], skipped: [] });
+    expect(first.writes('urt_video')).toHaveLength(1);
+    expect(first.writes('urt_channel')).toEqual([]);
+    const retry = fixture();
+    expect(await channelUploadsJob(ctx(retry.db, client), { ...input, maxPages: 2 })).toMatchObject({ truncated: false, applied: [{ windowComplete: true, pages: 2, videos: 2, pageExhausted: false }] });
+    expect(retry.writes('urt_channel')).toHaveLength(1);
+    expect(tokens).toEqual([null, null, 'older']);
+    const sampling = fixture();
+    expect(await channelUploadsJob(ctx(sampling.db, client), { ...input, stopAt: undefined })).toMatchObject({ truncated: false, applied: [{ pages: 1, pageExhausted: false }] });
+    expect(sampling.writes('urt_channel')).toHaveLength(1);
+    const empty = fixture();
+    expect(await channelUploadsJob(ctx(empty.db, youtube(() => ({ body: { items: [] } }))), input)).toMatchObject({ truncated: false, applied: [{ pages: 1, windowComplete: true, pageExhausted: true }] });
+  });
+
+  it.each(['run', 'shared'] as const)('identifies the %s quota budget and discards a single channel’s unfinished crawl', async budgetScope => {
+    const f = fakeDb(sql => sql.includes('FROM urt_channel c') ? [{ u_id: 7, uploads: 'UUfixture' }] : []);
+    let charges = 0;
+    const client = youtube(() => ({ body: { items: [item('Vid00000001', '2026-10-11T03:00:00Z')], nextPageToken: 'older' } }), budgetScope === 'run'
+      ? { maxAttempts: 1 }
+      : { precharge: async () => { if (charges++ > 0) throw new YoutubeError('quota-budget'); return '2026-10-11'; } });
+    const input = { uId: 7, limit: 1, maxPages: 2, days: 7 };
+    const result = await channelUploadsJob(ctx(f.db, client), input);
+    expect(result).toMatchObject({ selected: 1, apiAttempts: 1, stoppedReason: 'quota-budget', capacityBlocked: 'quota-budget', stoppedChannel: { uId: 7, budgetScope }, remaining: 1, applied: [], skipped: [] });
+    expect(f.writes()).toEqual([]);
+    const fresh = youtube(url => {
+      expect(url.searchParams.has('pageToken')).toBe(false);
+      return { body: { items: [item('Vid00000001', '2026-10-11T03:00:00Z')] } };
+    });
+    expect(await channelUploadsJob(ctx(f.db, fresh), input)).toMatchObject({ applied: [{ uId: 7, videos: 1 }], skipped: [], apiAttempts: 1 });
+    expect(f.writes('urt_channel')).toHaveLength(1);
+  });
+
+  it('preserves prior channels and stops before later channels when quota runs out on page two', async () => {
+    const f = fakeDb(sql => sql.includes('FROM urt_channel c') ? [{ u_id: 1, uploads: 'UUfixture' }, { u_id: 2, uploads: 'UUstopped' }, { u_id: 3, uploads: 'UUunreached' }] : []);
+    const requested: (string | null)[] = [];
+    const client = youtube(url => {
+      const playlist = url.searchParams.get('playlistId'); requested.push(playlist);
+      if (url.searchParams.has('pageToken')) return { status: 403, body: { error: { errors: [{ reason: 'quotaExceeded' }] } } };
+      return playlist === 'UUfixture'
+        ? { body: { items: [item('Vid00000001', '2026-10-11T03:00:00Z')] } }
+        : { body: { items: [item('Vid00000002', '2026-10-11T03:00:00Z', { playlistId: playlist })], nextPageToken: 'older' } };
+    });
+    const result = await channelUploadsJob(ctx(f.db, client), { limit: 3, maxPages: 2, days: 7 });
+    expect(result).toMatchObject({ stoppedReason: 'quota-daily', capacityBlocked: 'quota-daily', stoppedChannel: { uId: 2 }, apiAttempts: 4, remaining: 2, applied: [{ uId: 1 }], skipped: [] });
+    expect(requested).toEqual(['UUfixture', 'UUstopped', 'UUstopped', 'UUstopped']);
+    expect(f.writes('urt_video').map(insertValues)).toEqual([expect.objectContaining({ u_id: 1 })]);
+    expect(f.writes('urt_channel').map(call => call.params.at(-1))).toEqual([1]);
   });
 
   it('rotates TVBS tag-29 channels by u_id with --offset=auto, wraps, caps execute at 3 and never writes vtime', async () => {

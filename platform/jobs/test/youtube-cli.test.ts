@@ -45,3 +45,16 @@ it('limits comments to a separate 600-unit default without changing the shared v
   for (const value of ['0', '-1', 'NaN', '9001', '1.5']) expect(() => youtubeQuotaOptions({ INGESTION_YOUTUBE_COMMENT_QUOTA_BUDGET: value }, 'youtube.comments.fetch')).toThrow('comment');
   expect(youtubeQuotaOptions({ INGESTION_YOUTUBE_COMMENT_QUOTA_BUDGET: '300' }, 'youtube.comments.fetch').commentBudget).toBe(300);
 });
+
+it.each(['quota-budget', 'quota-daily', 'quota-exhausted', 'quota-window'])('journals an uploads stop for %s according to its progress', stoppedReason => {
+  const stopped = { stoppedReason, capacityBlocked: stoppedReason, skipped: [] };
+  expect(youtubeResultState(stopped)).toBe('skipped');
+  expect(youtubeResultState({ ...stopped, applied: [{ uId: 1 }] })).toBe('incomplete');
+  expect(youtubeResultState({ ...stopped, skipped: [{ uId: 1 }], discoveryFailures: 1 })).toBe('failed');
+});
+
+it('distinguishes uploads that were published without time window coverage from expected playlist skips', () => {
+  expect(youtubeResultState({ applied: [{ uId: 1 }], skipped: [], truncated: true })).toBe('incomplete');
+  expect(youtubeResultState({ applied: [{ uId: 1 }], skipped: [], truncated: false })).toBe('completed');
+  expect(youtubeResultState({ applied: [], skipped: [{ reason: 'uploads-playlist-unavailable' }], allSkipped: true, discoveryFailures: 0 })).toBe('incomplete');
+});
