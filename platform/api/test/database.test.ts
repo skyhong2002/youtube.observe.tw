@@ -45,6 +45,51 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
         expect(rows[0].title).toBe('合成：交通現場直播');
         expect(rows[0].trend.length).toBe(2);
     });
+    it('lists only future, unstarted, tracked broadcasts in Taipei schedule order', async () => {
+        const db = await mysql.createConnection(url!);
+        const published = '2026-10-11 17:00:00';
+        const soon = '2026-10-11 19:00:00';
+        const end = '2026-10-18 18:00:00';
+        const scheduled = [
+            ['FixtureAa01', soon, null, null, null],
+            ['Fixtureaa01', soon, null, null, 0],
+            ['FutureCase1', end, null, null, null],
+            ['FutureCase2', soon, published, null, null],
+            ['FutureCase3', soon, published, published, null],
+            ['FutureCase4', soon, null, null, 1],
+            ['FutureCase5', '2026-10-11 18:00:00', null, null, null],
+            ['FutureCase6', '2026-10-18 18:00:01', null, null, null],
+            ['FutureCase7', null, null, null, null],
+            ...Array.from({length: 51}, (_, i) => [
+                'Bad!' + String(i).padStart(7, '0'), '2026-10-11 18:30:00', null, null, null,
+            ] as const),
+        ];
+        try {
+            for (const [id, scheduledAt, startedAt, endedAt, retired] of scheduled) {
+                await db.execute(
+                    'INSERT INTO urt_video_live(ctime,mtime,publishedAt,videoId,u_id,scheduledStartTime,actualStartTime,actualEndTime,del_flag) VALUES(?,?,?,?,990002,?,?,?,?)',
+                    [published, published, published, id, scheduledAt, startedAt, endedAt, retired],
+                );
+            }
+            const response = await app.inject('/api/v1/live/upcoming');
+            expect(response.statusCode).toBe(200);
+            expect(response.headers['cache-control']).toContain('s-maxage=30');
+            const {data, meta} = response.json();
+            expect(data).toMatchObject({through: '2026-10-18T10:00:00.000Z', hasMore: false});
+            expect(data.rows).toEqual([
+                {id: 'FixtureAa01', title: '合成：城市交通規劃', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+                {id: 'Fixtureaa01', title: '合成：交通回應', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+                {id: 'FutureCase1', title: '直播標題尚未取得', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-18T10:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+            ]);
+            expect(meta.updatedAt).toBe('2026-10-11T09:00:00.000Z');
+            await db.execute("UPDATE urt_video_live SET actualStartTime = ? WHERE videoId = 'FixtureAa01'", [published]);
+            const refreshed = await app.inject('/api/v1/live/upcoming');
+            expect(refreshed.json().data.rows.map((row: {id: string}) => row.id)).toEqual(['Fixtureaa01', 'FutureCase1']);
+        } finally {
+            for (const [id] of scheduled) await db.execute('DELETE FROM urt_video_live WHERE videoId = ?', [id]);
+            await db.end();
+        }
+    });
     it('paginates selected channels and escapes search wildcards', async () => { const r = await app.inject('/api/v1/videos?channelIds=990001,990002&limit=2&offset=1'); expect(r.statusCode).toBe(200); expect(r.json().data.total).toBe(4); expect(r.json().data.rows.length).toBe(2); const s = await app.inject('/api/v1/channels?q=%25'); expect(s.statusCode).toBe(200); expect(s.json().data.rows).toEqual([]); });
     it('AI evidence has complete refs and source ids', async () => { const r = await app.inject('/api/v1/ai/days?pk=990001'); expect(r.statusCode).toBe(200); const d = r.json().data; expect(d.rawVideoRows).toBe(4); expect(d.sourceChannels).toBe(2); expect(d.rows[0].videoCount).toBe(3); expect(d.rows[0].evidence[0].source.id).toBe(990001); expect(Date.parse(r.json().meta.updatedAt)).toBe(Date.parse('2026-10-11T10:00:00.000Z')); });
     it('daily-backed event does not require separate generated analysis', async () => { const r = await app.inject('/api/v1/ai/events/990001?event=' + encodeURIComponent('合成：城市交通議題')); expect(r.statusCode).toBe(200); expect(r.json().data.videos.length).toBe(3); });

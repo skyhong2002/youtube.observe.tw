@@ -153,17 +153,18 @@ test('a channel\'s own video list drops the repeated channel column and gives it
  assert.match(html,new RegExp(`<div class="${escape(videoLead)}">`));
 });
 
-test('live phone title wraps below its thumbnail; rank stays desktop-only and attribution and metrics stay in their columns',()=>{
+test('live phone cards expose their original rank, and desktop attribution and metrics stay in their columns',()=>{
  const live:LiveRow={...video,currentViewers:10,todayPeak:20,allTimePeak:null,startedAt:null,trend:[],tags:[tag],partialLogEvidence:true};
  const all=render(createElement(LiveTable,{rows:[live],offset:0}));
  const html=all.slice(all.indexOf('<div class="table-frame'));
  assert.match(all,/aria-label="直播觀測清單"/);
+ assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
  assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','同時在線','今日高峰','今日走勢','歷史高峰','頻道','頻道分類','開播時間']);
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1 \[&amp;_td\]:align-middle/);
- assert.match(html,new RegExp(`<div class="${escape(videoLead)}"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-400">01</span>`));
+ assert.match(html,new RegExp(`<div class="${escape(videoLead)}"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">01</span>`));
  assert.match(html,liveThumb);
  // The thumbnail identifies the video; full titles wrap on phones and the tooltip keeps attribution.
  assert.match(html,new RegExp(`${anchor({class:liveVideoName,title:`來源頻道 · ${longTitle}`,href:'/videos/AbCdEfGh123'})}${longTitle}</a>`));
@@ -228,6 +229,14 @@ test('mobile live cards keep full distinguishing titles, attribution and every o
  assert.equal(mobile.match(/>來源頻道</g)?.length,2);
  assert.doesNotMatch(html,/min-width:1280px/);assert.match(html,/hidden sm:block/);
  assert.match(mobile,/dark:text-zinc-400/);
+});
+
+test('mobile live cards link to an available YouTube source without a dead placeholder',()=>{
+ const live={...video,currentViewers:10,todayPeak:20,allTimePeak:null,startedAt:null,trend:[],tags:[]} satisfies LiveRow;
+ assert.match(render(createElement(LiveTable,{rows:[live]})),/href="https:\/\/www\.youtube\.com\/watch\?v=AbCdEfGh123"[^>]+>YouTube 原始來源 ↗<\/a>/);
+ for(const youtubeUrl of ['', 'https://example.test/watch?v=AbCdEfGh123']){
+  assert.doesNotMatch(render(createElement(LiveTable,{rows:[{...live,youtubeUrl}]})),/YouTube 原始來源/);
+ }
 });
 
 test('report channel categories disclose additional values without hiding single or empty values',()=>{

@@ -14,6 +14,7 @@
   font-family: inherit;
 }
 .main a { text-decoration: none; }
+.main a[href="#method"] { text-decoration: underline; }
 .main a:hover { color: var(--accent); }
 .home a:focus-visible, .home button:focus-visible, .main input:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .skip { position: fixed; top: -80px; left: 16px; padding: 12px 20px; border-radius: 8px; background: var(--panel); color: var(--accent); z-index: 50; }

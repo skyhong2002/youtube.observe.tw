@@ -1,13 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LIVE_NEWS_SCOPE } from '@/lib/site-nav';
 
-/** Where a reader can go when this page cannot show data. The first four match the gateway's static
- * public/errors/unavailable.html; the last stands in when the reader is already in one of them. */
+/** Where a reader can go when a report cannot show data. The last item stands in when the reader
+ * is already in one of the first four sections. */
 export const STATUS_SHORTCUTS = [
     { href: '/keywords', label: '熱門標籤排行' },
-    { href: `/live/current?${LIVE_NEWS_SCOPE}`, label: '即時直播' },
+    { href: '/live/current', label: '即時直播' },
     { href: '/ai/days', label: '每日公共議題' },
     { href: '/channels', label: '頻道來源' },
     { href: '/videos', label: '最新影片' },

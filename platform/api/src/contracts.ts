@@ -88,6 +88,11 @@ export interface LiveRow extends VideoRow {
     }[];
     tags: ChannelTag[];
 }
+export interface UpcomingLiveData {
+    rows: { id: string; title: string; channelTitle: string; scheduledAt: string; updatedAt: string | null }[];
+    through: string;
+    hasMore: boolean;
+}
 export interface VideoCollection extends Omit<Collection<VideoRow>,'total'> {
     /** Present only for publishedAt ordering. Resume with identical filters and offset 0. */
     nextCursor?: string | null;

@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 
-/** Placed inside a scrolling tab row: scrolls the row (never the page) once so its current tab is in
- * view, and keeps data-fade on the row up to date so .scroll-fade fades the edge(s) it continues past. */
+/** Keeps the selected tab and keyboard focus in view without scrolling the page. */
 export default function TabRowScroll() {
     const marker = useRef<HTMLSpanElement>(null);
     useEffect(() => {
@@ -24,11 +23,35 @@ export default function TabRowScroll() {
             const start = row.scrollLeft > 2, end = row.scrollLeft < more - 2;
             row.dataset.fade = more <= 2 ? '' : start && end ? 'both' : end ? 'end' : start ? 'start' : '';
         };
+        let focusFrame = 0;
+        const revealFocus = () => {
+            cancelAnimationFrame(focusFrame);
+            // Let the browser finish its own focus scroll before checking the visible area.
+            focusFrame = requestAnimationFrame(() => {
+                const target = row.ownerDocument.activeElement;
+                if (!(target instanceof HTMLElement) || target === row || !row.contains(target) ||
+                    !target.matches(':focus-visible') || row.scrollWidth <= row.clientWidth) return;
+                const rowLeft = row.getBoundingClientRect().left + row.clientLeft;
+                const {left, right} = target.getBoundingClientRect();
+                // Leave room for the 20px/40px fades and the 4px focus outline.
+                const startGap = left - rowLeft - 24;
+                const endGap = right - rowLeft - row.clientWidth + 44;
+                if (startGap < 0) row.scrollLeft += startGap;
+                else if (endGap > 0) row.scrollLeft += endGap;
+                update();
+            });
+        };
         update();
         row.addEventListener('scroll', update, { passive: true });
+        row.addEventListener('focusin', revealFocus);
         const observer = new ResizeObserver(update);
         observer.observe(row);
-        return () => { row.removeEventListener('scroll', update); observer.disconnect(); };
+        return () => {
+            row.removeEventListener('scroll', update);
+            row.removeEventListener('focusin', revealFocus);
+            cancelAnimationFrame(focusFrame);
+            observer.disconnect();
+        };
     }, []);
     return <span ref={marker} hidden />;
 }

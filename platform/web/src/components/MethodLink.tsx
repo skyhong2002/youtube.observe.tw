@@ -8,7 +8,7 @@ export default function MethodLink({
   className?: string;
 }) {
   return (
-    <a href="#method" className={`whitespace-nowrap text-brand-700 hover:underline dark:text-brand-400 ${className}`}>
+    <a href="#method" className={`whitespace-nowrap text-brand-700 underline underline-offset-2 dark:text-brand-400 ${className}`}>
       {children} ⓘ
     </a>
   );

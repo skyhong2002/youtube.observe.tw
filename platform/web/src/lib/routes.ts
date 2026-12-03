@@ -72,6 +72,10 @@ export function resolveRoute(segments: string[]): ReportRoute | null {
     if (/^ai\/events\/\d+\/wall$/.test(full)) return route("議題來源影片牆", "live-wall");
     if (/^live\/walls\/(news|china|alternate)$/.test(full)) return route("四窗直播", "live-wall");
     if (full === "live/current") return route("即時直播觀測", "live");
+    if (full === "live/upcoming") return {
+        ...route("直播預告", "live-upcoming"),
+        description: "依開播時間查看觀測頻道未來七天的直播預告。",
+    };
     if (full === "ai/days") return route("每日公共議題", "ai-days");
     if (
         family === "ai" &&

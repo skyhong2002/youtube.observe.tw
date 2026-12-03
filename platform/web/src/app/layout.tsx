@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div className="flex min-h-dvh flex-col">
           <ScrollReset />
           <SiteHeader />
-          <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6"><PendingReport>{children}</PendingReport></main>
+          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6"><PendingReport>{children}</PendingReport></main>
           <div className="mx-auto w-full max-w-6xl px-4"><SiteFooter /></div>
         </div>
       </body>

@@ -265,6 +265,38 @@ curl --fail-with-body 'https://youtube.observe.tw/api/v1/editorial/events/<事�
 }
 ```
 
+### Synthetic response: /api/v1/live/upcoming
+
+```json
+{
+  "data": {
+    "rows": [
+      {
+        "id": "FixtureAa01",
+        "title": "合成：城市交通規劃",
+        "channelTitle": "範例新聞甲（合成）",
+        "scheduledAt": "2026-10-12T10:00:00.000Z",
+        "updatedAt": "2026-10-11T10:00:00.000Z"
+      }
+    ],
+    "through": "2026-10-18T10:00:00.000Z",
+    "hasMore": false
+  },
+  "meta": {
+    "schemaVersion": 1,
+    "requestedAt": "2026-10-11T10:00:00.000Z",
+    "updatedAt": "2026-10-11T10:00:00.000Z",
+    "timezone": "Asia/Taipei",
+    "source": "mariadb",
+    "dataset": "fixture",
+    "coverage": {},
+    "warnings": [
+      "Synthetic documentation example; not production observations."
+    ]
+  }
+}
+```
+
 ### Synthetic response: /api/v1/vocabulary
 
 ```json
@@ -334,6 +366,7 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 | GET | `/api/v1/videos/{id}` | Video details and stored observations | partial |
 | GET | `/api/v1/videos/{id}/tags` | Video vocabulary matching evidence | detailed |
 | GET | `/api/v1/live/current` | Current observed livestreams | detailed |
+| GET | `/api/v1/live/upcoming` | First 50 unstarted, tracked broadcasts in the next seven days, in scheduled start order. Times may change at the source. | detailed |
 | GET | `/api/v1/tags` | YouTube channel taxonomy | detailed |
 | GET | `/api/v1/tags/{id}/channels` | Channels in a taxonomy category | detailed |
 | GET | `/api/v1/tags/{id}/videos` | Videos in a taxonomy category | detailed |

@@ -8,7 +8,7 @@ export const PUBLIC_DATA_REVALIDATE = { live: 30, current: 60, history: 300 } as
 export type PublicDataClass = keyof typeof PUBLIC_DATA_REVALIDATE;
 const day = /^\d{4}-\d{2}-\d{2}$/;
 export function publicDataClass(path: string, search: Search = {}): PublicDataClass {
-    if (/^(?:live\/current|live\/walls\/[^/]+|ai\/events\/\d+\/wall)$/.test(path)) return "live";
+    if (/^(?:live\/(?:current|upcoming)|live\/walls\/[^/]+|ai\/events\/\d+\/wall)$/.test(path)) return "live";
     const date = search.date;
     if (/(?:^|\/)history$/.test(path) || path.split("/").some((segment) => day.test(segment)) || (typeof date === "string" && day.test(date)))
         return "history";

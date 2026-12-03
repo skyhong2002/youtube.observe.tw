@@ -23,7 +23,7 @@ test('daily live menu drops unsupported filters and preserves its own quarter/gr
  assert.equal(familyTabs('/live/current',{or:selection.or}).find(t=>t.label==='每日趨勢')?.href,daily);
  assert.deepEqual(query(familyTabs(daily,selection).find(t=>t.label==='每日趨勢')!.href),{days:'90',group:'party',type:'count_videos'});
  assert.deepEqual(query(reportHref(daily,{...selection,from:'2026-08-13',to:'2026-11-11',today:'1'})),{from:'2026-08-13',to:'2026-11-11',days:'90',today:'1',type:'count_videos',group:'party'});
- assert.deepEqual(query(familyTabs(daily,{days:'90',group:'party',type:'count_videos'}).find(t=>t.label==='即時直播')!.href),{});
+ assert.deepEqual(query(familyTabs(daily,{days:'90',group:'party',type:'count_videos'}).find(t=>t.label==='即時排行')!.href),{});
 });
 test('live family tabs keep only each destination’s supported scope and same-page controls',()=>{
  const selection={tagid:'1',or:'2,3',not:'4',q:'交通',from:'2026-10-01',to:'2026-10-11',date:'2026-10-05',days:'7',today:'1',type:'views',group:'party',hours:'24',min:'100',diff:'1'};

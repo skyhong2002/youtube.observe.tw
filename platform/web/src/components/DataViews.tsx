@@ -177,6 +177,13 @@ const LIVE_COLUMNS:LiveSortColumn[]=[
     {key:'tags',label:'頻道分類',text:true},
     {key:'start',label:'開播時間'},
 ];
+function LiveSourceLink({ url }: { url: string }) {
+    const href = youtubeUrl(url);
+    if (!href) return null;
+    return <div><dt className="sr-only">原始來源</dt><dd className="m-0">
+        <a className="inline-flex min-h-6 min-w-6 items-center text-brand-700 underline underline-offset-2 dark:text-brand-400" href={href} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a>
+    </dd></div>;
+}
 export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:number;complete?:string }) {
     if (!rows.length)
         return (
@@ -199,8 +206,9 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
                 <span className="absolute left-1 top-1 rounded bg-brand-600 px-1 text-xs font-semibold leading-4 text-white">{String(offset+index+1).padStart(2,'0')}</span>
               </Link>
               <div className="min-w-0 flex-1">
-                <Link className="block whitespace-normal break-words text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title||"直播標題尚未取得"}</Link>
-                <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400"><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/></div>
+                <span className="sr-only">原始排名 {offset+index+1}</span>
+                <Link className="block min-h-6 whitespace-normal break-words text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title||"直播標題尚未取得"}</Link>
+                <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400 [&_a]:min-h-6"><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/></div>
               </div>
             </div>
             <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
@@ -216,14 +224,14 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
               <div className="flex gap-1"><dt>開播</dt><dd className="m-0 tabular-nums"><time dateTime={liveStart(row) ?? undefined}>{shortDateTime(liveStart(row))}</time></dd></div>
               <div className="flex gap-1"><dt>更新時間</dt><dd className="m-0 tabular-nums">{clockTime(row.updatedAt)}</dd></div>
               <div className="flex min-w-0 gap-1"><dt>頻道分類</dt><dd className="m-0 min-w-0">{row.tags.length?row.tags.map((tag,i)=><Fragment key={tag.id}>{i>0&&'、'}<Link className="underline decoration-zinc-300 underline-offset-2 hover:text-brand-700 dark:decoration-zinc-600" href={`/live/current?tagid=${tag.id}`} prefetch={false}>{tag.name}</Link></Fragment>):'—'}</dd></div>
-              <div><dt className="sr-only">原始來源</dt><dd className="m-0"><a className="text-brand-700 underline underline-offset-2 dark:text-brand-400" href={youtubeUrl(row.youtubeUrl)} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a></dd></div>
+              <LiveSourceLink url={row.youtubeUrl}/>
             </dl>
           </>,
         cells:<>
                             <td className={table.lead}>
                               {/* The live title identifies the video; channel attribution stays in its own column. */}
                               <div className={videoLead}>
-                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
+                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
                                 <span className={`${table.leadExtra} shrink-0`}><LivePreviewThumb videoId={row.id} title={row.title||row.channelTitle||row.id}/></span>
                                 <Link className={`${liveVideoName} font-medium hover:underline`}
                                     title={[row.channelTitle, row.title].filter(Boolean).join(" · ") || undefined}
