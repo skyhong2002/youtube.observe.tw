@@ -22,7 +22,16 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
   let runId:string|undefined;let attemptStarted=false;
   try{
     plan=await planAi(db,input);
-    if(options.missingOnly){const complete=await existingAi(db,plan);if(complete)return {status:'unchanged',targetPk:String(complete.pk),sourceCount:plan.sourceCount,omitted:plan.omitted,reason:complete.legacyUnvalidated?'legacy_present_unvalidated':'existing_valid',scopeUnverified:!!complete.legacyUnvalidated&&input.kind==='hourly'};}
+    if(options.missingOnly){
+      const existing=await inspectExistingAi(db,plan);
+      if(existing?.pendingRunId){
+        workflowShutdownSignal().throwIfAborted();options.assertAuthorized();
+        const [repaired]=await db.execute<ResultSetHeader>("UPDATE ts_ai_runs SET status='published',target_pk=?,failure_code=NULL,updated_at=? WHERE run_id=? AND status='validated'",[existing.row.pk,now(),existing.pendingRunId]);
+        if(repaired.affectedRows!==1)throw new Error('AI recovery journal changed');
+        return {status:'published',runId:existing.pendingRunId,targetPk:String(existing.row.pk),sourceCount:plan.sourceCount,omitted:plan.omitted};
+      }
+      if(existing){const {row}=existing;return {status:'unchanged',targetPk:String(row.pk),sourceCount:plan.sourceCount,omitted:plan.omitted,reason:row.legacyUnvalidated?'legacy_present_unvalidated':'existing_valid',scopeUnverified:!!row.legacyUnvalidated&&input.kind==='hourly'};}
+    }
     if(plan.blocked)return {status:'blocked',reason:plan.blocked,sourceCount:plan.sourceCount,omitted:plan.omitted};
     if(input.kind==='hourly'){
       const [current]=await db.query<RowDataPacket[]>(`SELECT pk FROM urt_ai_hour WHERE ${legacyKeyPredicate(plan.key)} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`,Object.values(plan.key));
@@ -98,22 +107,34 @@ export function canRecoverScheduled(prior:Record<string,unknown>,scheduled=false
 }
 
 export async function existingAi(db:Connection,plan:Plan):Promise<RowDataPacket|null>{
- const keys=Object.keys(plan.key);const [rows]=await db.query<RowDataPacket[]>(`SELECT pk,result_json FROM ${plan.table} WHERE ${legacyKeyPredicate(plan.key)} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`,Object.values(plan.key));const row=rows[0];if(!row)return null;
+ const existing=await inspectExistingAi(db,plan);
+ return existing&&!existing.pendingRunId?existing.row:null;
+}
+
+async function inspectExistingAi(db:Connection,plan:Plan):Promise<{row:RowDataPacket;pendingRunId?:string}|null>{
+ const [rows]=await db.query<RowDataPacket[]>(`SELECT pk,result_json,ai_type FROM ${plan.table} WHERE ${legacyKeyPredicate(plan.key)} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`,Object.values(plan.key));const row=rows[0];if(!row)return null;
  try{
-  const [runs]=await db.query<RowDataPacket[]>("SELECT input_json,input_sha256 FROM ts_ai_runs WHERE workflow=? AND target_pk=? AND status='published' AND BINARY result_json=BINARY ? ORDER BY updated_at DESC LIMIT 1",['ai.'+plan.input.kind,row.pk,row.result_json]);
-  const snapshot=runs[0]?JSON.parse(String(runs[0].input_json)):null;const sourcePlan=snapshot?snapshot.plan as Plan:plan;
-  if(!snapshot){
+  const workflow='ai.'+plan.input.kind,businessKey=aiBusinessKey(plan.table,plan.key);
+  const [published]=await db.query<RowDataPacket[]>("SELECT input_json,input_sha256 FROM ts_ai_runs WHERE workflow=? AND target_pk=? AND status='published' AND BINARY result_json=BINARY ? ORDER BY updated_at DESC LIMIT 1",[workflow,row.pk,row.result_json]);
+  // The projection can survive a crash before its journal is marked published, including inserts
+  // where the auto-increment target had not yet been recorded.
+  const [pending]=published.length?[[]]:await db.query<RowDataPacket[]>("SELECT run_id,input_json,input_sha256,provider_json FROM ts_ai_runs WHERE workflow=? AND business_key_sha256=? AND (target_pk=? OR target_pk IS NULL) AND status='validated' AND BINARY result_json=BINARY ? ORDER BY updated_at DESC,run_id DESC LIMIT 1",[workflow,businessKey,row.pk,row.result_json]);
+  const journal=published[0]??pending[0];
+  if(!journal){
    // Missing-only must not silently adopt and rewrite historical output under a newer contract.
    const legacy=JSON.parse(String(row.result_json)),items=Array.isArray(legacy)?legacy:legacy?.events;
-   if(plan.input.kind!=='hourly')return laravelRowValid(plan.input.kind,plan.input.condition??'all',legacy)?{...row,legacyUnvalidated:true} as RowDataPacket:null;
-   if(Array.isArray(items)&&items.length>0&&items.every(v=>v&&typeof v==='object'&&!Array.isArray(v)))return {...row,legacyUnvalidated:true} as RowDataPacket;
+   if(plan.input.kind!=='hourly')return laravelRowValid(plan.input.kind,plan.input.condition??'all',legacy)?{row:{...row,legacyUnvalidated:true}}:null;
+   if(Array.isArray(items)&&items.length>0&&items.every(v=>v&&typeof v==='object'&&!Array.isArray(v)))return {row:{...row,legacyUnvalidated:true}};
    return null;
   }
-  if(snapshot&&sourceIdentity(sourcePlan,snapshot.model,snapshot.version)!==runs[0]!.input_sha256)return null;
+  const snapshot=JSON.parse(String(journal.input_json)),sourcePlan=snapshot.plan as Plan;
+  const sourceHash=sourceIdentity(sourcePlan,snapshot.model,snapshot.version);
+  if(sourceHash!==journal.input_sha256)return null;
+  if(pending[0]&&(snapshot.version!==PROMPT_VERSION||snapshot.model!=='sky-quality'||sourcePlan.input.kind!==plan.input.kind||aiBusinessKey(sourcePlan.table,sourcePlan.key)!==businessKey||hash({businessKey,sourceHash})!==journal.run_id||provenanceModel(journal.provider_json,snapshot.model)!==row.ai_type))return null;
   if(plan.input.kind==='hourly'&&(sourcePlan.input.condition===undefined)!==(plan.input.condition===undefined))return null;
   const raw=JSON.parse(String(row.result_json));const events=Array.isArray(raw)?raw:raw.events;if(!Array.isArray(events))return null;
   const response=sourcePlan.input.kind==='daily'?events.map(e=>({...e,媒體事件:Array.isArray(e.媒體事件)?e.媒體事件:Object.entries(e.媒體事件??{}).map(([媒體,事件])=>({媒體,事件}))})):events;
-  const normalized=validateResult(JSON.stringify({events:response}),sourcePlan);if(normalized.length!==events.length)return null;return row;
+  const normalized=validateResult(JSON.stringify({events:response}),sourcePlan);if(normalized.length!==events.length)return null;return {row,...(pending[0]?{pendingRunId:String(journal.run_id)}:{})};
  }catch{return null;}
 }
 

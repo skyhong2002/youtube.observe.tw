@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Connection } from 'mysql2/promise';
-import { laravelRowValid, provenanceModel, runAi } from '../src/runner.js';
+import { existingAi, laravelRowValid, provenanceModel, runAi, sourceIdentity } from '../src/runner.js';
 import { dailyChannelOrder } from '../src/pipeline.js';
-import { CHANNEL_IDS } from '../src/contracts.js';
+import { CHANNEL_IDS, PROMPT_VERSION, validateResult } from '../src/contracts.js';
+import { planAi } from '../src/planner.js';
+import { aiBusinessKey, canonicalHash } from '../../shared/ai-business-key.js';
 import type { Completion, ProviderRequest } from '../src/provider.js';
 
 // Laravel parity for the scheduled AI jobs (batches 4–6 of the scheduler handoff).
@@ -67,6 +69,56 @@ describe('hourly generation against a scripted database', () => {
     } as unknown as Connection;
     return { db, writes };
   }
+  const input = { kind: 'hourly' as const, from: '2026-10-18 02:00:00', to: '2026-10-18 02:59:59' };
+  async function interruptedProjection(targetPk: string | null, replaceWithLegacy = false) {
+    const { db: sourceDb } = scripted();
+    const plan = await planAi(sourceDb, input);
+    const model = 'sky-quality';
+    const sourceHash = sourceIdentity(plan, model);
+    const businessKey = aiBusinessKey(plan.table, plan.key);
+    const result = JSON.stringify(validateResult(JSON.stringify({ events: videos.map(video => event(video.title, video.videoId)) }), plan));
+    const journal = {
+      run_id: canonicalHash({ businessKey, sourceHash }), input_sha256: sourceHash,
+      input_json: JSON.stringify({ plan, model, version: PROMPT_VERSION }),
+      provider_json: JSON.stringify({ model: 'fixture-provider' }),
+      target_pk: targetPk,
+    };
+    const row = { pk: '9', ai_type: 'fixture-provider', result_json: replaceWithLegacy ? '[{"事件":"歷史資料"}]' : result };
+    let published = false;
+    const execute = vi.fn(async (_sql: string, _params: unknown[]) => {
+      published = true;
+      return [{ affectedRows: 1 }];
+    });
+    const db = {
+      query: async (sql: string, params: unknown[]) => {
+        if (sql.startsWith('SELECT pk,result_json,ai_type FROM urt_ai_hour')) return [[row]];
+        if (sql.includes("status='published'")) return [published ? [journal] : []];
+        if (sql.includes("status='validated'")) return [params[3] === result && !published ? [journal] : []];
+        return sourceDb.query(sql);
+      },
+      execute,
+    } as unknown as Connection;
+    const complete = vi.fn(async () => { throw new Error('unexpected provider call'); });
+    const options = { execute: true, assertAuthorized: () => {}, provider: { complete }, modelAlias: model, missingOnly: true };
+    return { db, plan, options, complete, execute, journal };
+  }
+  it.each([null, '9'])('repairs a validated projection with journal target %s and no model or projection write', async targetPk => {
+    const { db, plan, options, complete, execute, journal } = await interruptedProjection(targetPk);
+    expect(await existingAi(db, plan)).toBeNull();
+    expect(await runAi(db, input, options)).toMatchObject({ status: 'published', targetPk: '9', runId: journal.run_id });
+    expect(await runAi(db, input, options)).toMatchObject({ status: 'unchanged', reason: 'existing_valid' });
+    expect(complete).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("UPDATE ts_ai_runs SET status='published'"),
+      ['9', expect.any(String), journal.run_id],
+    );
+  });
+  it('preserves a legacy replacement with different bytes after the interrupted attempt', async () => {
+    const { db, options, complete, execute } = await interruptedProjection('9', true);
+    expect(await runAi(db, input, options)).toMatchObject({ status: 'unchanged', reason: 'legacy_present_unvalidated' });
+    expect(complete).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
   it('asks once more after an invalid completed response and records the resolved model as ai_type', async () => {
     const { db, writes } = scripted();
     const answers = [JSON.stringify({ events: [event('甲', 'AAAAAAAAAA1')] }), JSON.stringify({ events: [event('甲', 'AAAAAAAAAA1'), event('乙', 'AAAAAAAAAA2')] })];
