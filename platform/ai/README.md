@@ -77,6 +77,12 @@ source evidence is insufficient. Mayor/person coverage uses an intentionally dif
 ## Provider and recovery
 
 The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and alias `sky-quality`.
+When `sky-quality` answers 502/503 (Codex capacity or a gateway cooldown) on every
+gateway, the provider repeats the pass once with `sky-quality-fallback` (`gpt-6.1-sol`
+on the same Codex accounts). 429 and 504 never trigger it. Runs keep `requestedModel`
+`sky-quality`, so input hashes and alias checks are unchanged; `model` records the
+model that answered and `servedAlias` the alias used. `OPENAI_FALLBACK_MODEL=` (empty)
+turns it off.
 It uses `max_completion_tokens`, low reasoning effort and strict object schema.
 Daily minima are bounded by available source pair counts, so two sources with
 one event each do not force five invented topics. Channel output budget is 4096 tokens, daily 12288. Unsupported string schema

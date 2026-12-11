@@ -33,5 +33,18 @@ describe('AI contracts',()=>{
   await expect(new GatewayProvider(env,async()=>refused(),async()=>{}).complete(plan())).rejects.toThrow('unreachable');
   expect(()=>new GatewayProvider({...env,OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://user:pw@x.test/v1'})).toThrow('Invalid AI gateway URL');
  });
+ it('retries with sky-quality-fallback only after every gateway reports capacity',async()=>{
+  const env={OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://primary.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://mini.test:8318/v1'};
+  let sent:string[]=[];
+  const capacity=async(_url:unknown,init?:RequestInit)=>{const model=JSON.parse(String(init!.body)).model;sent.push(model);return model==='sky-quality'?new Response('overloaded',{status:sent.length%2?502:503}):Response.json({model:'gpt-6.1-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]});};
+  const result=await new GatewayProvider(env,capacity as typeof fetch,async()=>{}).complete(plan());
+  expect(sent).toEqual([...Array(6).fill('sky-quality'),'sky-quality-fallback']);
+  expect(result).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality-fallback',model:'gpt-6.1-sol',gateway:'primary.test'});
+  sent=[];await expect(new GatewayProvider({...env,OPENAI_FALLBACK_MODEL:''},capacity as typeof fetch,async()=>{}).complete(plan())).rejects.toThrow('transient');expect(sent).toHaveLength(6);
+  sent=[];await expect(new GatewayProvider(env,async(_u,init)=>{sent.push(JSON.parse(String(init!.body)).model);return new Response('',{status:429});},async()=>{}).complete(plan())).rejects.toThrow('HTTP 429');expect(new Set(sent)).toEqual(new Set(['sky-quality']));
+  expect(()=>new GatewayProvider({...env,OPENAI_FALLBACK_MODEL:'gpt-6.1-sol'})).toThrow('fallback');
+  const ok=await new GatewayProvider(env,async()=>Response.json({model:'gpt-6.2-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]}),async()=>{}).complete(plan());
+  expect(ok).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality'});
+ });
  it('exhausts transient retries but does not retry 401 or ambiguous network failures',async()=>{let calls=0;await expect(new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_GATEWAY_FALLBACK_BASE_URLS:''},async()=>{calls++;return new Response('',{status:504});},async()=>{}).complete(plan())).rejects.toThrow('transient');expect(calls).toBe(3);calls=0;await expect(new GatewayProvider({OPENAI_API_KEY:'test'},async()=>{calls++;throw Error('secret');},async()=>{}).complete(plan())).rejects.toThrow('outcome unknown');expect(calls).toBe(1);});
 });
