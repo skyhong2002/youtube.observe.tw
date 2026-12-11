@@ -30,6 +30,6 @@ export function quotaStatus(rows:Row[],config:QuotaConfig,now:Date):YoutubeQuota
 }
 export async function youtubeQuota(reader:Reader,config:QuotaConfig,now:Date){
  const since=pacificDate(new Date(+now-(DAYS-1)*DAY));
- const rows=await reader.rows(sql`SELECT provider,DATE_FORMAT(quota_date,'%Y-%m-%d') AS d,consumed_units,reserved_units,google_exhausted_at FROM ingestion_youtube_quota_daily WHERE quota_date>=${since} AND (provider IN (${SHARED},${COMMENTS}) OR provider LIKE ${SHARED+':key:%'}) ORDER BY quota_date LIMIT 500`);
+ const rows=await reader.rows(sql`SELECT provider,DATE_FORMAT(quota_date,'%Y-%m-%d') AS d,consumed_units,reserved_units,google_exhausted_at FROM ingestion_youtube_quota_daily WHERE quota_date>=${since} AND (provider IN (${SHARED},${COMMENTS}) OR provider LIKE ${SHARED+':key:%'}) ORDER BY quota_date DESC LIMIT 500`);
  return quotaStatus(rows,config,now);
 }
