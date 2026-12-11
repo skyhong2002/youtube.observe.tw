@@ -26,7 +26,7 @@ const fields: Record<string, [string[], string[]]> = {
   'youtube.comments.queue': [['videoId', 'u_id', 'hours', 'min', 'tagid', 'or', 'not'], []],
   'youtube.comments.reset': [['videoId'], []],
   'youtube.comments.fetch': [['videoId', 'max-pages', 'max-reply-pages', 'max-state-mib'], []],
-  'youtube.videos.stats': [['videoId'], ['today']],
+  'youtube.videos.stats': [['videoId', 'spare-batches', 'spare-seconds'], ['today']],
   'youtube.live.poll': [['videoId', 'interval'], []],
   'youtube.tvbs.videos': [['u_id', 'max-pages', 'max-results', 'days', 'offset'], []],
   'youtube.tvbs.live.poll': [['videoId', 'interval', 'stale-seconds'], []],

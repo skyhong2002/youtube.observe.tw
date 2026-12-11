@@ -6,6 +6,8 @@ import type { RowDataPacket } from 'mysql2/promise';
 it('validates exact workflow selection before enqueue/DB access',()=>{
   expect(validateYoutubeArguments(['youtube:channels:videos:live-group','--execute','--limit=1'])).toMatchObject({job:'youtube.channels.videos.live_group',execute:true});
   expect(validateYoutubeArguments(['youtube:comments:queue','--min=0'])).toMatchObject({execute:false});
+  expect(validateYoutubeArguments(['youtube:videos:stats','--limit=50','--spare-batches=50','--spare-seconds=300','--execute'])).toMatchObject({job:'youtube.videos.stats',execute:true});
+  for(const args of [['youtube:videos:stats','--spare-batches=51'],['youtube:videos:stats','--spare-seconds=0'],['youtube:videos:stats','--spare-batches'],['youtube:videos:duration','--spare-batches=1']]) expect(()=>validateYoutubeArguments(args)).toThrow();
   for(const args of [ ['toString'], ['youtube:videos:stats','--limit=0'], ['youtube:videos:stats','--limit=2','--limit=3'], ['youtube:videos:stats','--execute','--dry-run'], ['youtube:comments:fetch','--max-pages=101'], ['youtube:channels:retire','--restore'], ['youtube:channels:stats','--u_id=1','--channel=2'], ['youtube:videos:stats','--unknown'], ['youtube:tag-videos:backfill','--tagid=0'], ['youtube:tag-videos:backfill','--tagid=102','--to=2026-02-30'], ['youtube:channels:stats','--execute=true'] ]) expect(()=>validateYoutubeArguments(args)).toThrow();
 });
 it.skipIf(process.env.JOBS_DB_TEST !== '1')('writer session always enforces strict SQL semantics',async()=>{

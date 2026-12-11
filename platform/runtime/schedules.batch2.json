@@ -11,7 +11,8 @@
     { "id": "batch2-videos-general-v1", "workflow": "youtube.channels.videos.general", "cron": "*/5 * * * *", "options": { "limit": 12, "max-results": 50 } },
     { "id": "batch2-tvbs-videos-v1", "workflow": "youtube.tvbs.videos", "cron": "*/5 * * * *", "options": { "limit": 1, "max-results": 1, "offset": "auto" } },
     { "id": "batch2-tag-videos-backfill-v1", "workflow": "youtube.tag_videos.backfill", "cron": "17 3,6,9,12,15,18,21 * * *", "options": { "tagid": 102, "days": 2, "limit": 100, "max-pages": 20, "max-results": 50 } },
-    { "id": "batch2-videos-stats-v1", "workflow": "youtube.videos.stats", "cron": "*/7 0-17 * * *", "options": { "limit": 25 } },
+    { "id": "batch2-videos-stats-v2", "workflow": "youtube.videos.stats", "cron": "* * * * *", "options": { "limit": 50, "spare-batches": 10, "spare-seconds": 15 } },
+    { "id": "batch2-videos-stats-recent-v1", "workflow": "youtube.videos.stats", "cron": "*/2 * * * *", "options": { "limit": 50, "today": true, "spare-batches": 5, "spare-seconds": 10 } },
     { "id": "batch2-videos-duration-v1", "workflow": "youtube.videos.duration", "cron": "*/23 * * * *", "options": { "limit": 25, "enqueue-missing": true } }
   ]
 }

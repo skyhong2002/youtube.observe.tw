@@ -1,4 +1,4 @@
-import { isYoutubeItemFailure } from './quota.js';
+import { isYoutubeItemFailure, YoutubeError } from './quota.js';
 import { recordItemBackoff, clearItemBackoff } from './backoff.js';
 import type { Connection, RowDataPacket } from 'mysql2/promise';
 import { YoutubeDataApiClient, unsigned, type VideoStatistics } from './youtube.js';
@@ -37,7 +37,32 @@ export async function publishVideoStatistics(db: Connection, row: RowDataPacket,
   await upsert(db, 'urt_video_schedule', { videoId }, { ctime: at, ...common, mtime: at, stime: nextCheck, ...(scheduleLike === null ? {} : { likeCount: scheduleLike }), ...(scheduleComment === null ? {} : { commentCount: scheduleComment }) });
   if (source === 'urt_video') await update(db, 'urt_video', { videoId }, { mtime: at, stime: nextCheck });
 }
-export async function videoStatisticsJob(ctx: SourceJobContext, input: { videoId?: string; limit: number; today?: boolean }) {
+/**
+ * Spare-quota backfill: after the scheduled batch, keep taking further full batches while the shared YouTube budget
+ * is ahead of its daily pace (`units`, see MysqlQuotaLedger.spareUnits). A larger budget therefore refreshes more
+ * videos without schedule changes; `maxBatches` and `maxSeconds` bound how long one run holds the serial queue.
+ */
+export interface SpareCapacity { maxBatches: number; maxSeconds: number; units: () => Promise<number> }
+type StatisticsInput = { videoId?: string; limit: number; today?: boolean };
+export async function videoStatisticsJob(ctx: SourceJobContext, input: StatisticsInput & { spare?: SpareCapacity }) {
+  const first = await statisticsBatch(ctx, input);
+  if (!input.spare || input.videoId || !ctx.execute) return first;
+  const clock = ctx.clock ?? (() => new Date()), started = clock().getTime();
+  const applied = [...first.applied], skipped = [...first.skipped];
+  let selected = first.selected, last = first, batches = 0, stoppedBy = 'backlog-empty';
+  while (last.wouldCallApi && last.selected === input.limit) {
+    if (batches >= input.spare.maxBatches) { stoppedBy = 'max-batches'; break; }
+    if (clock().getTime() - started >= input.spare.maxSeconds * 1000) { stoppedBy = 'max-seconds'; break; }
+    let units: number;
+    try { units = await input.spare.units(); } catch { stoppedBy = 'quota-pace-unknown'; break; }
+    if (units < 1) { stoppedBy = 'quota-pace'; break; }
+    try { last = await statisticsBatch({ ...ctx, now: clock() }, input); }
+    catch (error) { if (error instanceof YoutubeError) { stoppedBy = 'youtube-' + error.code; break; } throw error; }
+    batches++; selected += last.selected; applied.push(...last.applied); skipped.push(...last.skipped);
+  }
+  return { ...first, selected, applied, skipped, apiAttempts: ctx.youtube.attemptsMade, spare: { batches, stoppedBy } };
+}
+async function statisticsBatch(ctx: SourceJobContext, input: StatisticsInput) {
   if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 50) throw new Error('Statistics limit must be 1–50');
   const at = taipeiSql(ctx.now), from = taipeiSql(new Date(ctx.now.getTime() - (input.today ? 7 : 210) * 86400000)), before = taipeiSql(new Date(ctx.now.getTime() - 2 * 3600000));
   const table = input.videoId || input.today ? 'urt_video' : 'urt_video_schedule';

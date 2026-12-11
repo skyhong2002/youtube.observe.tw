@@ -22,7 +22,10 @@ const laravel: [workflow: string, cron: string, command: string][] = [
   ['youtube.tvbs.videos', '*/5 * * * *', 'youtube:tvbs:videos --limit=1 --max-results=1 --offset=auto --execute'],
   // Laravel also passes --keyword-limit=100000; TS matches the pinned upstream vocabulary instead of a keyword scan.
   ['youtube.tag_videos.backfill', '17 3,6,9,12,15,18,21 * * *', 'youtube:tag-videos:backfill --days=2 --limit=100 --max-pages=20 --max-results=50 --tagid=102 --execute'],
-  ['youtube.videos.stats', '*/7 0-17 * * *', 'youtube:videos:stats --limit=25 --execute'],
+  // 2026-12-11: two keys (19,000 units) replaced Laravel's */7 0-17 limit=25 cadence. Every minute at the API's 50-id cap,
+  // plus a recent-first pass for videos still without a view count; both borrow spare quota (MysqlQuotaLedger.spareUnits).
+  ['youtube.videos.stats', '* * * * *', 'youtube:videos:stats --limit=50 --spare-batches=10 --spare-seconds=15 --execute'],
+  ['youtube.videos.stats', '*/2 * * * *', 'youtube:videos:stats --limit=50 --spare-batches=5 --spare-seconds=10 --today --execute'],
   ['youtube.videos.duration', '*/23 * * * *', 'youtube:videos:duration --enqueue-missing --limit=25 --execute'],
 ];
 const taipei = (day: string, time: string) => new Date(Date.parse(`${day}T${time}:00+08:00`));
@@ -31,7 +34,7 @@ describe('batch 2 YouTube source schedule file', () => {
   it('passes the real validator with one stable batch2 id per Laravel job, in Laravel registry order', async () => {
     const config = await readScheduleConfig(path);
     expect(validateScheduleConfig(JSON.parse(JSON.stringify(config)))).toEqual(config);
-    for (const s of config.schedules) { expect(s.id).toMatch(/^batch2-[a-z0-9-]+-v1$/); expect(s.window).toBeUndefined(); expect(Object.keys(s).sort()).toEqual(['cron', 'id', 'options', 'workflow']); }
+    for (const s of config.schedules) { expect(s.id).toMatch(/^batch2-[a-z0-9-]+-v\d+$/); expect(s.window).toBeUndefined(); expect(Object.keys(s).sort()).toEqual(['cron', 'id', 'options', 'workflow']); }
     expect(new Set(config.schedules.map(s => s.id)).size).toBe(config.schedules.length);
     expect(config.schedules.map(s => [s.workflow, s.cron])).toEqual(laravel.map(([workflow, cron]) => [workflow, cron]));
   });
@@ -47,21 +50,21 @@ describe('batch 2 YouTube source schedule file', () => {
 
   it('enqueues the Laravel slots in registry order and the Laravel number of runs per Taipei day', async () => {
     const config = await readScheduleConfig(path), at = (day: string, time: string) => planSchedules(config, taipei(day, time), 1).map(r => r.schedule);
-    expect(at('2031-03-04', '00:00')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-general-v1', 'batch2-tvbs-videos-v1', 'batch2-videos-stats-v1', 'batch2-videos-duration-v1']);
-    expect(at('2031-03-04', '15:05')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-live-v1', 'batch2-videos-general-v1', 'batch2-tvbs-videos-v1']);
-    expect(at('2031-03-04', '15:31')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-live-group-v1']);
-    expect(at('2031-03-04', '16:31')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1']);
-    expect(at('2031-03-04', '21:17')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-tag-videos-backfill-v1']);
-    expect(at('2031-03-04', '13:27')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1']);
-    expect(at('2031-03-04', '14:27')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-live-cleanup-v1']);
-    expect(at('2031-03-04', '18:07')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1']);
+    expect(at('2031-03-04', '00:00')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-general-v1', 'batch2-tvbs-videos-v1', 'batch2-videos-stats-v2', 'batch2-videos-stats-recent-v1', 'batch2-videos-duration-v1']);
+    expect(at('2031-03-04', '15:05')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-live-v1', 'batch2-videos-general-v1', 'batch2-tvbs-videos-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '15:31')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-live-group-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '16:31')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '21:17')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-tag-videos-backfill-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '13:27')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '14:27')).toEqual(['batch2-channels-stats-v1', 'batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-live-cleanup-v1', 'batch2-videos-stats-v2']);
+    expect(at('2031-03-04', '18:07')).toEqual(['batch2-live-poll-v1', 'batch2-tvbs-live-poll-v1', 'batch2-videos-stats-v2']);
     const counts: Record<string, number> = {};
     for (let minute = 0; minute < 1440; minute++)
       for (const run of planSchedules(config, new Date(taipei('2031-03-04', '00:00').getTime() + minute * 60000), 1)) counts[run.schedule] = (counts[run.schedule] ?? 0) + 1;
     expect(counts).toEqual({
       'batch2-channels-stats-v1': 24 * 7, 'batch2-live-poll-v1': 1440, 'batch2-tvbs-live-poll-v1': 1440, 'batch2-live-cleanup-v1': 12,
       'batch2-videos-live-group-v1': 16 * 2, 'batch2-videos-live-v1': 15, 'batch2-videos-general-v1': 288, 'batch2-tvbs-videos-v1': 288,
-      'batch2-tag-videos-backfill-v1': 7, 'batch2-videos-stats-v1': 18 * 9, 'batch2-videos-duration-v1': 24 * 3,
+      'batch2-tag-videos-backfill-v1': 7, 'batch2-videos-stats-v2': 1440, 'batch2-videos-stats-recent-v1': 720, 'batch2-videos-duration-v1': 24 * 3,
     });
   });
 
