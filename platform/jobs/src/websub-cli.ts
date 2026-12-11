@@ -208,7 +208,7 @@ export async function renewSubscriptions(redis: Redis, channels: string[], optio
 function videoLookup(db: Connection, env: NodeJS.ProcessEnv): VideoLookup {
   const keys = [env.YOUTUBE_API_KEY ?? '', ...(env.YOUTUBE_API_KEYS ?? '').split(',')];
   if (!keys.some(key => key.trim())) return null;
-  const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys, ledger: new MysqlQuotaLedger(db, youtubeQuotaOptions(env, WEBSUB_JOB).dailyBudget), maxAttempts: LOOKUP_MAX_API_ATTEMPTS });
+  const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys, ledger: (({ dailyBudget, keyBudget }) => new MysqlQuotaLedger(db, dailyBudget, undefined, undefined, keyBudget))(youtubeQuotaOptions(env, WEBSUB_JOB)), maxAttempts: LOOKUP_MAX_API_ATTEMPTS });
   return videoIds => youtube.videoUploads(videoIds);
 }
 export async function executeWebsubWorkflow(args: string[], env: NodeJS.ProcessEnv, scheduled = false) {

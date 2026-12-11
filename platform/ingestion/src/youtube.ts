@@ -1,5 +1,5 @@
 import { workflowShutdownSignal } from '../../shared/shutdown.js';
-import { assertQuotaWindow, YoutubeError, type QuotaLedger, type YoutubeFailure } from './quota.js';
+import { assertQuotaWindow, pacificDate, YoutubeError, youtubeKeySlot, type KeyUsage, type QuotaLedger, type YoutubeFailure } from './quota.js';
 export type Json = Record<string, unknown>;
 export const record = (x: unknown): x is Json => !!x && typeof x === 'object' && !Array.isArray(x);
 export function unsigned(value: unknown): number | null {
@@ -43,14 +43,20 @@ export class YoutubeDataApiClient {
     if (!this.keys.length) throw new YoutubeError('not-configured');
     const now = this.options.now ?? (() => new Date());
     const sleep = this.options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
-    let dailyKeys = 0, lastFailure: YoutubeFailure = 'request-failed', lastDate = '';
-    for (const key of this.keys) {
+    let dailyKeys = 0, budgetKeys = 0, lastFailure: YoutubeFailure = 'request-failed', lastDate = '';
+    keys: for (const { key, slot } of await this.keyOrder()) {
       const retries = Math.max(0, Math.min(3, this.options.transientRetries ?? 1));
       for (let retry = 0; retry <= retries; retry++) {
         workflowShutdownSignal().throwIfAborted();
         if (this.attempts >= (this.options.maxAttempts ?? 1000)) throw new YoutubeError('quota-budget');
         if (this.quotaDate) assertQuotaWindow(now(), timeoutMs, this.quotaDate);
-        lastDate = await this.options.ledger.precharge(timeoutMs);
+        try { lastDate = await this.options.ledger.precharge(timeoutMs, 1, slot); }
+        catch (error) {
+          // This key's own daily share is used up (or Google already refused it today): try the next key without a request.
+          if (error instanceof YoutubeError && error.code === 'quota-key-exhausted') { dailyKeys++; continue keys; }
+          if (error instanceof YoutubeError && error.code === 'quota-key-budget') { budgetKeys++; continue keys; }
+          throw error;
+        }
         workflowShutdownSignal().throwIfAborted();
         this.quotaDate ??= lastDate;
         if (lastDate !== this.quotaDate) throw new YoutubeError('quota-window');
@@ -95,7 +101,10 @@ export class YoutubeDataApiClient {
         const transient = [500, 502, 503, 504].includes(response.status);
         lastFailure = daily ? 'quota-daily' : rate ? 'rate-limit' : auth ? 'authentication' : transient ? 'transient' : 'request-failed';
         this.emit({ method: `${path}.list`, attempt: this.attempts, status: response.status, ok: false, failure: lastFailure, units: 1 });
-        if (daily || rate || auth) { if (daily) dailyKeys++; break; }
+        if (daily || rate || auth) {
+          if (daily) { dailyKeys++; try { await this.options.ledger.markKeyExhausted?.(lastDate, slot); } catch { /* The next precharge learns it again. */ } }
+          break;
+        }
         if (transient && retry < retries) { await sleep(Math.min(5000, this.options.retryDelayMs ?? 250)); continue; }
         throw new YoutubeError(lastFailure, response.status, reason);
       }
@@ -103,9 +112,24 @@ export class YoutubeDataApiClient {
     if (dailyKeys === this.keys.length) {
       this.exhausted=true;
       // Preserve the provider exhaustion error even when the durable breaker write fails.
-      try { await this.options.ledger.markDailyExhausted(lastDate); } catch { /* Original quota error and in-memory breaker survive a ledger failure. */ }
+      try { await this.options.ledger.markDailyExhausted(lastDate || pacificDate(now())); } catch { /* Original quota error and in-memory breaker survive a ledger failure. */ }
+      if (!lastDate) throw new YoutubeError('quota-exhausted');
     }
+    // Every key was skipped or refused for quota and at least one only by its own share: the run stops like the shared budget.
+    if (budgetKeys && dailyKeys + budgetKeys === this.keys.length) throw new YoutubeError('quota-budget');
     throw new YoutubeError(lastFailure);
+  }
+  /**
+   * Least-used key first so every key's project drains at the same pace; keys Google already refused today go last.
+   * Equal usage keeps the configured order. A failed usage read falls back to the configured order.
+   */
+  private async keyOrder(): Promise<{ key: string; slot: string }[]> {
+    const keys = this.keys.map(key => ({ key, slot: youtubeKeySlot(key) }));
+    if (keys.length < 2 || !this.options.ledger.keyUsage) return keys;
+    let usage: Map<string, KeyUsage>;
+    try { usage = await this.options.ledger.keyUsage(keys.map(k => k.slot)); } catch { return keys; }
+    const rank = (slot: string) => { const u = usage.get(slot); return u ? (u.exhausted ? Number.MAX_SAFE_INTEGER : u.used) : 0; };
+    return keys.map((k, i) => ({ ...k, i, r: rank(k.slot) })).sort((a, b) => a.r - b.r || a.i - b.i).map(({ key, slot }) => ({ key, slot }));
   }
   private items(data: Json): unknown[] { return data.items as unknown[]; }
   private next(data: Json): string | null {

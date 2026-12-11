@@ -136,3 +136,46 @@ it('reads only the video ids of a playlist page, so a private or deleted entry c
   expect([url.pathname, url.searchParams.get('part'), url.searchParams.get('playlistId'), url.searchParams.get('maxResults')]).toEqual(['/youtube/v3/playlistItems', 'contentDetails', 'PLWDKpvlDapjQ', '50']);
   await expect(client().api.playlistVideoIds('UUabcdefghijkl')).rejects.toMatchObject({ code: 'request-failed' });
 });
+it('charges each key on its own slot and moves on when a key share is spent or refused by Google', async () => {
+  const { youtubeKeySlot, YoutubeError } = await import('../src/quota.js');
+  const a = youtubeKeySlot('unit-key-a'), b = youtubeKeySlot('unit-key-b');
+  expect(a).toMatch(/^youtube_data_api_v3:key:[0-9a-f]{12}$/); expect(a).not.toBe(b); expect(a).not.toContain('unit-key');
+  const okBody = { items: [{ id: 'Abc12345678', statistics: { viewCount: '7' } }] }, ok = response(okBody);
+  const spent = { precharge: vi.fn(async (_t: number, _u?: number, slot?: string) => { if (slot === a) throw new YoutubeError('quota-key-budget'); return '2026-10-11'; }), markDailyExhausted: vi.fn(), markKeyExhausted: vi.fn() };
+  const fetcher = vi.fn().mockResolvedValueOnce(ok);
+  const api = new YoutubeDataApiClient({ keys: ['unit-key-a', 'unit-key-b'], ledger: spent, fetcher, now });
+  expect((await api.videoStatistics(['Abc12345678'])).get('Abc12345678')?.viewCount).toBe(7);
+  expect(fetcher).toHaveBeenCalledTimes(1); expect(new URL(String(fetcher.mock.calls[0]![0])).searchParams.get('key')).toBe('unit-key-b');
+  expect(spent.precharge.mock.calls.map(call => call[2])).toEqual([a, b]);
+  const daily = { precharge: vi.fn().mockResolvedValue('2026-10-11'), markDailyExhausted: vi.fn(), markKeyExhausted: vi.fn() };
+  const refusing = new YoutubeDataApiClient({ keys: ['unit-key-a', 'unit-key-b'], ledger: daily, now, fetcher: vi.fn().mockResolvedValueOnce(response({ error: { errors: [{ reason: 'quotaExceeded' }] } }, 403)).mockResolvedValueOnce(response(okBody)) });
+  await refusing.videoStatistics(['Abc12345678']);
+  expect(daily.markKeyExhausted).toHaveBeenCalledWith('2026-10-11', a); expect(daily.markDailyExhausted).not.toHaveBeenCalled();
+});
+it('stops without a request when every key share is spent, and trips the shared breaker only when Google refused them all', async () => {
+  const { YoutubeError } = await import('../src/quota.js');
+  const fetcher = vi.fn();
+  const mixed = { precharge: vi.fn().mockRejectedValueOnce(new YoutubeError('quota-key-exhausted')).mockRejectedValueOnce(new YoutubeError('quota-key-budget')), markDailyExhausted: vi.fn() };
+  await expect(new YoutubeDataApiClient({ keys: ['k1', 'k2'], ledger: mixed, fetcher, now }).channelPresence(['UCtest'])).rejects.toMatchObject({ code: 'quota-budget' });
+  expect(mixed.markDailyExhausted).not.toHaveBeenCalled();
+  const gone = { precharge: vi.fn().mockRejectedValue(new YoutubeError('quota-key-exhausted')), markDailyExhausted: vi.fn() };
+  const api = new YoutubeDataApiClient({ keys: ['k1', 'k2'], ledger: gone, fetcher, now });
+  await expect(api.channelPresence(['UCtest'])).rejects.toMatchObject({ code: 'quota-exhausted' });
+  expect(gone.markDailyExhausted).toHaveBeenCalledWith('2026-10-11'); expect(fetcher).not.toHaveBeenCalled();
+  await expect(api.channelPresence(['UCtest'])).rejects.toMatchObject({ code: 'quota-exhausted' }); expect(gone.precharge).toHaveBeenCalledTimes(2);
+});
+it('tries the least-used key first, keeps configured order on ties, puts refused keys last and survives a usage read failure', async () => {
+  const { youtubeKeySlot } = await import('../src/quota.js');
+  const a = youtubeKeySlot('unit-key-a'), b = youtubeKeySlot('unit-key-b');
+  const used = (fetcher: ReturnType<typeof vi.fn>) => new URL(String(fetcher.mock.calls[0]![0])).searchParams.get('key');
+  const run = async (keyUsage: () => Promise<Map<string, { used: number; exhausted: boolean }>>) => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response({ items: [{ id: 'Abc12345678', statistics: { viewCount: '1' } }] }));
+    await new YoutubeDataApiClient({ keys: ['unit-key-a', 'unit-key-b'], ledger: { precharge: vi.fn().mockResolvedValue('2026-10-11'), markDailyExhausted: vi.fn(), keyUsage }, fetcher, now }).videoStatistics(['Abc12345678']);
+    return used(fetcher);
+  };
+  expect(await run(async () => new Map([[a, { used: 700, exhausted: false }], [b, { used: 650, exhausted: false }]]))).toBe('unit-key-b');
+  expect(await run(async () => new Map([[a, { used: 5, exhausted: false }], [b, { used: 5, exhausted: false }]]))).toBe('unit-key-a');
+  expect(await run(async () => new Map([[a, { used: 5, exhausted: false }]]))).toBe('unit-key-b');
+  expect(await run(async () => new Map([[a, { used: 1, exhausted: true }], [b, { used: 9000, exhausted: false }]]))).toBe('unit-key-b');
+  expect(await run(async () => { throw new Error('db down'); })).toBe('unit-key-a');
+});

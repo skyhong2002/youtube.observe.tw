@@ -88,3 +88,26 @@ it('content lookup bounds administrator search frequency',async()=>{
   expect(response.statusCode).toBe(429);expect(response.headers['retry-after']).toBe('60');
  }finally{await s.app.close();}
 });
+it('summarizes the Pacific-day YouTube quota per key without exposing keys, admin only',async()=>{
+ const {quotaStatus,quotaConfig,pacificReset}=await import('../src/manage/youtube-quota.js');
+ const at=new Date('2026-12-10T18:00:00Z'),config=quotaConfig({INGESTION_YOUTUBE_DAILY_QUOTA_BUDGET:'19000',INGESTION_YOUTUBE_KEY_QUOTA_BUDGET:'9500',YOUTUBE_KEY_LABELS:'7b37525372f9:meta3,f4e010e0bb86:正式機,bad:x,AIzaNOTAKEY:y'});
+ expect([...config.labels]).toEqual([['7b37525372f9','meta3'],['f4e010e0bb86','正式機']]);
+ const status=quotaStatus([
+  {provider:'youtube_data_api_v3',d:'2026-12-09',consumed_units:'8913',reserved_units:'0',google_exhausted_at:null},
+  {provider:'youtube_data_api_v3',d:'2026-12-10',consumed_units:'3800',reserved_units:'4',google_exhausted_at:null},
+  {provider:'youtube_data_api_v3_comments',d:'2026-12-10',consumed_units:'120',reserved_units:'0',google_exhausted_at:null},
+  {provider:'youtube_data_api_v3:key:f4e010e0bb86',d:'2026-12-10',consumed_units:'3790',reserved_units:'0',google_exhausted_at:null},
+  {provider:'youtube_data_api_v3:key:abcdefabcdef',d:'2026-12-10',consumed_units:'7',reserved_units:'0',google_exhausted_at:'2026-12-10 17:00:00'},
+ ],config,at);
+ expect(status).toMatchObject({quotaDate:'2026-12-10',resetsAt:'2026-12-11T08:00:00.000Z',shared:{used:3804,limit:19000,exhausted:false},comments:{used:120,limit:600}});
+ expect(status.keys).toEqual([{fingerprint:'7b37525372f9',label:'meta3',used:0,limit:9500,exhausted:false},{fingerprint:'f4e010e0bb86',label:'正式機',used:3790,limit:9500,exhausted:false},{fingerprint:'abcdefabcdef',label:null,used:7,limit:9500,exhausted:true}]);
+ expect(status.days.map(d=>[d.date,d.used])).toEqual([['2026-12-10',3804],['2026-12-09',8913]]);
+ expect(pacificReset(new Date('2026-07-01T12:00:00Z')).toISOString()).toBe('2026-07-02T07:00:00.000Z');
+ expect(quotaConfig({}).daily).toBe(9000);expect(quotaConfig({}).perKey).toBeNull();
+ const reader=fakeReader({'ingestion_youtube_quota_daily':[{provider:'youtube_data_api_v3',d:'2026-10-16',consumed_units:'5',reserved_units:'0',google_exhausted_at:null}]});
+ const {app,admin,reader:plain}=await setup(reader,null);
+ expect((await app.inject('/auth/admin/youtube-quota')).statusCode).toBe(401);
+ expect((await app.inject({url:'/auth/admin/youtube-quota',headers:{cookie:plain}})).statusCode).toBe(403);
+ const ok=await app.inject({url:'/auth/admin/youtube-quota',headers:{cookie:admin}});expect(ok.statusCode).toBe(200);expect(ok.json().shared.used).toBe(5);
+ expect(reader.queries.at(-1)).toContain('ingestion_youtube_quota_daily');await app.close();
+});

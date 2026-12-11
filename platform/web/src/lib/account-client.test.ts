@@ -48,3 +48,10 @@ test('content lookup allows private same-origin GET queries only',async()=>{
  await assert.rejects(accountFetch('/auth/admin/content?q=x',session,{method:'POST'},fetcher),{code:'INVALID_REQUEST'});
  assert.equal(calls,2);
 });
+
+test('youtube quota status is an allowed admin path without query strings',async()=>{
+ let calls=0; const fetcher=(async()=>{calls++;return Response.json({keys:[]});}) as typeof fetch;
+ await accountFetch('/auth/admin/youtube-quota',session,{},fetcher);
+ for(const path of ['/auth/admin/youtube-quota?x=1','/auth/admin/youtube-quota/keys'])await assert.rejects(accountFetch(path,session,{},fetcher),{code:'INVALID_REQUEST'});
+ assert.equal(calls,1);
+});

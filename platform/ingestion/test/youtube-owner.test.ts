@@ -61,7 +61,7 @@ describe('youtube playlist owner', () => {
     const ledger = new MysqlQuotaLedger(db as never, 9000, () => new Date('2026-11-01T04:00:00Z'));
     await ledger.precharge(15000, 50); await ledger.precharge(15000);
     const updates = executed.filter(([sql]) => String(sql).startsWith('UPDATE')).map(([, params]) => params);
-    expect(updates).toEqual([[50, 'youtube_data_api_v3', '2026-10-31', 50, 9000], [1, 'youtube_data_api_v3', '2026-10-31', 1, 9000]]);
+    expect(updates).toEqual([[50, '2026-10-31', 'youtube_data_api_v3', 50, 9000], [1, '2026-10-31', 'youtube_data_api_v3', 1, 9000]]);
     await expect(ledger.precharge(15000, 0)).rejects.toThrow(); await expect(ledger.precharge(15000, 101)).rejects.toThrow();
   });
 });
