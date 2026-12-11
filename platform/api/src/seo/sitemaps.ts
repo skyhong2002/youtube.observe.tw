@@ -85,7 +85,7 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
     const batchSize=options.batchSize??5_000,maxPageUrls=options.maxPageUrls??50_000;
     const maxPageBytes=options.maxPageBytes??8*1024*1024;
     const maxGenerationBytes=options.maxGenerationBytes??32*1024*1024,maxGenerationPlaintextBytes=options.maxGenerationPlaintextBytes??128*1024*1024,pauseMs=options.pauseMs??100;
-    const maxGenerationRows=options.maxGenerationRows??1_000_000,maxGenerationMs=options.maxGenerationMs??120_000;
+    const maxGenerationRows=options.maxGenerationRows??2_000_000,maxGenerationMs=options.maxGenerationMs??120_000;
     for(const [value,max] of [[ttlMs,86_400_000],[retryMs,3_600_000],[batchSize,5_000],[maxPageUrls,50_000],[maxPageBytes,8*1024*1024],[maxGenerationBytes,32*1024*1024],[maxGenerationPlaintextBytes,128*1024*1024],[maxGenerationRows,2_000_000],[maxGenerationMs,300_000]]){
         if(!Number.isSafeInteger(value)||value!<1||value!>max!)throw new Error('Invalid sitemap snapshot budget');
     }
