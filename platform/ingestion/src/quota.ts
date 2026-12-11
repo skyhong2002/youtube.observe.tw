@@ -37,6 +37,14 @@ export function pacificDate(at: Date): string {
   const part = (name: string) => parts.find(p => p.type === name)!.value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
+/** Share of the Pacific quota day elapsed at `at`, 0–1 (clock time; a 23/25-hour DST day is off by at most an hour). */
+export function pacificDayFraction(at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(at);
+  const part = (name: string) => Number(parts.find(p => p.type === name)!.value);
+  return Math.min(1, Math.max(0, (part('hour') * 3600 + part('minute') * 60 + part('second')) / 86400));
+}
+/** Share of the daily budget spare-quota backfill never touches, for spikes after it has run. */
+export const SPARE_RESERVE = 0.15;
 export function assertQuotaWindow(at: Date, timeoutMs: number, expectedDate?: string): string {
   const date = pacificDate(at);
   if ((expectedDate && date !== expectedDate) || pacificDate(new Date(at.getTime() + timeoutMs + 1000)) !== date) throw new YoutubeError('quota-window');
@@ -88,6 +96,19 @@ export class MysqlQuotaLedger implements QuotaLedger {
     const [rows] = await this.db.query<RowDataPacket[]>('SELECT provider,consumed_units,reserved_units,google_exhausted_at FROM ingestion_youtube_quota_daily WHERE quota_date=? AND provider IN (?)', [pacificDate(this.now()), slots]);
     for (const row of rows) usage.set(String(row.provider), { used: Number(row.consumed_units) + Number(row.reserved_units), exhausted: Boolean(row.google_exhausted_at) });
     return usage;
+  }
+  /**
+   * Units the shared budget is ahead of an even pace through the Pacific day, keeping `reserve` of the budget unspent:
+   * pace = budget × (1 − reserve) × elapsed fraction of the day. Scheduled jobs that run above pace (live spikes)
+   * leave nothing spare, so backfill only borrows what they are not using. Zero once Google refused the day.
+   */
+  async spareUnits(reserve = SPARE_RESERVE): Promise<number> {
+    const at = this.now();
+    const [rows] = await this.db.query<RowDataPacket[]>('SELECT consumed_units,reserved_units,google_exhausted_at FROM ingestion_youtube_quota_daily WHERE provider=? AND quota_date=?', [SHARED, pacificDate(at)]);
+    const row = rows[0];
+    if (row?.google_exhausted_at) return 0;
+    const used = row ? Number(row.consumed_units) + Number(row.reserved_units) : 0;
+    return Math.max(0, Math.floor(this.budget * (1 - reserve) * pacificDayFraction(at)) - used);
   }
   /** Google said this key's project is out for the Pacific day: later precharges skip the key instead of spending a unit to learn it again. */
   async markKeyExhausted(date: string, keySlot: string): Promise<void> {

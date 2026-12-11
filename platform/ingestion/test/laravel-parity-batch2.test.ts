@@ -149,6 +149,41 @@ describe('video statistics (youtube.videos.stats)', () => {
     expect((await videoStatisticsJob(ctx(fakeDb(() => rows(1)).db, noApi, false), { videoId: 'Vid00000000', limit: 25 })).wouldCallApi).toBe(true);
   });
 
+  describe('spare-quota backfill', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ pk: i + 1, videoId: 'Vid' + String(i).padStart(8, '0'), mtime: null }));
+    const run = async (opts: { units: () => Promise<number>; maxBatches?: number; due?: () => number; execute?: boolean }) => {
+      let calls = 0;
+      const client = youtube(() => { calls++; return { body: { items: [] } }; });
+      const f = fakeDb(sql => sql.includes('FROM urt_video_schedule v') ? rows(opts.due?.() ?? 25) : []);
+      const result = await videoStatisticsJob(ctx(f.db, client, opts.execute ?? true), { limit: 25, spare: { maxBatches: opts.maxBatches ?? 5, maxSeconds: 60, units: opts.units } });
+      return { result: result as typeof result & { spare?: { batches: number; stoppedBy: string } }, calls };
+    };
+    it('takes extra full batches while the budget is ahead of pace, up to maxBatches', async () => {
+      const { result, calls } = await run({ units: async () => 100, maxBatches: 3 });
+      expect(calls).toBe(4); expect(result.selected).toBe(100); expect(result.apiAttempts).toBe(4);
+      expect(result.spare).toEqual({ batches: 3, stoppedBy: 'max-batches' });
+    });
+    it('stops once usage reaches pace, the pace is unknown, or the backlog no longer fills a batch', async () => {
+      const units = [5, 0];
+      expect((await run({ units: async () => units.shift()! })).result.spare).toEqual({ batches: 1, stoppedBy: 'quota-pace' });
+      expect((await run({ units: async () => { throw new Error('db down'); } })).result.spare).toEqual({ batches: 0, stoppedBy: 'quota-pace-unknown' });
+      const due = [25, 24];
+      const drained = await run({ units: async () => 100, due: () => due.shift() ?? 0 });
+      expect(drained.calls).toBe(2); expect(drained.result.spare).toEqual({ batches: 1, stoppedBy: 'backlog-empty' });
+    });
+    it('stops on a YouTube quota refusal and keeps what earlier batches wrote', async () => {
+      let calls = 0;
+      const client = youtube(() => { calls++; return calls === 1 ? { body: { items: [] } } : { status: 403, body: { error: { errors: [{ reason: 'quotaExceeded' }] } } }; });
+      const f = fakeDb(sql => sql.includes('FROM urt_video_schedule v') ? rows(25) : []);
+      const result = await videoStatisticsJob(ctx(f.db, client), { limit: 25, spare: { maxBatches: 5, maxSeconds: 60, units: async () => 100 } }) as { spare?: { stoppedBy: string }; skipped: unknown[] };
+      expect(result.spare?.stoppedBy).toMatch(/^youtube-quota/); expect(result.skipped).toHaveLength(25);
+    });
+    it('never borrows in a dry run', async () => {
+      const { result, calls } = await run({ units: async () => { throw new Error('not consulted'); }, execute: false });
+      expect(calls).toBe(0); expect(result.spare).toBeUndefined();
+    });
+  });
+
   it('uses the schedule row as prior observation only with a known viewCount, else publishedAt (estimateNextCheck)', () => {
     expect(nextStatisticsCheck(100, { viewCount: null, mtime: '2026-10-12 09:00:00' }, '2026-10-11 09:00:00', now)).toBe(nextStatisticsCheck(100, null, '2026-10-11 09:00:00', now));
     expect(nextStatisticsCheck(100, { viewCount: '50', mtime: '2026-10-12 09:00:00' }, '2026-10-11 09:00:00', now)).not.toBe(nextStatisticsCheck(100, null, '2026-10-11 09:00:00', now));

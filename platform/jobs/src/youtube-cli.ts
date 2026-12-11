@@ -64,7 +64,7 @@ export function validateYoutubeArguments(args: string[]) {
     : job === 'youtube.comments.queue' ? ['u_id','channel','videoId','hours','min','tagid','or','not']
     : job === 'youtube.comments.fetch' ? ['videoId','max-pages','max-reply-pages','max-state-mib']
     : job === 'youtube.comments.reset' ? ['videoId']
-    : job === 'youtube.videos.stats' ? ['videoId','today']
+    : job === 'youtube.videos.stats' ? ['videoId','today','spare-batches','spare-seconds']
     : (job === 'youtube.live.poll' || job === 'youtube.tvbs.live.poll') ? ['videoId','interval','stale-seconds']
     : ['tagid','or','not','from','to','days','max-pages','max-results','video-limit','no-cache','vocabulary-version'];
   const allowed = new Set(['execute','dry-run','limit','max-api-attempts', ...options]), parsed = new Map<string,string>();
@@ -75,7 +75,7 @@ export function validateYoutubeArguments(args: string[]) {
     parsed.set(match[1]!, match[2] ?? '');
   }
   if ((parsed.has('execute') && parsed.has('dry-run')) || (parsed.has('channel') && parsed.has('u_id'))) throw new Error('Conflicting source arguments');
-  const maximum: Record<string,number> = { u_id:2147483647, channel:2147483647, hours:job === 'youtube.comments.queue' ? 720 : 168, 'stale-days':365, days:job === 'youtube.tag_videos.backfill' ? 31 : 365, 'max-api-attempts':1000, 'max-pages':job === 'youtube.comments.fetch' ? 3 : 200, 'max-reply-pages':100, 'max-state-mib':64, 'max-results':50, 'video-limit':20000, interval:240, 'stale-seconds':3600, min:10000000, limit:job === 'youtube.comments.queue' ? 20 : job === 'youtube.comments.fetch' ? 10 : job === 'youtube.tag_videos.backfill' ? 500 : (job.startsWith('youtube.channels.videos.') || job === 'youtube.tvbs.videos') ? 100 : 50 };
+  const maximum: Record<string,number> = { u_id:2147483647, channel:2147483647, hours:job === 'youtube.comments.queue' ? 720 : 168, 'stale-days':365, days:job === 'youtube.tag_videos.backfill' ? 31 : 365, 'max-api-attempts':1000, 'max-pages':job === 'youtube.comments.fetch' ? 3 : 200, 'max-reply-pages':100, 'max-state-mib':64, 'max-results':50, 'video-limit':20000, interval:240, 'stale-seconds':3600, min:10000000, 'spare-batches':50, 'spare-seconds':300, limit:job === 'youtube.comments.queue' ? 20 : job === 'youtube.comments.fetch' ? 10 : job === 'youtube.tag_videos.backfill' ? 500 : (job.startsWith('youtube.channels.videos.') || job === 'youtube.tvbs.videos') ? 100 : 50 };
   for (const [name,value] of parsed) {
     if (name in maximum && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < (name === 'min' ? 0 : name === 'stale-days' || (name === 'days' && (job.startsWith('youtube.channels.videos.') || job === 'youtube.tvbs.videos')) ? 7 : 1) || Number(value) > maximum[name]!)) throw new Error(`Invalid ${name} cap`);
     if (name === 'videoId' && !/^[A-Za-z0-9_-]{1,32}$/.test(value)) throw new Error('Invalid video identity');
@@ -121,7 +121,7 @@ export async function executeYoutubeWorkflow(args: string[], env: NodeJS.Process
       if (job === 'youtube.comments.queue') return commentQueueJob(ctx, { ...specific, ...channel, limit: integer('limit', 20, 20), hours: integer('hours', 24, 720), min: Number(option('min') ?? 500), tagIds: list('tagid'), orTagIds: list('or'), notTagIds: list('not') });
       if (job === 'youtube.comments.reset') return commentResetJob(ctx, videoId!);
       if (job === 'youtube.comments.fetch') return commentFetchJob(ctx, { ...specific, limit: integer('limit', 1, 10), maxPages: integer('max-pages', 1, 3), maxReplyPages: integer('max-reply-pages', 20, 100), maxStateMiB:integer('max-state-mib',12,64) });
-      if (job === 'youtube.videos.stats') return videoStatisticsJob(ctx, { ...specific, limit: integer('limit', 50, 50), today: args.includes('--today') });
+      if (job === 'youtube.videos.stats') return videoStatisticsJob(ctx, { ...specific, limit: integer('limit', 50, 50), today: args.includes('--today'), ...(option('spare-batches') ? { spare: { maxBatches: integer('spare-batches', 1, 50), maxSeconds: integer('spare-seconds', 20, 300), units: () => ledger.spareUnits() } } : {}) });
       if (job === 'youtube.live.poll' || job === 'youtube.tvbs.live.poll') return livePollingJob(ctx, { ...specific, tvbs: job === 'youtube.tvbs.live.poll', staleSeconds: integer('stale-seconds', 40, 3600), limit: integer('limit', 50, 50), intervalMinutes: integer('interval', 11, 240) });
       const to = option('to') ?? taipeiSql(now).slice(0, 10), days = integer('days', 2, 31);
       const from = option('from') ?? new Date(Date.parse(to + 'T00:00:00Z') - (days - 1) * 86400000).toISOString().slice(0, 10);

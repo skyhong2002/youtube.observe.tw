@@ -179,3 +179,23 @@ it('tries the least-used key first, keeps configured order on ties, puts refused
   expect(await run(async () => new Map([[a, { used: 1, exhausted: true }], [b, { used: 9000, exhausted: false }]]))).toBe('unit-key-b');
   expect(await run(async () => { throw new Error('db down'); })).toBe('unit-key-a');
 });
+
+it('spare quota is what the shared budget is ahead of an even Pacific-day pace, keeping a 15% reserve', async () => {
+  const { MysqlQuotaLedger, pacificDayFraction } = await import('../src/quota.js');
+  // 2026-12-11 20:00Z is noon PST: half the quota day has elapsed.
+  const noon = new Date('2026-12-11T20:00:00Z');
+  expect(pacificDayFraction(noon)).toBe(0.5);
+  expect(pacificDayFraction(new Date('2026-12-11T08:00:00Z'))).toBe(0);
+  expect(pacificDayFraction(new Date('2026-07-11T19:00:00Z'))).toBe(0.5); // PDT
+  const ledger = (row: Record<string, unknown> | undefined) => {
+    const params: unknown[][] = [];
+    const db = { query: async (_sql: string, p: unknown[]) => { params.push(p); return [row ? [row] : [], []]; } } as never;
+    return { ledger: new MysqlQuotaLedger(db, 19000, () => noon), params };
+  };
+  const used = ledger({ consumed_units: 5000, reserved_units: 0, google_exhausted_at: null });
+  expect(await used.ledger.spareUnits()).toBe(8075 - 5000);
+  expect(used.params[0]).toEqual(['youtube_data_api_v3', '2026-12-11']);
+  expect(await ledger(undefined).ledger.spareUnits()).toBe(8075);
+  expect(await ledger({ consumed_units: 9000, reserved_units: 0, google_exhausted_at: null }).ledger.spareUnits()).toBe(0);
+  expect(await ledger({ consumed_units: 10, reserved_units: 0, google_exhausted_at: '2026-12-11 19:00:00' }).ledger.spareUnits()).toBe(0);
+});
