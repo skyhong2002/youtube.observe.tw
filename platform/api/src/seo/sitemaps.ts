@@ -164,10 +164,12 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
                 let query:SQL;
                 if(kind==='channels')query=sql`SELECT c.u_id AS cursor_id,c.u_id,c.mtime,c.ctime FROM urt_channel c WHERE c.u_id>${cursor} AND c.u_id<=${high} AND (c.flag_del IS NULL OR c.flag_del<1) ORDER BY c.u_id LIMIT ${batchSize}`;
                 else if(kind==='tags')query=sql`SELECT tag_id AS cursor_id,tag_id,mtime,ctime FROM urt_tag WHERE tag_id>${cursor} AND tag_id<=${high} AND (del_flag IS NULL OR del_flag<1) ORDER BY tag_id LIMIT ${batchSize}`;
-                // Only videos whose page is indexable (web/src/lib/seo.ts thinVideo): observed, with at
-                // least INDEXABLE_VIDEO_OBSERVATIONS daily view points. Each logged day always carries a
-                // view, so the summed object lengths of the video's month rows count the page's points.
-                else query=sql`SELECT v.pk AS cursor_id,v.pk,v.videoId,v.mtime,v.ctime FROM urt_video v WHERE v.pk>${cursor} AND v.pk<=${high} AND (v.title IS NULL OR v.title NOT IN ('Private video','Deleted video')) AND v.viewCount IS NOT NULL AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk) AND (SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId)>=${sql.raw(String(INDEXABLE_VIDEO_OBSERVATIONS))} ORDER BY v.pk LIMIT ${batchSize}`;
+                // Only observed videos here; whether the page is indexable (web/src/lib/seo.ts thinVideo:
+                // at least INDEXABLE_VIDEO_OBSERVATIONS daily view points) is checked per row below. Each
+                // logged day always carries a view, so summed month-row lengths count the page's points.
+                // The count is selected, not filtered: few videos qualify, and a WHERE filter would let
+                // one LIMIT batch scan the whole table past the statement deadline.
+                else query=sql`SELECT v.pk AS cursor_id,v.pk,v.videoId,v.mtime,v.ctime,(SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS observations FROM urt_video v WHERE v.pk>${cursor} AND v.pk<=${high} AND (v.title IS NULL OR v.title NOT IN ('Private video','Deleted video')) AND v.viewCount IS NOT NULL AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk) ORDER BY v.pk LIMIT ${batchSize}`;
                 if(batches++>0&&pauseMs)await delay(pauseMs);
                 const rows=await read(query);
                 if(rows.length>batchSize)throw new DataQueryFailed('INVALID_SITEMAP_BATCH_SIZE');
@@ -182,7 +184,7 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
                     let path:string|null=null;
                     if(kind==='channels'&&positiveId(row.u_id))path=`/channels/${row.u_id}`;
                     if(kind==='tags'&&positiveId(row.tag_id))path=`/tags/${row.tag_id}/channels`;
-                    if(kind==='videos'&&typeof row.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(row.videoId)&&row.title!=='Private video'&&row.title!=='Deleted video')path=`/videos/${row.videoId}`;
+                    if(kind==='videos'&&typeof row.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(row.videoId)&&row.title!=='Private video'&&row.title!=='Deleted video'&&Number(row.observations)>=INDEXABLE_VIDEO_OBSERVATIONS)path=`/videos/${row.videoId}`;
                     if(path)await out.add({path,lastmod});
                 }
                 if(rows.length<batchSize)break;
