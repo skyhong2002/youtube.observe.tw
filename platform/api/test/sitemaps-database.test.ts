@@ -9,7 +9,7 @@ import {createSitemaps} from '../src/seo/sitemaps.js';
 const url=process.env.TEST_DATABASE_URL?assertTestDatabaseUrl(process.env.TEST_DATABASE_URL):undefined;
 const NOW=Date.parse('2026-10-12T12:00:00Z');
 describe.skipIf(!url)('prepared sitemap snapshots on isolated real MariaDB schema',()=>{
- const prefix='seo_'+randomBytes(5).toString('hex')+'_',names=['urt_channel','urt_video','urt_tag'];
+ const prefix='seo_'+randomBytes(5).toString('hex')+'_',names=['urt_channel','urt_video','urt_tag','urt_video_log'];
  const created:string[]=[],queries:Array<{sql:string;params:unknown[]}>=[];
  const replace=(statement:string)=>statement.replace(new RegExp('\\b('+names.join('|')+')\\b','g'),name=>prefix+name);
  const dialect=new MySqlDialect();let db:Connection;
@@ -22,6 +22,11 @@ describe.skipIf(!url)('prepared sitemap snapshots on isolated real MariaDB schem
   await db.query(replace("INSERT INTO urt_tag(tag_id,ctime,mtime,tag_name,del_flag) VALUES(1,'2026-10-01','2026-10-11 12:00:00','公開分類',0),(2,'2026-10-01','2026-10-11','已刪分類',1)"));
   // Public observed videos include a genuine zero count; NULL remains unobserved.
   for(const[pk,id,title,views]of[[1,'SitemapAa01','Public A',0],[60000001,'Sitemapaa01','Public a',100],[60000002,'SitemapPr01','Private video',0],[60000003,'SitemapDe01','Deleted video',0],[60000004,'SitemapUn01','Unobserved',null]]as const)await db.query(replace("INSERT INTO urt_video(pk,ctime,mtime,stime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount) VALUES(?,'2026-10-01','2026-10-11 12:00:00','2027-10-01',1,?,'2026-10-01','UCfixtureA',?,'','Fixture','fixture',0,?,'',?)"),[pk,id,title,id,views]);
+  // Daily points as the statistics worker writes them: one object per month, one key per day.
+  // SitemapAa01 spans two months (one point each); SitemapOne1 has a single point; SitemapBad1's log is not JSON.
+  for(const[pk,id]of[[60000005,'SitemapOne1'],[60000006,'SitemapBad1']]as const)await db.query(replace("INSERT INTO urt_video(pk,ctime,mtime,stime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount) VALUES(?,'2026-10-01','2026-10-11 12:00:00',NULL,1,?,'2026-10-01','UCfixtureA','Public','','Fixture','fixture',0,?,'',5)"),[pk,id,id]);
+  const day=(...dates:string[])=>JSON.stringify(Object.fromEntries(dates.map(date=>[date,{view:5,dislike:0,like:1,comment:0}])));
+  for(const[id,month,data]of[['SitemapAa01','2026-09-01',day('2026-09-30')],['SitemapAa01','2026-10-01',day('2026-10-01')],['Sitemapaa01','2026-10-01',day('2026-10-01','2026-10-02','2026-10-03')],['SitemapUn01','2026-10-01',day('2026-10-01','2026-10-02')],['SitemapOne1','2026-10-01',day('2026-10-01')],['SitemapBad1','2026-10-01','not json'],['sitemapone1','2026-10-01',day('2026-10-01')]]as const)await db.query(replace("INSERT INTO urt_video_log(ctime,mtime,videoId,themonth,thedata) VALUES('2026-10-01','2026-10-11',?,?,?)"),[id,month,data]);
  });
  afterAll(async()=>{try{for(const name of [...created].reverse())await db.query('DROP TABLE `'+prefix+name+'`');}finally{await db?.end();}});
  it('prepares only nonempty mandatory families using real source columns, sparse keysets and truthful index dates',async()=>{
@@ -29,14 +34,15 @@ describe.skipIf(!url)('prepared sitemap snapshots on isolated real MariaDB schem
   const index=await maps.read();expect(index.match(/<sitemap>/g)).toHaveLength(4);expect(index.match(/<lastmod>/g)).toHaveLength(4);expect(index).not.toContain('/keywords/');expect(index).not.toContain('/events/');
   const channels=await maps.read('channels','1');expect(channels).toContain('/channels/1<');expect(channels).toContain('/channels/60000001<');expect(channels).not.toContain('/channels/2<');
   const tags=await maps.read('tags','1');expect(tags).toContain('/tags/1/channels<');expect(tags).not.toContain('/tags/2/channels<');expect(tags).toContain('2026-10-11T04:00:00.000Z');
-  const videos=await maps.read('videos','1');expect(videos).toContain('/videos/SitemapAa01<');expect(videos).toContain('/videos/Sitemapaa01<');expect(videos).not.toContain('SitemapPr01');expect(videos).not.toContain('SitemapDe01');expect(videos).not.toContain('SitemapUn01');expect(videos).not.toContain('2027');
+  const videos=await maps.read('videos','1');expect(videos).toContain('/videos/SitemapAa01<');expect(videos).toContain('/videos/Sitemapaa01<');expect(videos).not.toContain('SitemapPr01');expect(videos).not.toContain('SitemapDe01');expect(videos).not.toContain('SitemapUn01');expect(videos).not.toContain('SitemapOne1');expect(videos).not.toContain('SitemapBad1');expect(videos).not.toContain('2027');
   const count=queries.length;await maps.read();await maps.read('videos','1');await expect(maps.read('videos','1201')).rejects.toMatchObject({statusCode:404});expect(queries).toHaveLength(count);
  });
  it('EXPLAIN permits indexed PK ranges with one indexed byte-exact probe per video rather than global sort or OFFSET',async()=>{
   const batches=queries.filter(q=>q.sql.includes('cursor_id'));expect(batches.length).toBeGreaterThan(0);
   for(const query of batches){const[plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(query.sql),query.params);expect(plan.length).toBeGreaterThan(0);expect(query.sql).not.toContain('OFFSET');expect(query.params.at(-1)).toBe(1);
    expect(plan.some(row=>String(row.possible_keys??row.key??'').includes('PRIMARY'))).toBe(true);
-   if(query.sql.includes('FROM urt_video v')){const inner=plan.find(row=>row.table==='newer');expect(inner,JSON.stringify(plan)).toBeDefined();expect(inner!.key).toBe('videoId');expect(['eq_ref','ref','unique_subquery']).toContain(inner!.type);expect(String(inner!.ref)).toMatch(/(?:\.|^)v\.videoId$/);expect(Number(inner!.rows)).toBeLessThanOrEqual(1);}
+   if(query.sql.includes('FROM urt_video v')){const inner=plan.find(row=>row.table==='newer');expect(inner,JSON.stringify(plan)).toBeDefined();expect(inner!.key).toBe('videoId');expect(['eq_ref','ref','unique_subquery']).toContain(inner!.type);expect(String(inner!.ref)).toMatch(/(?:\.|^)v\.videoId$/);expect(Number(inner!.rows)).toBeLessThanOrEqual(1);
+    const log=plan.find(row=>row.table==='l');expect(log,JSON.stringify(plan)).toBeDefined();expect(log!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(log!.type);expect(String(log!.ref)).toMatch(/(?:\.|^)v\.videoId$/);}
   }
  });
  it('excludes old duplicate records before assigning sequential sitemap pages',async()=>{

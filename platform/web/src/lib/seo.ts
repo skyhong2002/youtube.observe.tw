@@ -42,7 +42,7 @@ export const apiStatusMetadata = () => filteredMetadata('API 狀態', '/api/stat
 /** Data-backed names for detail reports. Only titles the page itself already reads. */
 export type ReportSubject =
   | { kind: 'channel'; title: string }
-  | { kind: 'video'; video: VideoRow; durationSeconds: number | null }
+  | { kind: 'video'; video: VideoRow; durationSeconds: number | null; observations: number }
   | null;
 export type Crumb = { name: string; path: string };
 
@@ -69,8 +69,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const reportPath = (segments: string[]) => '/' + segments.map(encodeURIComponent).join('/');
 /** One indexable URL per report. /keywords (ranking) and /vocabulary (original pool) are distinct pages. */
 export const reportCanonicalPath = (segments: string[]) => reportPath(segments);
-/** Account-free but not worth indexing: prompt previews and per-person comment pages. */
-export const reportIndexable = (route: ReportRoute, segments: string[]) => route.kind !== 'prompt-preview' && segments[0] !== 'comments';
+/** Account-free but not worth indexing: prompt previews, per-person comment pages and
+ * per-video live trend tables (the video page already shows the same live history). */
+export const reportIndexable = (route: ReportRoute, segments: string[]) => route.kind !== 'prompt-preview' && segments[0] !== 'comments' && !(segments[0] === 'live' && segments[1] === 'videos');
 
 /** Descriptive, path-unique title from already-decoded segments and an optional subject. */
 export function reportTitle(route: ReportRoute, segments: string[], subject: ReportSubject = null): string {
@@ -120,11 +121,15 @@ export function reportDescription(route: ReportRoute, title: string, subject: Re
   if (subject?.kind === 'video' && subject.video.title) return clip(`${subject.video.channelTitle ? subject.video.channelTitle + '「' : '「'}${subject.video.title}」的觀看數、互動數與歷次公開觀測。`, 160);
   return clip(`${title}。${route.description || SITE_DESCRIPTION}`, 160);
 }
-/** A video the site never observed (no view count) renders only placeholders; keep it out of search indexes. */
-export const unobservedVideo = (subject: ReportSubject) => subject?.kind === 'video' && subject.video.views === null;
+/** Observations a video page needs before it says more than YouTube's own page.
+ * Keep in step with the video sitemap filter in api/src/seo/sitemaps.ts. */
+export const INDEXABLE_VIDEO_OBSERVATIONS = 2;
+/** A video the site never observed renders only placeholders, and one observed once is a
+ * single YouTube snapshot. Both stay out of search indexes until a trend exists. */
+export const thinVideo = (subject: ReportSubject) => subject?.kind === 'video' && (subject.video.views === null || subject.observations < INDEXABLE_VIDEO_OBSERVATIONS);
 export function reportMetadata(route: ReportRoute, segments: string[], subject: ReportSubject = null): Metadata {
   const title = reportTitle(route, segments, subject), path = reportCanonicalPath(segments);
-  return reportIndexable(route, segments) && !unobservedVideo(subject)
+  return reportIndexable(route, segments) && !thinVideo(subject)
     ? pageMetadata({ title, description: reportDescription(route, title, subject), path })
     : filteredMetadata(title, path);
 }

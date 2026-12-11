@@ -23,7 +23,12 @@ export async function reportSubject(route: ReportRoute): Promise<ReportSubject> 
         }
         if (route.kind === "video" && route.id) {
             const result = await api<VideoData>(`videos/${encodeURIComponent(route.id)}`, {});
-            return result.ok && result.response.data.video ? { kind: "video", video: result.response.data.video, durationSeconds: result.response.data.durationSeconds } : null;
+            if (!result.ok || !result.response.data.video) return null;
+            const { video, durationSeconds, history, liveHistory } = result.response.data;
+            // Valid view snapshots or live samples, whichever trend the page can draw;
+            // missing values are gaps, as in ObservationChart.
+            const observations = Math.max(history.filter((point) => point.views !== null).length, liveHistory.length);
+            return { kind: "video", video, durationSeconds, observations };
         }
     } catch (error) {
         if (!(error instanceof PublicDataError)) throw error;
