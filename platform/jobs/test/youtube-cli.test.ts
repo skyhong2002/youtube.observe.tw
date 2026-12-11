@@ -44,4 +44,7 @@ it('limits comments to a separate 600-unit default without changing the shared v
   expect(youtubeQuotaOptions({}, 'youtube.videos.stats')).toEqual({ dailyBudget: 9000, commentBudget: undefined });
   for (const value of ['0', '-1', 'NaN', '9001', '1.5']) expect(() => youtubeQuotaOptions({ INGESTION_YOUTUBE_COMMENT_QUOTA_BUDGET: value }, 'youtube.comments.fetch')).toThrow('comment');
   expect(youtubeQuotaOptions({ INGESTION_YOUTUBE_COMMENT_QUOTA_BUDGET: '300' }, 'youtube.comments.fetch').commentBudget).toBe(300);
+  expect(youtubeQuotaOptions({ INGESTION_YOUTUBE_DAILY_QUOTA_BUDGET: '19000', INGESTION_YOUTUBE_KEY_QUOTA_BUDGET: '9500' }, 'youtube.videos.stats')).toEqual({ dailyBudget: 19000, commentBudget: undefined, keyBudget: 9500 });
+  expect(youtubeQuotaOptions({ INGESTION_YOUTUBE_KEY_QUOTA_BUDGET: ' ' }, 'youtube.videos.stats').keyBudget).toBeUndefined();
+  for (const value of ['0', '-1', 'NaN', '9001', '1.5']) expect(() => youtubeQuotaOptions({ INGESTION_YOUTUBE_KEY_QUOTA_BUDGET: value }, 'youtube.videos.stats')).toThrow('per-key');
 });

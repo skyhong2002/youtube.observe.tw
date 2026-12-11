@@ -6,6 +6,7 @@ import {privateAuthReply} from '../auth/index.js';
 import {AuthStoreFailure} from '../auth/store.js';
 import {boundedLimiter,RateLimitError} from '../rate-limit.js';
 import {lookupContent,parseContentQuery} from './content.js';
+import {quotaConfig,youtubeQuota,type QuotaConfig} from './youtube-quota.js';
 import {youtubePreviewResolver} from './youtube-preview.js';
 import {createReader,DataQueryFailed,DataSourceUnavailable,type Reader,type Row} from '../db/client.js';
 import {enrichPublicMedia} from '../reports/media.js';
@@ -84,7 +85,8 @@ export async function managedChannels(reader:Reader,now:Date):Promise<ManagedCha
 }
 const unavailableCodes=new Set(['ECONNREFUSED','ECONNRESET','ETIMEDOUT','PROTOCOL_CONNECTION_LOST','ER_ACCESS_DENIED_ERROR','ER_DBACCESS_DENIED_ERROR','ER_TABLEACCESS_DENIED_ERROR','ER_STATEMENT_TIMEOUT','ER_NO_SUCH_TABLE','ER_CON_COUNT_ERROR']);
 /** Session-admin overview reads behind /auth/admin; Fastify owns /auth in production, so the UI proxy never serves them. */
-export async function registerManage(app:FastifyInstance,auth:AuthRuntime,options:{stateUrl?:string;reportsUrl?:string;store?:ActivityStore|null;reader?:Reader;clock?:()=>Date}={}){
+export async function registerManage(app:FastifyInstance,auth:AuthRuntime,options:{stateUrl?:string;reportsUrl?:string;store?:ActivityStore|null;reader?:Reader;clock?:()=>Date;quota?:QuotaConfig}={}){
+ const quota=options.quota??quotaConfig(process.env);
  const clock=options.clock??(()=>new Date()),store=options.store!==undefined?options.store:auth.enabled&&options.stateUrl?mysqlActivityStore(options.stateUrl):null,reader=options.reader??createReader(options.reportsUrl);
  app.addHook('onClose',async()=>{if(store&&options.store===undefined)await store.close();if(!options.reader)await reader.close();});
  const resolveYoutube=youtubePreviewResolver();
@@ -92,6 +94,7 @@ export async function registerManage(app:FastifyInstance,auth:AuthRuntime,option
  await app.register(async routes=>{
   routes.setErrorHandler((error,_request,reply)=>{privateAuthReply(reply);if(error instanceof RateLimitError)return reply.header('Retry-After',String(error.retryAfter)).code(429).send({error:{code:'RATE_LIMITED'}});const code=error&&typeof error==='object'&&'code' in error?String(error.code):'';const unavailable=error instanceof AuthStoreFailure||error instanceof DataSourceUnavailable||error instanceof DataQueryFailed||unavailableCodes.has(code);return reply.code(unavailable?503:500).send({error:{code:unavailable?'ACCOUNT_UNAVAILABLE':'ACCOUNT_FAILED'}});});
   routes.get('/auth/admin/user-activity',async(req,reply)=>{if(!await auth.requireAdmin(req,reply))return reply;if(!store)return reply.code(503).send({error:{code:'ACCOUNT_UNAVAILABLE'}});return {activity:await store.activity(),generatedAt:clock().toISOString()} satisfies AccountActivityList;});
+  routes.get('/auth/admin/youtube-quota',async(req,reply)=>{if(!await auth.requireAdmin(req,reply))return reply;return youtubeQuota(reader,quota,clock());});
   routes.get<{Querystring:Record<string,unknown>}>('/auth/admin/content',async(req,reply)=>{
    const user=await auth.requireAdmin(req,reply);if(!user)return reply;
    const query=parseContentQuery(req.query);if(!query)return reply.code(400).send({error:{code:'INVALID_REQUEST'}});

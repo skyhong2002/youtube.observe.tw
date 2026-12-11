@@ -15,13 +15,18 @@ export function youtubeRetryOptions(env: NodeJS.ProcessEnv) {
   const bounded = (value: string | undefined, fallback: number, max: number) => { const n = Number.parseInt(value ?? '', 10); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : fallback; };
   return { transientRetries: bounded(env.YOUTUBE_API_TRANSIENT_RETRIES, 1, 3), retryDelayMs: bounded(env.YOUTUBE_API_RETRY_DELAY_MS, 250, 5000) };
 }
-/** Comments have a daily sub-budget; all attempts still consume the shared quota. */
+/**
+ * Comments have a daily sub-budget; all attempts still consume the shared quota. With INGESTION_YOUTUBE_KEY_QUOTA_BUDGET
+ * each API key (its own Google Cloud project) is also capped per Pacific day, and the shared budget covers all keys.
+ */
 export function youtubeQuotaOptions(env: NodeJS.ProcessEnv, job: string) {
   const dailyBudget = Number(env.INGESTION_YOUTUBE_DAILY_QUOTA_BUDGET ?? 9000);
   const commentBudget = job === 'youtube.comments.fetch' ? Number(env.INGESTION_YOUTUBE_COMMENT_QUOTA_BUDGET ?? 600) : undefined;
   if (!Number.isSafeInteger(dailyBudget) || dailyBudget < 1) throw new Error('Invalid shared YouTube quota budget');
   if (commentBudget !== undefined && (!Number.isSafeInteger(commentBudget) || commentBudget < 1 || commentBudget > dailyBudget)) throw new Error('Invalid comment YouTube quota budget');
-  return { dailyBudget, commentBudget };
+  const keyBudget = env.INGESTION_YOUTUBE_KEY_QUOTA_BUDGET?.trim() ? Number(env.INGESTION_YOUTUBE_KEY_QUOTA_BUDGET) : undefined;
+  if (keyBudget !== undefined && (!Number.isSafeInteger(keyBudget) || keyBudget < 1 || keyBudget > dailyBudget)) throw new Error('Invalid per-key YouTube quota budget');
+  return { dailyBudget, commentBudget, keyBudget };
 }
 /**
  * The 加入直播 playlist owner's grant, when the worker has one: YOUTUBE_OWNER_CREDENTIALS_FILE names a root-only secret file
@@ -99,7 +104,7 @@ export async function executeYoutubeWorkflow(args: string[], env: NodeJS.Process
   const quota = youtubeQuotaOptions(env, job);
   const db = await connectDatabase(env);
   try {
-    const ledger = new MysqlQuotaLedger(db, quota.dailyBudget, undefined, quota.commentBudget);
+    const ledger = new MysqlQuotaLedger(db, quota.dailyBudget, undefined, quota.commentBudget, quota.keyBudget);
     const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys: [env.YOUTUBE_API_KEY ?? '', ...(env.YOUTUBE_API_KEYS ?? '').split(',')], ledger, maxAttempts });
     const work = async (assertOwnership: () => Promise<void>) => {
       const now = new Date(), ctx = { db, youtube, now, clock:()=>new Date(), execute, assertOwnership };
