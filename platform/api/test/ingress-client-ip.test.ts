@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import Fastify from 'fastify';
-import {ingressClientIp,CLOUDFLARE_RANGES} from '../src/ingress-client-ip.js';
+import {ingressClientIp,tunnelPeers,CLOUDFLARE_RANGES} from '../src/ingress-client-ip.js';
 import {trustedProxies} from '../src/trusted-proxy.js';
 import {clientNetwork} from '../src/rate-limit.js';
 import {registerAuth} from '../src/auth/index.js';
@@ -10,6 +10,19 @@ it('only an official Cloudflare nearest hop enables a single valid connecting IP
  for(const ip of ['104.16.0.1','::ffff:104.16.0.1','2606:4700::1'])expect(ingressClientIp({ip,headers:{'cf-connecting-ip':'2001:db8:1:2::1'}})).toBe('2001:db8:1:2::1');
  for(const ip of ['198.51.100.8','104.15.255.255','104.28.0.1','127.0.0.1','10.0.1.17'])expect(ingressClientIp({ip,headers:{'cf-connecting-ip':'192.0.2.5','x-forwarded-for':'104.16.0.1'}})).toBe(ip);
  for(const value of [undefined,['192.0.2.1','192.0.2.2'],'192.0.2.1, 192.0.2.2','invalid','fe80::1%eth0',' 192.0.2.1','192.0.2.1 '])expect(ingressClientIp({ip:'104.16.0.1',headers:{'cf-connecting-ip':value}})).toBe('104.16.0.1');
+});
+it('a configured tunnel peer (cloudflared via the Docker gateway) hands over CF-Connecting-IP; nothing else does',async()=>{
+ const peers=tunnelPeers('172.18.0.1/32'),cf={'cf-connecting-ip':'66.249.66.1'};
+ for(const ip of ['172.18.0.1','::ffff:172.18.0.1'])expect(ingressClientIp({ip,headers:cf},peers)).toBe('66.249.66.1');
+ for(const ip of ['172.18.0.2','10.113.240.9','127.0.0.1'])expect(ingressClientIp({ip,headers:cf},peers)).toBe(ip);
+ expect(ingressClientIp({ip:'172.18.0.1',headers:{'cf-connecting-ip':'192.0.2.1, 192.0.2.2'}},peers)).toBe('172.18.0.1');
+ for(const value of [undefined,'',' '])expect(ingressClientIp({ip:'172.18.0.1',headers:cf},tunnelPeers(value))).toBe('172.18.0.1');
+ expect(ingressClientIp({ip:'172.18.0.1',headers:cf})).toBe('172.18.0.1');
+ for(const value of ['0.0.0.0/0','172.18.0.1/40','not-an-ip'])expect(()=>tunnelPeers(value)).toThrow();
+ // Production shape: Traefik (trusted) rewrites XFF to the tunnel's gateway address.
+ const app=Fastify({trustProxy:trustedProxies('10.201.1.0/24')});app.get('/ip',r=>({ip:r.ip,client:ingressClientIp(r,peers)}));
+ try{expect((await app.inject({url:'/ip',remoteAddress:'10.201.1.3',headers:{'x-forwarded-for':'172.18.0.1','cf-connecting-ip':'2001:4860:4801:10::1'}})).json()).toEqual({ip:'172.18.0.1',client:'2001:4860:4801:10::1'});}
+ finally{await app.close();}
 });
 it('trusted Traefik selects nearest untrusted hop before CF normalization and ignores spoofed XFF prefixes',async()=>{
  const app=Fastify({trustProxy:trustedProxies('10.0.1.17/32')});app.get('/ip',r=>({ip:r.ip,client:ingressClientIp(r),network:clientNetwork(ingressClientIp(r))}));
