@@ -27,3 +27,12 @@ it('HTTP gateway only accepts loopback/private internal endpoints and Telegram m
 it('Laravel hourly keys use UTC while daily keys retain the Taipei calendar',()=>{const now=new Date('2035-03-15T16:31:00Z');expect(legacyScheduleSlot('hourly',now)).toMatchObject({key:'tg:schedule:hourly:20350315:99',ttl:900});expect(legacyScheduleSlot('daily',now)).toMatchObject({key:'tg:schedule:daily:20350316:1',ttl:2100});});
 
 it('legacy exact-post identities use PHP ASCII trim and retain Unicode whitespace',()=>{expect(md5(legacyEventTitle(' \t公共資料計畫\r\n'))).toBe('440a899deaa3b4df96a88d1e2cc10a99');expect(md5(legacyEventTitle('\u00a0標題\u3000'))).toBe('78b82ce7e0e50222ca1a01e3229586f6');});
+it('notification gateway retries with sky-quality-fallback only after capacity errors on every gateway',async()=>{
+ const env={OPENAI_API_KEY:'fake',OPENAI_BASE_URL:'http://127.0.0.1:8317/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://100.71.224.62:8318/v1'},plan={input:{kind:'notification'},prompt:'public metadata',schema:{}};
+ let sent:string[]=[];const answer=async(_u:unknown,init?:RequestInit)=>{const model=JSON.parse(String(init?.body)).model;sent.push(model);return model==='sky-quality'?new Response('',{status:503}):new Response(JSON.stringify({model:'gpt-6.1-sol',choices:[{finish_reason:'stop',message:{content:'{"briefs":[]}'}}]}));};
+ expect(await new NotificationProvider(env,answer as typeof fetch,async()=>{}).complete(plan)).toMatchObject({model:'gpt-6.1-sol',requestedModel:'sky-quality',servedAlias:'sky-quality-fallback'});
+ expect(sent).toEqual([...Array(6).fill('sky-quality'),'sky-quality-fallback']);
+ sent=[];await expect(new NotificationProvider({...env,OPENAI_FALLBACK_MODEL:''},answer as typeof fetch,async()=>{}).complete(plan)).rejects.toThrow();expect(sent).toHaveLength(6);
+ sent=[];await expect(new NotificationProvider(env,async(_u,init)=>{sent.push(JSON.parse(String(init?.body)).model);return new Response('',{status:429});},async()=>{}).complete(plan)).rejects.toThrow();expect(new Set(sent)).toEqual(new Set(['sky-quality']));
+ expect(()=>new NotificationProvider({...env,TELEGRAM_OPENAI_FALLBACK_MODEL:'gpt-6.1-sol'})).toThrow('configuration invalid');
+});
