@@ -2,7 +2,11 @@
 
 The gateway serves GET/HEAD `/sitemap.xml` and `/sitemaps/{kind}/{page}.xml`.
 Only a completed, nonempty inventory is published. Static pages, channels, videos,
-and channel taxonomy tags are included. Keyword/event detail inventories are
+and channel taxonomy tags are included. Videos are listed only when their page is
+indexable: observed (`viewCount` set) and with at least two daily view points in
+`urt_video_log`. Pages below that threshold are `noindex, follow`
+(`web/src/lib/seo.ts` `thinVideo`), so the sitemap never submits a noindex URL and
+grows on its own as videos accumulate observations. Keyword/event detail inventories are
 withheld until they can meet the same complete-inventory acceptance criteria.
 
 Rows are read sequentially in keyset batches of at most 5,000, paced by 100 ms,

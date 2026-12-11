@@ -7,7 +7,7 @@ import type {VideoRow} from '../../../api/src/contracts';
 import robots from '../app/robots';
 import {resolveRoute} from './routes';
 import {SITE_ORIGIN} from './site';
-import {absoluteUrl,apiDocsMetadata,apiStatusMetadata,breadcrumbJsonLd,eventBreadcrumbs,eventMetadata,filteredEventsMetadata,filteredMetadata,filteredReportMetadata,homeJsonLd,homeMetadata,isoDuration,pageMetadata,privateMetadata,reportBreadcrumbs,reportCanonicalPath,reportMetadata,reportTitle,serializeJsonLd,videoJsonLd} from './seo';
+import {absoluteUrl,apiDocsMetadata,apiStatusMetadata,breadcrumbJsonLd,eventBreadcrumbs,eventMetadata,filteredEventsMetadata,filteredMetadata,filteredReportMetadata,homeJsonLd,homeMetadata,isoDuration,pageMetadata,privateMetadata,reportBreadcrumbs,reportCanonicalPath,reportMetadata,reportTitle,thinVideo,serializeJsonLd,videoJsonLd} from './seo';
 
 const source=(file:string)=>{for(const root of [process.cwd(),join(process.cwd(),'web'),join(process.cwd(),'platform/web')]){const path=join(root,file);if(existsSync(path))return readFileSync(path,'utf8');}throw new Error('missing '+file);};
 const route=(path:string)=>{const segments=path.slice(1).split('/').map(decodeURIComponent),value=resolveRoute(segments);assert.ok(value,path);return {route:value,segments};};
@@ -51,7 +51,7 @@ test('report titles are descriptive and unique per public path; names come only 
  const titles=paths.filter(path=>COMMENTS_PUBLISHED||!isCommentPage(path.slice(1).split('/'))).map(path=>{const {route:value,segments}=route(path);return reportTitle(value,segments);});
  assert.equal(new Set(titles).size,titles.length,titles.join('\n'));
  const channel=route('/channels/12');assert.equal(reportTitle(channel.route,channel.segments,{kind:'channel',title:'某新聞台'}),'某新聞台｜頻道觀測');
- const watch=route('/videos/dQw4w9WgXcQ');assert.equal(reportTitle(watch.route,watch.segments,{kind:'video',video,durationSeconds:null}),'影片標題｜影片觀測');
+ const watch=route('/videos/dQw4w9WgXcQ');assert.equal(reportTitle(watch.route,watch.segments,{kind:'video',video,durationSeconds:null,observations:2}),'影片標題｜影片觀測');
  const keyword=route('/keywords/%E4%BA%A4%E9%80%9A/videos');assert.equal(reportTitle(keyword.route,keyword.segments),'「交通」影片');
 });
 test('report metadata canonicalizes aliases and keeps prompt and comment-author pages out of the index',()=>{
@@ -64,6 +64,20 @@ test('report metadata canonicalizes aliases and keeps prompt and comment-author 
  const crumbs=reportBreadcrumbs(route('/channels/12/videos').route,route('/channels/12/videos').segments,{kind:'channel',title:'某新聞台'});
  assert.deepEqual(crumbs.map(c=>c.path),['/','/channels','/channels/12','/channels/12/videos']);assert.equal(crumbs[2]!.name,'某新聞台｜頻道觀測');
  assert.deepEqual(reportBreadcrumbs(route('/channels').route,['channels']).map(c=>c.path),['/','/channels']);
+});
+test('video pages are indexed only once they show a trend; live trend tables never are',()=>{
+ const watch=route('/videos/dQw4w9WgXcQ');
+ const meta=(observations:number,views:number|null=1)=>reportMetadata(watch.route,watch.segments,{kind:'video',video:{...video,views},durationSeconds:null,observations});
+ for(const [observations,views] of [[0,null],[3,null],[0,1],[1,1]] as const){
+  assert.deepEqual(meta(observations,views).robots,{index:false,follow:true},`${observations}/${views}`);
+  assert.equal(meta(observations,views).alternates?.canonical,'https://youtube.observe.tw/videos/dQw4w9WgXcQ');
+ }
+ assert.equal(meta(2).robots,undefined);assert.equal(meta(2).alternates?.canonical,'https://youtube.observe.tw/videos/dQw4w9WgXcQ');
+ assert.equal(thinVideo(null),false);assert.equal(thinVideo({kind:'channel',title:'某新聞台'}),false);
+ const live=route('/live/videos/Y_-51t-OAwM/trend');
+ assert.deepEqual(reportMetadata(live.route,live.segments).robots,{index:false,follow:true});
+ assert.equal(reportMetadata(live.route,live.segments).alternates?.canonical,'https://youtube.observe.tw/live/videos/Y_-51t-OAwM/trend');
+ for(const path of ['/live/current','/live/days/2026-10-01','/channels/12'])assert.equal(reportMetadata(route(path).route,route(path).segments).robots,undefined,path);
 });
 test('event detail metadata uses the canonical event and its editorial title',()=>{
  const event={canonicalId:'9b2e3c1a-0000-4000-8000-000000000001',title:'颱風停班停課',sourceCount:4};
