@@ -16,7 +16,7 @@ export function validateEditorialArguments(args:string[]){
 export async function executeEditorialWorkflow(args:string[],env:NodeJS.ProcessEnv,scheduled=false){
  if(scheduled)throw new Error('Channel adoption is operator-only');const {job,execute,input}=validateEditorialArguments(args),actor=actorFrom(env);if(execute){assertExecute(job,executionPolicy(env,'execute'));if(env.APP_ENV==='production'&&env.TS_LARAVEL_LOCK_STORE!=='stopped')throw new Error('Channel adoption requires confirmed stopped Laravel channel writers');}
  const db=await connectDatabase(env);try{
-  const youtube=new YoutubeDataApiClient({keys:[env.YOUTUBE_API_KEY??''],ledger:(({dailyBudget,keyBudget})=>new MysqlQuotaLedger(db,dailyBudget,undefined,undefined,keyBudget))(youtubeQuotaOptions(env,'youtube.channels.adopt')),maxAttempts:2});
+  const youtube=new YoutubeDataApiClient({keys:[env.YOUTUBE_API_KEY??'',...(env.YOUTUBE_API_KEYS??'').split(',')],ledger:(({dailyBudget,keyBudget})=>new MysqlQuotaLedger(db,dailyBudget,undefined,undefined,keyBudget))(youtubeQuotaOptions(env,'youtube.channels.adopt')),maxAttempts:2});
   const work=(assertOwnership:()=>Promise<void>)=>adoptCandidate({db,execute,actor,now:new Date(),assertOwnership,profiles:ids=>youtube.channelProfiles(ids)},input);
   if(!execute)return await work(async()=>{});
   return await withWriterLock(db,'youtube.source-and-caches',async sourceAssert=>withWriterLock(db,'editorial.registry',async editorialAssert=>work(async()=>{await sourceAssert();await editorialAssert();})));
