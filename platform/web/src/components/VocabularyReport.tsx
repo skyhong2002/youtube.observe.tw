@@ -203,6 +203,18 @@ const clipEnd = (text: string) => { const chars = [...text]; return chars.length
 const evidenceFields: Record<string, string> = { title: "影片標題", description: "影片說明", caption: "字幕" };
 /** 共同標籤 on a video page: the matched tags as chips, then where each matched (比對依據)
  * behind a disclosure. Keyword pages link here with #keyword-evidence, which opens it. */
+const TAGS_SHOWN = 40;
+function TagChips({ terms }: { terms: string[] }) {
+    return (
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="共同標籤">
+            {terms.map((term) => (
+                <li key={term}>
+                    <Link className={ui.tag + " hover:bg-zinc-200 dark:hover:bg-zinc-700"} href={`/keywords/${encodeURIComponent(term)}/videos`}>{term}</Link>
+                </li>
+            ))}
+        </ul>
+    );
+}
 export async function VideoTagEvidence({ videoId }: { videoId: string }) {
     // Optional beside the video's own data: a missing or malformed tag payload keeps the
     // note below; transient failures throw in ISR rather than caching this note.
@@ -230,20 +242,23 @@ export async function VideoTagEvidence({ videoId }: { videoId: string }) {
     return (
         <section id="keyword-evidence" className="scroll-mt-20">
             <SectionHeading title="共同標籤" />
-            <div className={ui.panel}>
+            <div>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {statuses[data.status] ?? "比對狀態尚未確認"}
                     {terms.length > 0 && ` · ${count(terms.length)} 個標籤`}
                     {data.matchedAt && ` · 比對時間 ${dateTime(data.matchedAt)}`}
                 </p>
                 {terms.length ? (
-                    <ul className="mt-3 flex flex-wrap gap-2" aria-label="共同標籤">
-                        {terms.map((term) => (
-                            <li key={term}>
-                                <Link className={ui.tag + " hover:bg-zinc-200 dark:hover:bg-zinc-700"} href={`/keywords/${encodeURIComponent(term)}/videos`}>{term}</Link>
-                            </li>
-                        ))}
-                    </ul>
+                    <>
+                        <TagChips terms={terms.slice(0, TAGS_SHOWN)} />
+                        {/* A long list folds so the tags do not outrun the page beside them. */}
+                        {terms.length > TAGS_SHOWN && (
+                            <details className="group">
+                                <summary className="mt-1 inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm text-brand-700 hover:underline dark:text-brand-400 [&::-webkit-details-marker]:hidden"><span className="group-open:hidden">顯示全部 {count(terms.length)} 個</span><span className="hidden group-open:inline">收合標籤</span><span aria-hidden="true" className="text-xs transition-transform group-open:rotate-180">▾</span></summary>
+                                <TagChips terms={terms.slice(TAGS_SHOWN)} />
+                            </details>
+                        )}
+                    </>
                 ) : (
                     data.status === "matched" && <p className="mt-2 text-sm">本次沒有精確文字命中。</p>
                 )}

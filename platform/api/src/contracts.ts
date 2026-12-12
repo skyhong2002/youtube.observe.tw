@@ -317,6 +317,8 @@ export interface VideoData {
         viewers: number;
         measured: true;
     }[];
+    /** Highest recorded concurrent viewers across the live logs read (daily max_current or samples). */
+    livePeak: number | null;
 }
 export interface VocabularyTerm {
     displayExclusion?: string | null;

@@ -5,7 +5,8 @@ import {bounded,videoId,dateFilter,NotFound,type Query} from './query.js';
 import {integer,latest,text,object,timestamp,taipeiSql} from './normalize.js';
 import type {Register} from './table.js';
 export const ANALYTICS_LIMITS={liveRows:366,historyRows:120,commentBytes:8*1024*1024,authorBytes:2*1024*1024,logBytes:4*1024*1024,logRowBytes:65536,comments:20000};
-const numeric=(v:unknown)=>{if(typeof v!=='number'&&typeof v!=='string'||typeof v==='string'&&!/^\d+$/.test(v))return null;const n=integer(v);return n!==null&&n>=0?n:null;};
+/** A non-negative stored count (number or digit string); booleans and other shapes are not counts. */
+export const numeric=(v:unknown)=>{if(typeof v!=='number'&&typeof v!=='string'||typeof v==='string'&&!/^\d+$/.test(v))return null;const n=integer(v);return n!==null&&n>=0?n:null;};
 function validDay(value:unknown):string|null{try{return dateFilter(value)??null;}catch{return null;}}
 function map(value:unknown):Row|null{if(typeof value==='string'){try{return map(JSON.parse(value));}catch{return null;}}return value&&typeof value==='object'&&!Array.isArray(value)?value as Row:null;}
 function maximum(a:number|null,b:number|null){return a===null?b:b===null?a:Math.max(a,b);}

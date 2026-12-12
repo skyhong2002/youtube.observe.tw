@@ -51,7 +51,7 @@ export function VideoRefreshControl({ videoId }: { videoId: string }) {
   }
 
   if (!admin || (!state?.eligible && !request)) return null;
-  return <section className="panel my-3 grid gap-3" aria-label="管理員：手動加入抓取排程">
+  return <section className="my-4 grid gap-3 border-y border-zinc-200 py-3 dark:border-zinc-800" aria-label="管理員：手動加入抓取排程">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">管理員工具 · 觀看數更新</p>

@@ -13,7 +13,7 @@ import {VIDEO_LIST_MAX} from '../../../shared/video-listing.js';
 import {enrichVideoListings} from './video-listing.js';
 import {currentLive} from './live-current.js';
 import { readAiDaily } from './daily-report.js';
-import {loadVideoComments,summarizeVideoComments} from './video-analytics.js';
+import {loadVideoComments,numeric as storedCount,summarizeVideoComments} from './video-analytics.js';
 import { CHANNEL_SORTS, type ChannelRankingScope, type ChannelSort } from '../../../shared/channel-ranking.js';
 import { optionalChannelAi } from './channel-ai.js';
 import { channelNameHistory } from './channel-title-history.js';
@@ -242,7 +242,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const r = (await reader.rows(sql `SELECT * FROM urt_video WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY pk DESC LIMIT 1`))[0];
             if (!r)
                 throw new NotFound();
-            const [durations, logs, liveLogs,comments] = await Promise.all([reader.rows(sql `SELECT duration,caption FROM urt_video_duration WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY pk_video DESC LIMIT 1`), reader.rows(sql `SELECT themonth,thedata FROM urt_video_log WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY themonth DESC LIMIT 120`), reader.rows(sql `SELECT the_date,log_json FROM urt_video_live_log WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY the_date DESC,pk DESC LIMIT 366`),loadVideoComments(reader,id)]);
+            const [durations, logs, liveLogs,comments] = await Promise.all([reader.rows(sql `SELECT duration,caption FROM urt_video_duration WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY pk_video DESC LIMIT 1`), reader.rows(sql `SELECT themonth,thedata FROM urt_video_log WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY themonth DESC LIMIT 120`), reader.rows(sql `SELECT the_date,max_current,log_json FROM urt_video_live_log WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY the_date DESC,pk DESC LIMIT 366`),loadVideoComments(reader,id)]);
             const history = new Map<string, VideoData['history'][number]>();
             for (const log of logs)
                 for (const [date, value] of Object.entries(object(log.thedata))) {
@@ -251,14 +251,21 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                         history.set(date, { date, views: integer(o.view), likes: integer(o.like), comments: integer(o.comment), measured: true });
                 }
             const liveHistory = new Map<string, VideoData['liveHistory'][number]>();
-            for (const log of liveLogs)
+            // The recorded daily peak can exceed every stored sample, as on the former analytics page.
+            let livePeak: number | null = null;
+            const peak = (value: number | null) => { if (value !== null && (livePeak === null || value > livePeak)) livePeak = value; };
+            for (const log of liveLogs) {
+                peak(storedCount(log.max_current));
                 for (const [time, value] of Object.entries(object(log.log_json))) {
-                    const viewers = integer(value), at = timestamp(`${text(log.the_date).slice(0, 10)} ${time.length === 5 ? time + ':00' : time}`);
+                    const viewers = storedCount(value), at = timestamp(`${text(log.the_date).slice(0, 10)} ${time.length === 5 ? time + ':00' : time}`);
+                    // Every valid sample counts toward the peak, including ones the chart drops as same-time duplicates.
+                    if (at) peak(viewers);
                     if (at && viewers !== null && !liveHistory.has(at))
                         liveHistory.set(at, { time: at, viewers, measured: true });
                 }
+            }
             const caption = durations[0]?.caption;
-            return { video: video(r), commentSummary:summarizeVideoComments(comments[0]), durationSeconds: integer(durations[0]?.duration), captionAvailable: caption == null ? null : caption === 'true' || caption === '1', history: [...history.values()].sort((a, b) => a.date.localeCompare(b.date)), liveHistory: [...liveHistory.values()].sort((a, b) => a.time.localeCompare(b.time)) };
+            return { video: video(r), commentSummary:summarizeVideoComments(comments[0]), durationSeconds: integer(durations[0]?.duration), captionAvailable: caption == null ? null : caption === 'true' || caption === '1', history: [...history.values()].sort((a, b) => a.date.localeCompare(b.date)), liveHistory: [...liveHistory.values()].sort((a, b) => a.time.localeCompare(b.time)), livePeak };
         },
         aiEvent: (id,event)=>eventReport(reader,aiDays,id,event),
         topicRelated: async (id,event,page=1)=>{

@@ -1,0 +1,3 @@
+/** Rounded outline buttons shared by reader actions and plain links beside them. Plain module,
+ * so server components get the strings (exports of a 'use client' file arrive as stubs). */
+export const pill='inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',pillOff='border-zinc-300 text-zinc-700 hover:border-brand-600 hover:text-brand-700 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-brand-400',pillOn='border-brand-600 bg-brand-50 text-brand-800 dark:border-brand-500 dark:bg-brand-950 dark:text-brand-200';
