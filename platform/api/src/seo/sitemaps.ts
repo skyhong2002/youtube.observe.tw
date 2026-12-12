@@ -43,11 +43,14 @@ interface Document {compressed:Buffer;bytes:number;lastmod:string;urls:number}
 interface Snapshot {index:string;children:ReadonlyMap<string,Document>;expires:number}
 interface Entry {path:string;lastmod:string}
 class SitemapFailure extends Error {
-    constructor(readonly statusCode:number,message:string){super(message);}
+    /** `size` failures repeat until the data shrinks or a budget is raised. */
+    constructor(readonly statusCode:number,message:string,readonly size=false){super(message);}
 }
 const notFound=()=>new SitemapFailure(404,'Sitemap not found.');
 const unavailable=()=>new SitemapFailure(503,'Sitemap snapshot is preparing or unavailable.');
-const overBudget=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation budget.');
+const overBudget=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation budget.',true);
+// Time can pass with load (reader-pool queues, start-up warm-ups), so it keeps the short retry.
+const overTime=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation time.');
 function positiveId(value: unknown): string | null {
     const s = String(value ?? '');
     return /^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s)) ? s : null;
@@ -121,7 +124,7 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
         const started=budgetNow(),children=new Map<string,Document>();
         let totalBytes=0,totalPlaintext=0,scanned=0,batches=0;
         stats={rows:0,pages:0,compressedBytes:0,plaintextBytes:0,durationMs:0};
-        const check=()=>{stats.durationMs=Math.max(0,Math.round(budgetNow()-started));if(stats.durationMs>maxGenerationMs)throw overBudget();};
+        const check=()=>{stats.durationMs=Math.max(0,Math.round(budgetNow()-started));if(stats.durationMs>maxGenerationMs)throw overTime();};
         const read=async(query:SQL)=>{check();const rows=await reader.rows(query);check();return rows;};
         function pages(kind:Kind){
             let number=0,parts:string[]=[],urls=0,bytes=Buffer.byteLength(XML_HEAD+XML_TAIL),lastmod='';
@@ -208,9 +211,8 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
             previous=orphaned.size?{children:orphaned,until:now()+ttlMs}:undefined;
             current=snapshot;nextAttempt=0;emit({code:'SITEMAP_PREPARED',...stats});
         }).catch(error=>{
-            // A capacity failure repeats until the data shrinks or a budget is raised;
-            // rescanning every retry cooldown would only add database load.
-            nextAttempt=now()+(error instanceof SitemapFailure?Math.max(retryMs,ttlMs):retryMs);
+            // Rescanning a size failure every retry cooldown would only add database load.
+            nextAttempt=now()+(error instanceof SitemapFailure&&error.size?Math.max(retryMs,ttlMs):retryMs);
             failedStatus=error instanceof DataSourceUnavailable||error instanceof SitemapFailure&&error.statusCode===503?503:500;
             const reason=error instanceof DataQueryFailed&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.driverCode)?error.driverCode:error instanceof SitemapFailure?'SITEMAP_CAPACITY':failedStatus===503?'SITEMAP_DATA_SOURCE_UNAVAILABLE':'SITEMAP_QUERY_FAILED';
             emit({code:'SITEMAP_PREPARATION_FAILED',reason,...stats});throw error;

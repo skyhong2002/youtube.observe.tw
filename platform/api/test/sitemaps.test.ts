@@ -125,6 +125,9 @@ describe('atomic prepared sitemap families',()=>{
   await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(maps.settled()).toBe(true);expect(maps.ready()).toBe(false);
   const reads=f.queries.length;clock+=101;await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(f.queries).toHaveLength(reads);
   clock+=900;await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(f.queries.length).toBeGreaterThan(reads);
+  // A time overrun can be transient load, so it keeps the short retry.
+  clock=NOW;const attempts:unknown[]=[];const timed=createSitemaps(fixture({videos:[video(1)]}).reader,{...options,now:()=>clock,ttlMs:1_000,retryMs:100,maxGenerationMs:1,budgetNow:(()=>{let n=0;return()=>n++;})(),onDiagnostic:r=>attempts.push(r)});
+  await expect(timed.prepare()).rejects.toMatchObject({statusCode:503});clock+=101;await expect(timed.prepare()).rejects.toMatchObject({statusCode:503});expect(attempts).toHaveLength(2);
   expect(()=>createSitemaps(f.reader,{maxGenerationRows:10_000_000})).not.toThrow();expect(()=>createSitemaps(f.reader,{maxGenerationRows:10_000_001})).toThrow('Invalid sitemap snapshot budget');
  });
 });
@@ -166,10 +169,10 @@ describe('sitemap snapshot transport',()=>{
   }finally{await app.close();}
  });
  it('opens /ready after the warm-up deadline while a slow first preparation is still running',async()=>{
-  let resolve!:()=>void;const f=fixture({videos:[video(1)]});f.setWait(new Promise(r=>{resolve=r;}));const app=buildApp({reader:f.reader,sitemapWarmup:true,sitemapWarmupMs:30,clock:()=>new Date(NOW)});
+  let resolve!:()=>void;const f=fixture({videos:[video(1)]});f.setWait(new Promise(r=>{resolve=r;}));const app=buildApp({reader:f.reader,sitemapWarmup:true,sitemapWarmupMs:300,clock:()=>new Date(NOW)});
   try{
    expect((await app.inject('/ready')).statusCode).toBe(503);
-   await new Promise(r=>setTimeout(r,40));f.setWait();
+   await new Promise(r=>setTimeout(r,320));f.setWait();
    const r=await app.inject('/ready');expect(r.statusCode).toBe(200);expect(r.json().checks.sitemaps).toBe('preparing');
    resolve();let check='preparing';for(let n=0;n<30&&check!=='ready';n++){await new Promise(res=>setTimeout(res,10));check=(await app.inject('/ready')).json().checks.sitemaps;}
    expect(check).toBe('ready');

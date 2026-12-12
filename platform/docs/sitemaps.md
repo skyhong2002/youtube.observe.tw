@@ -24,8 +24,9 @@ Generation is bounded by 5,000,000 scanned rows (observed videos passed 1.1M on
 2026-12-12, growing by up to ~100K a day), 240 seconds, 128 MiB total plaintext,
 and 32 MiB retained gzip output. Pages are compressed serially; completed
 plaintext is not retained. A failed refresh preserves the previous complete
-inventory, with a 60-second retry cooldown; a capacity failure waits one index TTL
-instead, since rescanning cannot succeed until the data or budget changes.
+inventory, with a 60-second retry cooldown; a row, byte or page budget failure waits
+one index TTL instead, since rescanning cannot succeed until the data or budget
+changes. A time overrun keeps the short retry, because load can pass.
 Publication is atomic. Orphan child keys from the prior generation remain available
 for one index TTL.
 
