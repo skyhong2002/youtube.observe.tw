@@ -9,6 +9,8 @@
 
 ## 發布
 
+正式 DB 另有兩組未進 main 的 web grants（position keywords 的 `ts_position_keyword_days` SELECT、live priority 的 `ts_live_priority_requests` SELECT/INSERT/UPDATE）；工具的前後核對把這三條列為預期（`RELEASED_OUTSIDE_MAIN`），不新增也不撤銷。
+
 youtube-source worker 每次連線都會核對完整 grants 與每張 facade 表，所以新 worker 映像必須和 worker grants 一起上線；`TS_VIDEO_REFRESH_ENABLED` 擋不住這個檢查。用 `tools/video-refresh-upgrade.mjs`（預設 dry-run）分兩步：
 
 1. `--execute --phase=prepare`：建立 `ts_video_refresh_requests`、youtube-source facade view，並給 web own-state principal `SELECT/INSERT/UPDATE`。執行中的舊 worker grants 不變，可以繼續跑。公開報表 principal 無法讀取此表。

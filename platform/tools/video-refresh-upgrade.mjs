@@ -8,6 +8,11 @@ import {verifyFacadeTable} from '../shared/physical-tables.ts';
 export const table='ts_video_refresh_requests';
 const batch='youtube-source',mentions=statement=>statement.includes('`'+table+'`');
 const grantPattern=/^GRANT (.+?) ON `([a-z0-9_]+)`\.`([a-z0-9_]+)` TO (.+)$/;
+/** Web grants production already holds for features released outside main (position keywords on
+ * 2026-11-22, live priority on 2026-11-27). The exact grant checks expect exactly these on top of the
+ * main plan, before and after; this upgrade never creates or revokes them. */
+export const RELEASED_OUTSIDE_MAIN=Object.freeze([['reportUser','SELECT','ts_position_keyword_days'],['stateUser','SELECT','ts_live_priority_requests'],['stateUser','INSERT,UPDATE','ts_live_priority_requests']]);
+export const withReleasedOutsideMain=frontend=>({...frontend,grants:[...frontend.grants,...RELEASED_OUTSIDE_MAIN.map(([user,rights,name])=>`GRANT ${rights} ON \`${frontend.target}\`.\`${name}\` TO '${frontend[user]}'@'${frontend.accountHost}'`)]});
 /** The youtube-source worker's grants before this feature: the planned set without the new table. */
 export const grantsBefore=grants=>grants.filter(statement=>!mentions(statement));
 /** Add the administrator video-refresh queue (「手動加入抓取排程」) in two verified steps.
@@ -36,7 +41,7 @@ export async function executeVideoRefresh(plan,env,phase,connect=mysql.createCon
  if(!['prepare','worker'].includes(phase))throw Error('INVALID_PHASE');
  if(!env.FRONTEND_BOOTSTRAP_URL)throw Error('EXPLICIT_UPGRADE_INPUTS_REQUIRED');
  const expected=await planVideoRefresh(env);if(expected.sha256!==plan.sha256)throw Error('PLAN_CHANGED');plan=expected;
- const frontend=await planFrontend(env),worker=planWorker({...env,WORKER_BATCH:batch});
+ const frontend=withReleasedOutsideMain(await planFrontend(env)),worker=planWorker({...env,WORKER_BATCH:batch});
  const frontendBefore={...frontend,grants:frontend.grants.filter(s=>!mentions(s))},workerBefore=workerSet(worker,grantsBefore(worker.grants)),workerAfter=workerSet(worker,worker.grants);
  const db=await connect({uri:env.FRONTEND_BOOTSTRAP_URL,multipleStatements:false,connectTimeout:5000});let mutationStarted=false,locked=false;
  try{
