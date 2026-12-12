@@ -26,3 +26,18 @@ export function compareStyle(name:string,index:number,theme:'light'|'dark'){
 }
 /** Same-unit, same-length series that fit the encoded slots draw on one shared axis. */
 export const encodeOnOneAxis=(series:readonly {unit:string;points:readonly unknown[]}[])=>series.length>1&&series.length<=COMPARE_MAX_ENCODED&&series.every(s=>s.unit===series[0]!.unit&&s.points.length===series[0]!.points.length);
+/** Each series' percentage of the visible total per date (a 100% stacked view of an additive
+ * metric such as camp view sums). A date is a gap for every series unless all visible series were
+ * observed on it, so a missing camp never inflates the others; a zero total is also a gap. Hidden
+ * series stay null and do not count toward the total. */
+export function shareSeries(values:readonly (readonly (number|null|undefined)[])[],visible:readonly boolean[]=values.map(()=>true)):(number|null)[][]{
+ const length=values.reduce((max,row)=>Math.max(max,row.length),0);
+ const out=values.map(()=>Array<number|null>(length).fill(null));
+ for(let i=0;i<length;i++){
+  let total=0,complete=true;
+  values.forEach((row,s)=>{if(!visible[s])return;const v=row[i];if(v==null||!Number.isFinite(v)||v<0)complete=false;else total+=v;});
+  if(!complete||total<=0)continue;
+  values.forEach((row,s)=>{if(visible[s])out[s]![i]=row[i]!/total*100;});
+ }
+ return out;
+}

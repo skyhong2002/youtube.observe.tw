@@ -1,5 +1,6 @@
 import type {AccountSession} from '../../../shared/account-contracts';
 export const accountMessages:Record<string,string>={
+ VIDEO_REFRESH_UNKNOWN_VIDEO:'本站尚未收錄這部影片，無法加入抓取排程。',
  PREVIEW_CHANGED:'來源或操作身分已變更，請重新載入後再預覽。',
  EXECUTION_GATED:'目前未開放執行此異動；預覽不會寫入資料。',
  REQUEST_ID_CONFLICT:'此請求編號已用於另一項異動，請重新載入後再預覽。',

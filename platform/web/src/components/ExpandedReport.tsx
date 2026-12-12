@@ -196,7 +196,7 @@ export async function ExpandedReport({
             ) : !mayorCity && path === "/live/trends/daily" && data.series && encodeOnOneAxis(data.series) ? (
                 <section>
                     <SectionHeading title="每日趨勢" />
-                    <div className={ui.panel}><SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} /></div>
+                    <div className={ui.panel}><SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} share /></div>
                 </section>
             ) : mayorCity ? null : <div className={(data.series?.length ?? 0) > 1 ? "lg:grid lg:grid-cols-2 lg:gap-x-6" : undefined}>{data.series?.map((series, index, all) => (
                 <section key={`${series.name}-${index}`} className="min-w-0">

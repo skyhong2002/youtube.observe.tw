@@ -7,6 +7,7 @@ import {VideoThumbnail} from '@/components/VideoThumbnail';
 import {ObservationChart,observedPoints,SINGLE_OBSERVATION_NOTE} from '@/components/ObservationChart';
 import {ChannelSourceLabel,hasSource} from '@/components/ChannelSource';
 import SaveButton from '@/components/reader/SaveButton';
+import { VideoRefreshControl } from '@/components/admin/VideoRefreshControl';
 import {familyTabs,liveScopeLead,liveViewTabs} from '@/lib/report-navigation';
 import {liveCoverageNotes} from '@/components/LiveCoverageNotice';
 import { VideoCommentSummary } from '@/components/VideoCommentSummary';
@@ -293,6 +294,7 @@ async function ReportBody({
                     </div>
                 </div>
                 {COMMENTS_PUBLISHED && <VideoCommentSummary summary={data.commentSummary} id={v.id} />}
+                <VideoRefreshControl key={v.id} videoId={v.id} />
                 {observedPoints(live).length > 0 && (
                     <>
                         <SectionHeading title="直播同時在線觀測" />
