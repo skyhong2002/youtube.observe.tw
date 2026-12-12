@@ -1,16 +1,28 @@
 "use client";
-import { useEffect, useRef, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { count } from "@/lib/format";
 
-/** Grows the list as the reader nears its end: `next` is the same page with a larger limit, built on the server. */
+/** Grows the list as the reader nears its end: `next` is the same page with a larger limit, built on the server.
+ * It waits for the reader to scroll first. Crawlers render with a viewport as tall as the page and never
+ * scroll; growing the list there replaced the canonical URL with its `?limit=` variant, whose metadata is
+ * `noindex`, so Google saw the canonical page as noindex. The link below still loads more on click. */
 export function ScrollMore({ next, shown, total, unit }: { next?: string; shown: number; total: number | null; unit: string }) {
     const router = useRouter();
     const sentinel = useRef<HTMLDivElement>(null);
     const [pending, startTransition] = useTransition();
+    const [scrolled, setScrolled] = useState(false);
+    useEffect(() => {
+        if (scrolled) return;
+        // A restored scroll position counts as scrolled.
+        if (window.scrollY > 0) { setScrolled(true); return; }
+        const mark = () => setScrolled(true);
+        window.addEventListener("scroll", mark, { passive: true, once: true });
+        return () => window.removeEventListener("scroll", mark);
+    }, [scrolled]);
     useEffect(() => {
         const node = sentinel.current;
-        if (!next || pending || !node) return;
+        if (!next || pending || !scrolled || !node) return;
         const observer = new IntersectionObserver((entries) => {
             if (!entries.some((entry) => entry.isIntersecting)) return;
             observer.disconnect();
@@ -18,7 +30,7 @@ export function ScrollMore({ next, shown, total, unit }: { next?: string; shown:
         }, { rootMargin: "600px 0px" });
         observer.observe(node);
         return () => observer.disconnect();
-    }, [next, pending, router]);
+    }, [next, pending, scrolled, router]);
     if (shown === 0) return null;
     return <div ref={sentinel} className="my-4 text-center text-sm text-zinc-500 dark:text-zinc-400" aria-live="polite">
         {next
