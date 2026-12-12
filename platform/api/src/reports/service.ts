@@ -13,7 +13,7 @@ import {VIDEO_LIST_MAX} from '../../../shared/video-listing.js';
 import {enrichVideoListings} from './video-listing.js';
 import {currentLive} from './live-current.js';
 import { readAiDaily } from './daily-report.js';
-import {loadVideoComments,summarizeVideoComments} from './video-analytics.js';
+import {loadVideoComments,numeric as storedCount,summarizeVideoComments} from './video-analytics.js';
 import { CHANNEL_SORTS, type ChannelRankingScope, type ChannelSort } from '../../../shared/channel-ranking.js';
 import { optionalChannelAi } from './channel-ai.js';
 import { channelNameHistory } from './channel-title-history.js';
@@ -253,15 +253,15 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const liveHistory = new Map<string, VideoData['liveHistory'][number]>();
             // The recorded daily peak can exceed every stored sample, as on the former analytics page.
             let livePeak: number | null = null;
-            const peak = (value: number | null) => { if (value !== null && value >= 0 && (livePeak === null || value > livePeak)) livePeak = value; };
+            const peak = (value: number | null) => { if (value !== null && (livePeak === null || value > livePeak)) livePeak = value; };
             for (const log of liveLogs) {
-                peak(integer(log.max_current));
+                peak(storedCount(log.max_current));
                 for (const [time, value] of Object.entries(object(log.log_json))) {
                     const viewers = integer(value), at = timestamp(`${text(log.the_date).slice(0, 10)} ${time.length === 5 ? time + ':00' : time}`);
-                    if (at && viewers !== null && !liveHistory.has(at)) {
+                    // Every valid sample counts toward the peak, including ones the chart drops as same-time duplicates.
+                    if (at) peak(storedCount(value));
+                    if (at && viewers !== null && !liveHistory.has(at))
                         liveHistory.set(at, { time: at, viewers, measured: true });
-                        peak(viewers);
-                    }
                 }
             }
             const caption = durations[0]?.caption;

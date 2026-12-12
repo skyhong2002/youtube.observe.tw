@@ -6,16 +6,16 @@ import {StatsTable} from '../components/VideoStatsTable';
 
 const day = (n: number) => ({date: `2026-12-${String(n).padStart(2, '0')}`, views: n * 100, likes: n, comments: null, measured: true as const});
 
-test('daily statistics list the newest week first and fold older days under their own headers', () => {
+test('daily statistics list the newest week first and fold older days into the same table', () => {
   const html = renderToStaticMarkup(createElement(StatsTable, {rows: Array.from({length: 10}, (_, i) => day(i + 1))}));
-  const [recent, older] = html.split('<details');
-  assert.ok(older, 'older days fold away');
-  assert.match(recent!, /<th[^>]*>累計觀看<\/th>/);
-  assert.ok(recent!.indexOf('2026-12-10') < recent!.indexOf('2026-12-04'));
-  assert.doesNotMatch(recent!, /2026-12-03/);
-  assert.match(older!, /較早的 3 天/);
-  assert.match(older!, /<thead[^>]*>.*累計觀看.*喜歡.*留言.*<\/thead>/);
-  assert.match(older!, /2026-12-01/);
+  assert.equal(html.split('<table').length, 2, 'one table, so older rows share its headers and widths');
+  assert.equal(html.split('<thead').length, 2);
+  const [, recent = '', older = ''] = html.split('<tbody');
+  assert.ok(recent.indexOf('2026-12-10') < recent.indexOf('2026-12-04'));
+  assert.doesNotMatch(recent, /2026-12-03/);
+  assert.match(older, /^[^>]*id="older-days"[^>]*class="hidden /);
+  assert.match(older, /2026-12-03.*2026-12-01/);
+  assert.match(html, /<summary aria-controls="older-days"[^>]*>.*較早的 3 天/);
 });
 
 test('one stored day is still listed with its date', () => {
