@@ -9,8 +9,8 @@ type Series={name:string;unit:string;points:ChartPoint[]};
 /** Every compared series on one shared axis, so their levels and turns can be read against each
  * other (/tags/compare terms, /live/trends/daily categories). Colours follow the series' position in
  * the request (never its rank), camp names keep their political colour, and a second pass over the
- * slots is dashed with triangle markers. Clicking a legend entry hides or shows that line;
- * the choice survives theme changes and the tooltip lists only
+ * slots is dashed with triangle markers. Clicking a legend entry hides or shows that line, and
+ * (without `shareHeading`) the 全選／反選 buttons flip them all; the choice survives theme changes and the tooltip lists only
  * visible lines. Four or fewer lines are also labelled at their ends. The report's observation table
  * below is the value view for readers who cannot tell the hues apart. Missing days stay gaps.
  * With `shareHeading`, a 數值／比例 switch redraws the visible lines as a 100% stacked area of each one's
