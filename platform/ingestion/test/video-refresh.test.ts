@@ -33,6 +33,7 @@ describe('manual video statistics refresh', () => {
     const result = await videoStatisticsJob(ctx, { limit: 25, priority: true });
     expect(lookup).toHaveBeenCalledExactlyOnceWith([requested]);
     expect(result.applied).toEqual([requested]);
+    expect(execute.mock.calls[0]?.[0]).toContain("SET status='failed',finished_at=UTC_TIMESTAMP(3) WHERE status='fetching'");
     expect(outcome()).toEqual(['updated', 1200, ctx.now, 'request']);
     expect(execute.mock.calls.some(([sql, params]) => sql.startsWith('UPDATE `urt_video` SET `mtime`') && params.includes(requested))).toBe(true);
   });

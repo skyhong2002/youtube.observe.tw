@@ -71,7 +71,7 @@ export async function registerVideoRefresh(app: FastifyInstance, auth: AuthRunti
         if (typeof requestId !== 'string' || !VIDEO_REFRESH_REQUEST_ID.test(requestId)) return reply.code(400).send({ error: { code: 'INVALID_REQUEST' } });
         const actor = auth.actor(user);
         if (!allowWrite(actor, Date.now())) return reply.header('Retry-After', '60').code(429).send({ error: { code: 'RATE_LIMITED' } });
-        if (request.method === 'DELETE') await store.cancel(videoId, requestId);
+        if (request.method === 'DELETE') await store.cancel(videoId, requestId.toLowerCase());
         else {
           const current = await store.read(videoId);
           if (!current.eligible) return reply.code(409).send({ error: { code: 'VIDEO_REFRESH_UNKNOWN_VIDEO' } });

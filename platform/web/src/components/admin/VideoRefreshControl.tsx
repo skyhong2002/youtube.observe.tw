@@ -55,7 +55,7 @@ export function VideoRefreshControl({ videoId }: { videoId: string }) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">管理員工具 · 觀看數更新</p>
-        <p className="mt-1 text-sm">排入下一輪觀看數抓取（約每 7 分鐘一輪，台北時間 08:00–翌日 02:00），只抓這部影片一次。</p>
+        <p className="mt-1 text-sm">排入下一次觀看數抓取（通常 1 分鐘內），只抓這部影片一次。</p>
       </div>
       {request?.status === 'pending' ? <button type="button" className={`${button} border-zinc-300 dark:border-zinc-700`} disabled={busy} onClick={() => void mutate('DELETE')}>取消排程</button>
         : state?.eligible && <button type="button" className={`${button} border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950`} disabled={busy || waiting} onClick={() => void mutate('POST')}>{busy ? '處理中…' : request ? '再次加入抓取排程' : '手動加入抓取排程'}</button>}

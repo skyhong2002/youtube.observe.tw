@@ -53,7 +53,9 @@ describe('admin video refresh route', () => {
     expect(accepted.headers['cache-control']).toContain('no-store');
     expect(store.enqueue).toHaveBeenCalledExactlyOnceWith('DemoVideo12', requestId, 'user:1');
     expect((await app.inject({ method: 'DELETE', url: path, headers: admin, payload: { requestId } })).statusCode).toBe(200);
-    expect(store.cancel).toHaveBeenCalledExactlyOnceWith('DemoVideo12', requestId);
+    expect((await app.inject({ method: 'DELETE', url: path, headers: admin, payload: { requestId: requestId.toUpperCase() } })).statusCode).toBe(200);
+    expect(store.cancel).toHaveBeenNthCalledWith(2, 'DemoVideo12', requestId);
+    expect(store.cancel).toHaveBeenNthCalledWith(1, 'DemoVideo12', requestId);
   });
 
   it('rejects unknown videos and keeps writes disabled when not configured', async () => {

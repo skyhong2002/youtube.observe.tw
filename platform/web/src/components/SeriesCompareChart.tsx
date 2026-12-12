@@ -16,10 +16,10 @@ type Series={name:string;unit:string;points:ChartPoint[]};
  * share of their daily total (only for additive metrics); hiding a line renormalises the rest. */
 export function SeriesCompareChart({series,label,max=COMPARE_MAX_SERIES,share=false}:{series:Series[];label:string;max?:number;share?:boolean}){
  const shown=series.slice(0,max),dates=shown.reduce<string[]>((longest,s)=>s.points.length>longest.length?s.points.map(p=>p.time):longest,[]);
- const unit=shown[0]?.unit??'',ref=useRef<HTMLDivElement>(null),[failed,setFailed]=useState(false),[mode,setMode]=useState<'value'|'share'>('value'),key=JSON.stringify(shown);
+ const unit=shown[0]?.unit??'',ref=useRef<HTMLDivElement>(null),[failed,setFailed]=useState(false),[mode,setMode]=useState<'value'|'share'>('value'),key=JSON.stringify(shown),kept=useRef<Record<string,boolean>>({});
  const ratio=share&&mode==='share'&&shown.length>1;
  const observed=shown.some(s=>s.points.some(p=>p.value!==null&&Number.isFinite(p.value)));
- useEffect(()=>{if(!observed)return;setFailed(false);let disposed=false,chart:import('@/lib/echarts').ECharts|undefined,resize:ResizeObserver|undefined,observer:MutationObserver|undefined,selected:Record<string,boolean>={};
+ useEffect(()=>{if(!observed)return;setFailed(false);let disposed=false,chart:import('@/lib/echarts').ECharts|undefined,resize:ResizeObserver|undefined,observer:MutationObserver|undefined,selected:Record<string,boolean>=kept.current;
   async function load(){const echarts=await import('@/lib/echarts');if(disposed||!ref.current)return;chart=echarts.init(ref.current,undefined,{renderer:'svg'});
    const render=()=>{const root=document.documentElement,style=getComputedStyle(root),muted=style.getPropertyValue('--muted').trim(),line=style.getPropertyValue('--line').trim(),panel=style.getPropertyValue('--panel').trim(),fg=style.getPropertyValue('--foreground').trim(),theme=root.dataset.theme==='dark'?'dark':'light',labelled=shown.length<=4,
      percent=ratio?shareSeries(shown.map(s=>s.points.map(p=>p.value)),shown.map(s=>selected[s.name]!==false)):[],pct=(v:number|null|undefined)=>v==null?'—':`${v.toFixed(1)}%`,
@@ -34,7 +34,7 @@ export function SeriesCompareChart({series,label,max=COMPARE_MAX_SERIES,share=fa
      series:shown.map((s,i)=>{const look=compareStyle(s.name,i,theme);return ratio?{name:s.name,type:'line',stack:'share',data:percent[i],connectNulls:false,showSymbol:false,symbol:look.symbol,lineStyle:{width:1,type:look.dashed?'dashed':'solid'},areaStyle:{opacity:look.dashed?0.45:0.7},itemStyle:{color:look.color},emphasis:{focus:'series'},endLabel:{show:labelled,formatter:'{a}',color:fg,fontSize:12}}:{name:s.name,type:'line',data:s.points.map(p=>p.value),connectNulls:false,showSymbol:true,symbol:look.symbol,symbolSize:8,lineStyle:{width:2,type:look.dashed?'dashed':'solid'},itemStyle:{color:look.color},endLabel:{show:labelled,formatter:'{a}',color:fg,fontSize:12}};})},true);};
    render();
    // setOption(…,true) rebuilds the legend, so keep the reader's on/off choice and redraw with it.
-   const remember=()=>{const legend=(chart?.getOption() as {legend?:{selected?:Record<string,boolean>}[]}|undefined)?.legend?.[0];selected={...legend?.selected};if(ratio)render();};
+   const remember=()=>{const legend=(chart?.getOption() as {legend?:{selected?:Record<string,boolean>}[]}|undefined)?.legend?.[0];selected=kept.current={...legend?.selected};if(ratio)render();};
    for(const event of ['legendselectchanged','legendselectall','legendinverseselect'])chart.on(event,remember);
    // A width change can switch the legend between wrapped and scrolling, so redraw before resizing.
    resize=new ResizeObserver(()=>{render();chart?.resize();});resize.observe(ref.current);observer=new MutationObserver(render);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});

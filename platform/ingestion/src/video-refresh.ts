@@ -6,10 +6,12 @@ import type { SourceJobContext } from './video-statistics.js';
 export type ClaimedRefresh = { id: string; row: RowDataPacket };
 export type RefreshOutcome = Exclude<VideoRefreshStatus, 'pending' | 'fetching' | 'cancelled' | 'expired'>;
 
-/** Claims up to five pending admin requests (oldest first) whose video has a source row; a request
+/** Fails requests orphaned by an earlier run, then claims up to five pending admin requests (oldest first) whose video has a source row; a request
  * for an unknown video ends as `missing` without an API call. */
 export async function claimVideoRefresh(ctx: SourceJobContext, limit: number): Promise<ClaimedRefresh[]> {
   await ctx.assertOwnership();
+  // Runs hold the workflow writer lock, so a request still `fetching` now was left by a run that died.
+  await ctx.db.execute(`UPDATE ts_video_refresh_requests SET status='failed',finished_at=UTC_TIMESTAMP(3) WHERE status='fetching'`);
   const [pending] = await ctx.db.query<RowDataPacket[]>(`SELECT request_id,video_id FROM ts_video_refresh_requests
     WHERE status='pending' AND expires_at>UTC_TIMESTAMP(3) ORDER BY id LIMIT ?`, [Math.min(limit, VIDEO_REFRESH_PER_BATCH)]);
   if (!pending.length) return [];
