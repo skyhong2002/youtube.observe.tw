@@ -4,6 +4,7 @@ import {registerAuth} from './auth/index.js';
 import {registerReaderAccounts} from './reader/routes.js';
 import {registerManage} from './manage/routes.js';
 import {registerChannelAdmin} from './channel-admin.js';
+import {mysqlVideoRefreshStore,registerVideoRefresh} from './video-refresh.js';
 import { buildApp } from './app.js';
 import {frontendDatabases} from './db/frontend.js';
 const databases=frontendDatabases(process.env);
@@ -12,6 +13,7 @@ const auth=await registerAuth(app,{databaseUrl:databases.auth,env:{...process.en
 await registerReaderAccounts(app,auth,{databaseUrl:databases.auth});
 await registerManage(app,auth,{stateUrl:databases.state,reportsUrl:databases.reports});
 await registerChannelAdmin(app,auth,{stateUrl:databases.state});
+await registerVideoRefresh(app,auth,process.env.TS_VIDEO_REFRESH_ENABLED==='true'&&auth.enabled&&databases.state&&databases.reports?mysqlVideoRefreshStore(databases.state,databases.reports):null);
 await registerOps(app,{auth,onRankingDisplayChanged:()=>app.keywordRankingChanged()});
 await registerWebsub(app,{databaseUrl:databases.state});
 const port = Number(process.env.PORT ?? 4100);
