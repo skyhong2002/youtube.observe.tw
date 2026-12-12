@@ -257,9 +257,9 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             for (const log of liveLogs) {
                 peak(storedCount(log.max_current));
                 for (const [time, value] of Object.entries(object(log.log_json))) {
-                    const viewers = integer(value), at = timestamp(`${text(log.the_date).slice(0, 10)} ${time.length === 5 ? time + ':00' : time}`);
+                    const viewers = storedCount(value), at = timestamp(`${text(log.the_date).slice(0, 10)} ${time.length === 5 ? time + ':00' : time}`);
                     // Every valid sample counts toward the peak, including ones the chart drops as same-time duplicates.
-                    if (at) peak(storedCount(value));
+                    if (at) peak(viewers);
                     if (at && viewers !== null && !liveHistory.has(at))
                         liveHistory.set(at, { time: at, viewers, measured: true });
                 }
