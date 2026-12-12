@@ -20,13 +20,21 @@ Each child has 1–50,000 URLs and at most 8 MiB uncompressed XML (below the sit
 the maximum lastmod of its child. Static entries use an explicit content release
 timestamp, never the request time. All URLs use the canonical production origin.
 
-Generation is bounded by 2,000,000 scanned rows (observed videos alone passed 830K in
-December 2026), 120 seconds, 128 MiB total plaintext,
+Generation is bounded by 5,000,000 scanned rows (observed videos passed 1.1M on
+2026-12-12, growing by up to ~100K a day), 240 seconds, 128 MiB total plaintext,
 and 32 MiB retained gzip output. Pages are compressed serially; completed
 plaintext is not retained. A failed refresh preserves the previous complete
-inventory, with a 60-second retry cooldown. Publication is atomic. Orphan child
-keys from the prior generation remain available for one index TTL. Runtime
-readiness waits for initial preparation, including after a restart.
+inventory, with a 60-second retry cooldown; a row, byte or page budget failure waits
+one index TTL instead, since rescanning cannot succeed until the data or budget
+changes. A time overrun keeps the short retry, because load can pass.
+Publication is atomic. Orphan child keys from the prior generation remain available
+for one index TTL.
+
+Runtime readiness waits for the first preparation, including after a restart, but
+at most 30 seconds and never on its failure. Readiness decides web container
+liveness, so on 2026-12-12 a scan over the old 1,000,000-row budget kept the only
+web task restarting. A failed or slow first preparation now leaves the site up and
+the sitemap answering 503 until a generation completes.
 
 Children never run SQL. One decompression is active with at most 32 distinct
 queued children; concurrent reads of the same child share work. Unknown children

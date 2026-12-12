@@ -43,11 +43,14 @@ interface Document {compressed:Buffer;bytes:number;lastmod:string;urls:number}
 interface Snapshot {index:string;children:ReadonlyMap<string,Document>;expires:number}
 interface Entry {path:string;lastmod:string}
 class SitemapFailure extends Error {
-    constructor(readonly statusCode:number,message:string){super(message);}
+    /** `size` failures repeat until the data shrinks or a budget is raised. */
+    constructor(readonly statusCode:number,message:string,readonly size=false){super(message);}
 }
 const notFound=()=>new SitemapFailure(404,'Sitemap not found.');
 const unavailable=()=>new SitemapFailure(503,'Sitemap snapshot is preparing or unavailable.');
-const overBudget=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation budget.');
+const overBudget=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation budget.',true);
+// Time can pass with load (reader-pool queues, start-up warm-ups), so it keeps the short retry.
+const overTime=()=>new SitemapFailure(503,'Sitemap snapshot exceeds its preparation time.');
 function positiveId(value: unknown): string | null {
     const s = String(value ?? '');
     return /^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s)) ? s : null;
@@ -85,13 +88,13 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
     const batchSize=options.batchSize??5_000,maxPageUrls=options.maxPageUrls??50_000;
     const maxPageBytes=options.maxPageBytes??8*1024*1024;
     const maxGenerationBytes=options.maxGenerationBytes??32*1024*1024,maxGenerationPlaintextBytes=options.maxGenerationPlaintextBytes??128*1024*1024,pauseMs=options.pauseMs??100;
-    const maxGenerationRows=options.maxGenerationRows??2_000_000,maxGenerationMs=options.maxGenerationMs??120_000;
-    for(const [value,max] of [[ttlMs,86_400_000],[retryMs,3_600_000],[batchSize,5_000],[maxPageUrls,50_000],[maxPageBytes,8*1024*1024],[maxGenerationBytes,32*1024*1024],[maxGenerationPlaintextBytes,128*1024*1024],[maxGenerationRows,2_000_000],[maxGenerationMs,300_000]]){
+    const maxGenerationRows=options.maxGenerationRows??5_000_000,maxGenerationMs=options.maxGenerationMs??240_000;
+    for(const [value,max] of [[ttlMs,86_400_000],[retryMs,3_600_000],[batchSize,5_000],[maxPageUrls,50_000],[maxPageBytes,8*1024*1024],[maxGenerationBytes,32*1024*1024],[maxGenerationPlaintextBytes,128*1024*1024],[maxGenerationRows,10_000_000],[maxGenerationMs,300_000]]){
         if(!Number.isSafeInteger(value)||value!<1||value!>max!)throw new Error('Invalid sitemap snapshot budget');
     }
     if(!Number.isSafeInteger(pauseMs)||pauseMs<0||pauseMs>1000)throw new Error('Invalid sitemap pacing');
     let current:Snapshot|undefined,previous:{children:ReadonlyMap<string,Document>;until:number}|undefined,pending:Promise<void>|undefined,nextAttempt=0;
-    let failedStatus:500|503=503,decodeActive=false;
+    let failedStatus:500|503=503,decodeActive=false,attempted=false;
     // One active gunzip plus at most 32 queued distinct documents. Same-page
     // callers share one promise; queued entries retain compressed bytes only.
     const decodes=new Map<Document,Promise<string>>();
@@ -121,7 +124,7 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
         const started=budgetNow(),children=new Map<string,Document>();
         let totalBytes=0,totalPlaintext=0,scanned=0,batches=0;
         stats={rows:0,pages:0,compressedBytes:0,plaintextBytes:0,durationMs:0};
-        const check=()=>{stats.durationMs=Math.max(0,Math.round(budgetNow()-started));if(stats.durationMs>maxGenerationMs)throw overBudget();};
+        const check=()=>{stats.durationMs=Math.max(0,Math.round(budgetNow()-started));if(stats.durationMs>maxGenerationMs)throw overTime();};
         const read=async(query:SQL)=>{check();const rows=await reader.rows(query);check();return rows;};
         function pages(kind:Kind){
             let number=0,parts:string[]=[],urls=0,bytes=Buffer.byteLength(XML_HEAD+XML_TAIL),lastmod='';
@@ -208,17 +211,20 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
             previous=orphaned.size?{children:orphaned,until:now()+ttlMs}:undefined;
             current=snapshot;nextAttempt=0;emit({code:'SITEMAP_PREPARED',...stats});
         }).catch(error=>{
-            nextAttempt=now()+retryMs;
+            // Rescanning a size failure every retry cooldown would only add database load.
+            nextAttempt=now()+(error instanceof SitemapFailure&&error.size?Math.max(retryMs,ttlMs):retryMs);
             failedStatus=error instanceof DataSourceUnavailable||error instanceof SitemapFailure&&error.statusCode===503?503:500;
             const reason=error instanceof DataQueryFailed&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.driverCode)?error.driverCode:error instanceof SitemapFailure?'SITEMAP_CAPACITY':failedStatus===503?'SITEMAP_DATA_SOURCE_UNAVAILABLE':'SITEMAP_QUERY_FAILED';
             emit({code:'SITEMAP_PREPARATION_FAILED',reason,...stats});throw error;
-        }).finally(()=>{pending=undefined;});
+        }).finally(()=>{pending=undefined;attempted=true;});
         return pending;
     }
     function refresh(){if(!pending&&now()>=nextAttempt)void prepare().catch(()=>{/* No incomplete generation or error details are published. */});}
     return {
         /** Explicit warm-up for the canary/operator, never a new write-capable job. */
         prepare,start:refresh,ready:()=>current!==undefined,
+        /** The first preparation has finished, published or not. */
+        settled:()=>current!==undefined||attempted,
         async read(kind?:string,page?:string):Promise<string>{
             if(kind!==undefined&&(!kinds.includes(kind as Kind)||!page||!/^[1-9]\d{0,4}$/.test(page)))throw notFound();
             if(!current){if(kind===undefined)refresh();throw new SitemapFailure(failedStatus,'Sitemap snapshot is not prepared.');}
