@@ -20,7 +20,8 @@ Each child has 1–50,000 URLs and at most 8 MiB uncompressed XML (below the sit
 the maximum lastmod of its child. Static entries use an explicit content release
 timestamp, never the request time. All URLs use the canonical production origin.
 
-Generation is bounded by 1,000,000 rows, 120 seconds, 128 MiB total plaintext,
+Generation is bounded by 2,000,000 scanned rows (observed videos alone passed 830K in
+December 2026), 120 seconds, 128 MiB total plaintext,
 and 32 MiB retained gzip output. Pages are compressed serially; completed
 plaintext is not retained. A failed refresh preserves the previous complete
 inventory, with a 60-second retry cooldown. Publication is atomic. Orphan child

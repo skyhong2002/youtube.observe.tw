@@ -17,7 +17,7 @@ function fixture(input:Partial<Record<Kind,Row[]>>={}){
   const rows=[...data[kind]].sort((a,b)=>Number(a[key])-Number(b[key]));
   if(q.sql.includes('AS ceiling'))return (rows.length?[{ceiling:rows.at(-1)![key]}]:[]) as unknown as T[];
   const [after,ceiling,limit]=q.params.map(Number);const newest=new Map<string,number>();if(kind==='videos')for(const row of rows)newest.set(String(row.videoId),Number(row.pk));
-  return rows.filter(row=>Number(row[key])>after!&&Number(row[key])<=ceiling!&&(kind!=='channels'||row.flag_del==null||Number(row.flag_del)<1)&&(kind!=='tags'||row.del_flag==null||Number(row.del_flag)<1)&&(kind!=='videos'||(row.title!=='Private video'&&row.title!=='Deleted video'&&Number(row.pk)===newest.get(String(row.videoId))&&Number(row.observations??0)>=2))).slice(0,limit).map(row=>({...row,cursor_id:row[key]})) as unknown as T[];
+  return rows.filter(row=>Number(row[key])>after!&&Number(row[key])<=ceiling!&&(kind!=='channels'||row.flag_del==null||Number(row.flag_del)<1)&&(kind!=='tags'||row.del_flag==null||Number(row.del_flag)<1)&&(kind!=='videos'||(row.title!=='Private video'&&row.title!=='Deleted video'&&Number(row.pk)===newest.get(String(row.videoId))))).slice(0,limit).map(row=>({...row,cursor_id:row[key]})) as unknown as T[];
  },async close(){}};
  return {reader,queries,data,setFailure(error?:Error){failure=error;},setWait(promise?:Promise<void>){wait=promise;}};
 }
@@ -62,7 +62,13 @@ describe('atomic prepared sitemap families',()=>{
  it('lists only videos whose page is indexable: two or more daily observation points',async()=>{
   const f=fixture({videos:[video(1,{observations:0}),video(2,{observations:1}),video(3),video(4,{observations:40})]});const maps=createSitemaps(f.reader,{now:()=>NOW,pauseMs:0});await maps.prepare();
   expect(urls(await maps.read('videos','1'))).toEqual(['https://youtube.observe.tw/videos/Video000003','https://youtube.observe.tw/videos/Video000004']);
-  const q=f.queries.find(q=>q.sql.includes('v.pk>'))!;expect(q.sql).toContain('(SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId)>=2');expect(q.params.at(-1)).toBe(5000);
+  const q=f.queries.find(q=>q.sql.includes('v.pk>'))!;expect(q.sql).toContain('(SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS observations');expect(q.params.at(-1)).toBe(5000);
+ });
+ it('scans thin videos in bounded batches instead of searching the table for a full batch of eligible ones',async()=>{
+  // Production shape: almost no video has two points yet. Every batch still advances by scanned rows.
+  const f=fixture({videos:Array.from({length:12001},(_,i)=>video(i+1,{observations:i===11999?3:1}))});const maps=createSitemaps(f.reader,{now:()=>NOW,pauseMs:0});await maps.prepare();
+  expect(urls(await maps.read('videos','1'))).toEqual(['https://youtube.observe.tw/videos/Video012000']);
+  const batches=f.queries.filter(q=>q.sql.includes('v.pk>'));expect(batches.map(q=>q.params[0])).toEqual(['0','5000','10000']);
  });
  it('stores completed XML compressed with a distinct plaintext cap and returns validated full XML on decompression',async()=>{
   const f=fixture({videos:Array.from({length:1000},(_,i)=>video(i+1))}),metrics:unknown[]=[];
