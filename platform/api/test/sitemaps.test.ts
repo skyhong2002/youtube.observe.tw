@@ -119,6 +119,14 @@ describe('atomic prepared sitemap families',()=>{
   for(const limits of [{maxGenerationRows:1},{maxGenerationBytes:200},{maxGenerationPlaintextBytes:200},{maxGenerationMs:1,budgetNow:(()=>{let n=0;return()=>n++;})()}]){const f=fixture({videos:[video(1),video(2)]});const maps=createSitemaps(f.reader,{now:()=>NOW,...limits});await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});await expect(maps.read('videos','1')).rejects.toMatchObject({statusCode:503});}
   const f=fixture();const broken:Reader={async rows(q){if(dialect.sqlToQuery(q).sql.includes('AS ceiling'))return [{ceiling:1}] as never;return [{cursor_id:0,u_id:1,mtime:STAMP}] as never;},close:f.reader.close};await expect(createSitemaps(broken,{now:()=>NOW,pauseMs:0}).prepare()).rejects.toMatchObject({driverCode:'INVALID_SITEMAP_CURSOR'});
  });
+ it('waits out the index TTL after a capacity failure instead of rescanning every retry cooldown',async()=>{
+  let clock=NOW;const f=fixture({videos:[video(1),video(2)]});const maps=createSitemaps(f.reader,{...options,now:()=>clock,ttlMs:1_000,retryMs:100,maxGenerationRows:1});
+  expect(maps.settled()).toBe(false);
+  await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(maps.settled()).toBe(true);expect(maps.ready()).toBe(false);
+  const reads=f.queries.length;clock+=101;await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(f.queries).toHaveLength(reads);
+  clock+=900;await expect(maps.prepare()).rejects.toMatchObject({statusCode:503});expect(f.queries.length).toBeGreaterThan(reads);
+  expect(()=>createSitemaps(f.reader,{maxGenerationRows:10_000_000})).not.toThrow();expect(()=>createSitemaps(f.reader,{maxGenerationRows:10_000_001})).toThrow('Invalid sitemap snapshot budget');
+ });
 });
 
 describe('sitemap snapshot transport',()=>{
@@ -145,6 +153,26 @@ describe('sitemap snapshot transport',()=>{
    resolve();f.setWait();
    let ready=503;for(let n=0;n<30&&ready!==200;n++){await new Promise(r=>setTimeout(r,10));ready=(await app.inject('/ready')).statusCode;}
    expect(ready).toBe(200);const child=await app.inject('/sitemaps/videos/1.xml');expect(child.statusCode).toBe(200);expect(urls(child.body)).toHaveLength(1);
+  }finally{await app.close();}
+ });
+ it('opens /ready when the first preparation fails, so a sitemap over budget cannot keep the site restarting',async()=>{
+  const f=fixture({videos:[video(1),video(2)]});
+  // Only the sitemap scan fails; the readiness database probe still answers.
+  const reader:Reader={async rows(q){if(dialect.sqlToQuery(q).sql.includes('urt_'))throw new DataQueryFailed('ER_STATEMENT_TIMEOUT');return [{available:1}] as never;},close:f.reader.close};
+  const app=buildApp({reader,sitemapWarmup:true,clock:()=>new Date(NOW)});
+  try{
+   let r=await app.inject('/ready');for(let n=0;n<30&&r.statusCode!==200;n++){await new Promise(res=>setTimeout(res,10));r=await app.inject('/ready');}
+   expect(r.statusCode).toBe(200);expect(r.json().checks.sitemaps).toBe('unavailable');expect((await app.inject('/sitemap.xml')).statusCode).toBeGreaterThanOrEqual(500);
+  }finally{await app.close();}
+ });
+ it('opens /ready after the warm-up deadline while a slow first preparation is still running',async()=>{
+  let resolve!:()=>void;const f=fixture({videos:[video(1)]});f.setWait(new Promise(r=>{resolve=r;}));const app=buildApp({reader:f.reader,sitemapWarmup:true,sitemapWarmupMs:30,clock:()=>new Date(NOW)});
+  try{
+   expect((await app.inject('/ready')).statusCode).toBe(503);
+   await new Promise(r=>setTimeout(r,40));f.setWait();
+   const r=await app.inject('/ready');expect(r.statusCode).toBe(200);expect(r.json().checks.sitemaps).toBe('preparing');
+   resolve();let check='preparing';for(let n=0;n<30&&check!=='ready';n++){await new Promise(res=>setTimeout(res,10));check=(await app.inject('/ready')).json().checks.sitemaps;}
+   expect(check).toBe('ready');
   }finally{await app.close();}
  });
  it('logs bounded preparation failure codes without SQL/messages and preserves cold schema failure as 500',async()=>{

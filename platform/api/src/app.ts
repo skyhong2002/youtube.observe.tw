@@ -63,8 +63,12 @@ interface AppOptions {
     tagRelations?: KeywordRelationsOptions;
     publicApi?: PublicApiPolicyOptions | false;
     reader?: Reader;
-    /** Runtime startup readiness waits for a complete read-only sitemap family. */
+    /** Runtime startup prepares the sitemap family and readiness waits for that first
+     * attempt, but never past `sitemapWarmupMs` and never on its failure: readiness
+     * gates the container's liveness, so a sitemap that outgrows its budget would
+     * otherwise keep the whole site restarting. The sitemap itself then answers 503. */
     sitemapWarmup?: boolean;
+    sitemapWarmupMs?: number;
     /** Runtime startup computes the homepage once (keyword windows take ~40 s), so first visitors do not wait for it. */
     homeWarmup?: boolean;
     databaseUrl?: string;
@@ -99,7 +103,8 @@ export function buildApp(options: AppOptions = {}) {
     });
     const keywordRelations=createKeywordRelationsReport({...options.tagRelations,clock:options.clock??options.tagRelations?.clock});
     const sitemaps=registerSitemaps(app,reader,{staticLastModified:'2026-10-12T14:00:00.000Z',now:()=>+clock()});
-    if(options.sitemapWarmup)app.addHook('onReady',async()=>{sitemaps.start();});
+    const sitemapWarmupMs=options.sitemapWarmupMs??30_000;let sitemapWarmupUntil=Infinity;
+    if(options.sitemapWarmup)app.addHook('onReady',async()=>{sitemapWarmupUntil=performance.now()+sitemapWarmupMs;sitemaps.start();});
     if(options.homeWarmup)app.addHook('onReady',async()=>{service.home().catch(()=>{});});
     app.addHook('onSend', async (_request, reply, payload) => { reply.header('Strict-Transport-Security','max-age=31536000'); return payload; });
     const meta = (data: unknown): ReportMeta => ({ schemaVersion: 1, requestedAt: clock().toISOString(), updatedAt: deepUpdatedAt(data), timezone: 'Asia/Taipei', source: 'mariadb', dataset: options.dataset ?? (process.env.DATASET_KIND === 'fixture' ? 'fixture' : 'unknown'), coverage: {}, warnings: [] });
@@ -169,15 +174,17 @@ export function buildApp(options: AppOptions = {}) {
     app.get('/healthz', async () => ({ status: 'ok', service: 'youtube-board-api' }));
     app.get('/ready', async (_req, reply) => {
         reply.header('Cache-Control', 'no-store');
-        if(options.sitemapWarmup&&!sitemaps.ready()){sitemaps.start();return reply.code(503).send({status:'preparing',checks:{sitemaps:'preparing',database:'unchecked'}});}
+        if(options.sitemapWarmup&&!sitemaps.ready())sitemaps.start();
+        if(options.sitemapWarmup&&!sitemaps.settled()&&performance.now()<sitemapWarmupUntil)return reply.code(503).send({status:'preparing',checks:{sitemaps:'preparing',database:'unchecked'}});
+        const sitemapCheck=!options.sitemapWarmup?'not-required':sitemaps.ready()?'ready':sitemaps.settled()?'unavailable':'preparing';
         try {
             await reader.rows(sql `SELECT 1 AS available`,{operation:'readiness'});
-            return { status: 'ready', checks: { database: 'ready', sitemaps: options.sitemapWarmup ? 'ready' : 'not-required' } };
+            return { status: 'ready', checks: { database: 'ready', sitemaps: sitemapCheck } };
         }
         catch (error) {
             reportDataSourceFailure(error, 'readiness');
             reply.code(503);
-            return { status: 'unavailable', checks: { database: 'unavailable', sitemaps: options.sitemapWarmup ? 'ready' : 'not-required' } };
+            return { status: 'unavailable', checks: { database: 'unavailable', sitemaps: sitemapCheck } };
         }
     });
     app.get('/api/v1/status', async () => ({ data: { routes: registered, readOnly: true }, meta: meta(null) }));
