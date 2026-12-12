@@ -18,6 +18,27 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('neutral mayor local MariaDB',()=>
  afterAll(async()=>{if(db){await cleanup();await db.end();}});
  it('preview is read only, default scope is explicit and source metrics are bounded snapshots',async()=>{const plan=await planMayor(db,input,input.person);expect(plan.source).toMatchObject({totalMatchingVideos:'10',selectedVideos:8,omittedVideos:'2',matching:'literal-title-or-description'});expect(plan.source.videos[0]).toMatchObject({href:'/videos/MAYORAAAAA0',commentCount:null});expect(await runMayor(db,input,{...options,execute:false,provider:{complete:async()=>{throw Error('no inference');}}})).toMatchObject({status:'dry-run',calls:0});await expect(runMayor(db,input,{...options,assertAuthorized:()=>{throw Error('gate');}})).rejects.toThrow('gate');});
  it('requires byte-exact source quotations including the person and rejects strategy fields',async()=>{const p=await planMayor(db,input,input.person);for(const content of [{observations:[{videoId:'mayoraaaaa0',quote:'蔣萬安公開行程 0'}]},{observations:[{videoId:'MAYORAAAAA0',quote:'捏造蔣萬安消息'}]},{observations:[{videoId:'MAYORAAAAA0',quote:'公開行程'}]},{observations:[{videoId:'MAYORAAAAA0',quote:'蔣萬安公開行程 0'}],actions_today:['campaign']}])expect(()=>validateMayor(JSON.stringify(content),p)).toThrow();});
+ it('retries only invalid or incomplete fast extractions, budgets both and journals the serving alias',async()=>{
+  for(const mode of ['invalid','partial','complete']){
+   const userToken='AI_MAYOR_TEST_'+mode;
+   const calls:boolean[]=[];
+   const testProvider={complete:async(p:ProviderRequest)=>{
+    calls.push(!!p.qualityOnly);
+    if(p.qualityOnly)return {...await provider.complete(p),servedAlias:'sky-quality'};
+    const videos=(p as Awaited<ReturnType<typeof planMayor>>).source.videos;
+    const observations=videos.slice(0,mode==='partial'?1:8).map(v=>({videoId:v.videoId,quote:mode==='invalid'?'蔣萬安捏造':v.title}));
+    return {requestedModel:'sky-fast',servedAlias:'sky-fast',model:'luna',usage:null,content:JSON.stringify({observations})};
+   }};
+   try{
+    const result=await runMayor(db,{...input,userToken},{...options,provider:testProvider});
+    expect(result.rows[0]).toMatchObject({status:'published'});
+    expect(calls).toEqual(mode==='complete'?[false]:[false,true]);
+    expect(result.calls).toBe(calls.length);
+    const [rows]=await db.query<RowDataPacket[]>('SELECT provider_json FROM ts_ai_runs WHERE run_id=?',[result.rows[0].runId]);
+    expect(JSON.parse(rows[0].provider_json).servedAlias).toBe(mode==='complete'?'sky-fast':'sky-quality');
+   }finally{await db.query('DELETE FROM urt_mayor_person_ai WHERE BINARY user_token=BINARY ?',[userToken]);}
+  }
+ });
  it('publishes linked factual quotations, skips unchanged input and repairs projection without inference',async()=>{let calls=0;const counted={...options,provider:{complete:async(p:ProviderRequest)=>{calls++;return provider.complete(p);}}};expect((await runMayor(db,input,counted)).rows[0]).toMatchObject({status:'published'});expect((await runMayor(db,input,counted)).rows[0]).toMatchObject({status:'unchanged'});expect(calls).toBe(1);const [rows]=await db.query<RowDataPacket[]>('SELECT result_json,source_json FROM urt_mayor_person_ai WHERE BINARY user_token=BINARY ?',[input.userToken]);const payload=JSON.parse(rows[0]!.result_json);expect(payload.citations[0]).toEqual({videoId:'MAYORAAAAA0',quote:'蔣萬安公開行程 0',href:'/videos/MAYORAAAAA0'});expect(payload).not.toHaveProperty('actions_today');expect(payload).not.toHaveProperty('risks');await db.query('DELETE FROM urt_mayor_person_ai WHERE BINARY user_token=BINARY ?',[input.userToken]);expect((await runMayor(db,input,{...options,provider:{complete:async()=>{throw Error('must replay');}}})).rows[0]).toMatchObject({status:'published'});});
  it('skips unconfigured people and no-source dates without inference',async()=>{expect(await runMayor(db,{...input,person:'不存在'},options)).toMatchObject({status:'success',calls:0,rows:[{reason:'not_in_city_configuration'}]});expect(await runMayor(db,{...input,date:'2050-01-02'},options)).toMatchObject({status:'success',calls:0,rows:[{reason:'no_source_data'}]});});
  it('zero call budget writes no attempted journal for changed textual evidence',async()=>{const isolated={...input,userToken:'AI_MAYOR_BUDGET'};try{expect(await runMayor(db,isolated,{...options,callLimit:0})).toMatchObject({status:'partial_failure',calls:0,rows:[{reason:'call_budget_exhausted'}]});const [rows]=await db.query<RowDataPacket[]>('SELECT COUNT(*) n FROM ts_ai_runs WHERE input_json LIKE ?',['%AI_MAYOR_BUDGET%']);expect(rows[0]!.n).toBe(0);}finally{await db.query('DELETE FROM ts_ai_runs WHERE input_json LIKE ?',['%AI_MAYOR_BUDGET%']);}});

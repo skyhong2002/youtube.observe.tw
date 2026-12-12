@@ -2,7 +2,7 @@ import {aiDerivedHash} from '../../shared/ai-snapshot-hash.js';
 import {workflowShutdownSignal} from '../../shared/shutdown.js';
 import type { Connection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { aiBusinessKey, canonicalHash as hash,laravelAiLock } from '../../shared/ai-business-key.js';
-import {RetryableProviderError,type ProviderRequest } from './provider.js';
+import {FAST_ALIAS,RetryableProviderError,type ProviderRequest } from './provider.js';
 import {canRecoverScheduled,generationAttempts,provenanceModel,type RunOptions} from './runner.js';
 export interface DerivedPlan extends ProviderRequest {
  workflow:'ai.event'|'ai.period'|'ai.mayor_person'; table:'urt_ai_event'|'urt_ai_period'|'urt_mayor_person_ai'; key:Record<string,string|number>;
@@ -33,10 +33,29 @@ export async function runDerived(db:Connection,planner:(phase?:'preview'|'locked
    stage='journal';if(!prior)await db.execute("INSERT INTO ts_ai_runs(run_id,workflow,business_key_sha256,input_sha256,input_json,status,created_at,updated_at) VALUES(?,?,?,?,?,'running',?,?)",[runId,plan.workflow,business,inputHash,JSON.stringify({version:'yt-ai-derived-v1',plan}),now(),now()]);
    await db.execute("UPDATE ts_ai_runs SET status='running',failure_code=NULL,provider_json=?,updated_at=? WHERE run_id=?",[JSON.stringify({generationAttempts:generationAttempts(prior)+1}),now(),runId]);
    attemptStarted=true;stage='generation';
-   const response=await options.provider.complete(plan);if(response.requestedModel!=='sky-quality')throw new Error('Provider alias mismatch');
-   result=JSON.stringify(validate(response.content,plan));if(Buffer.byteLength(result)>60000)throw new Error('AI projection exceeds TEXT budget');
+   let response=await options.provider.complete(plan);
+   const fastMayor=plan.workflow==='ai.mayor_person'&&response.requestedModel===FAST_ALIAS;
+   if(!fastMayor&&response.requestedModel!==options.modelAlias)throw new Error('Provider alias mismatch');
+   if(response.servedAlias===FAST_ALIAS&&!fastMayor)throw new Error('Unexpected fast response');
+   try{
+    const validated=validate(response.content,plan);
+    if(fastMayor&&response.servedAlias===FAST_ALIAS){
+     const citations=(validated as {citations:{quote:string}[]}).citations;
+     if(citations.length!==plan.sourceCount||citations.some(c=>c.quote.trim()===plan.key.person))
+      throw new Error('Incomplete mayor excerpts');
+    }
+    result=JSON.stringify(validated);
+   }catch(error){
+    if(!fastMayor||response.servedAlias!==FAST_ALIAS)throw error;
+    // Only a completed but invalid extraction can cause a second generation.
+    workflowShutdownSignal().throwIfAborted();options.assertAuthorized();options.reserveCall?.();
+    response=await options.provider.complete({...plan,qualityOnly:true});
+    if(response.requestedModel!==options.modelAlias||response.servedAlias===FAST_ALIAS)throw new Error('Provider alias mismatch');
+    result=JSON.stringify(validate(response.content,plan));
+   }
+   if(Buffer.byteLength(result)>60000)throw new Error('AI projection exceeds TEXT budget');
    const usage=response.usage&&typeof response.usage==='object'?Object.fromEntries(Object.entries(response.usage).filter(([k,v])=>['prompt_tokens','completion_tokens','total_tokens'].includes(k)&&Number.isSafeInteger(v)&&Number(v)>=0)):null;
-   stage='journal';await db.execute("UPDATE ts_ai_runs SET status='validated',result_json=?,provider_json=?,updated_at=? WHERE run_id=?",[result,JSON.stringify({requestedModel:response.requestedModel,model:response.model,usage,attempts:response.attempts??1,generationAttempts:generationAttempts(prior)+1}),now(),runId]);
+   stage='journal';await db.execute("UPDATE ts_ai_runs SET status='validated',result_json=?,provider_json=?,updated_at=? WHERE run_id=?",[result,JSON.stringify({requestedModel:response.requestedModel,servedAlias:response.servedAlias,model:response.model,usage,attempts:response.attempts??1,generationAttempts:generationAttempts(prior)+1}),now(),runId]);
   }
   stage='projection';options.assertAuthorized();
   for(const lock of held){const [rows]=await db.query<RowDataPacket[]>('SELECT IS_USED_LOCK(?)=CONNECTION_ID() owned',[lock]);if(Number(rows[0]?.owned)!==1)throw new Error('AI writer lock lost');}

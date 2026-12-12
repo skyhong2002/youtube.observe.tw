@@ -53,7 +53,7 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
       }
       result=JSON.stringify(validated);
       if(Buffer.byteLength(result)>60000)throw new Error('AI projection exceeds TEXT capacity');
-      providerMeta=JSON.stringify({requestedModel:completion.requestedModel,model:completion.model,usage:usageSummary(completion.usage),attempts:completion.attempts??1,generationAttempts:generationAttempts(prior[0])+1});
+      providerMeta=JSON.stringify({requestedModel:completion.requestedModel,servedAlias:completion.servedAlias,model:completion.model,usage:usageSummary(completion.usage),attempts:completion.attempts??1,generationAttempts:generationAttempts(prior[0])+1});
       await db.execute("UPDATE ts_ai_runs SET status='validated',result_json=?,provider_json=?,updated_at=? WHERE run_id=?",[result,providerMeta,now(),runId]);
     }
     options.assertAuthorized();
