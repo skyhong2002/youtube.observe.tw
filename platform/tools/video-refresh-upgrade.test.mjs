@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planVideoRefresh,executeVideoRefresh,grantsBefore} from './video-refresh-upgrade.mjs';
+import {planVideoRefresh,executeVideoRefresh,grantsBefore,withReleasedOutsideMain} from './video-refresh-upgrade.mjs';
+import {planFrontend} from './frontend-schema.mjs';
 import {planWorker} from './worker-schema.mjs';
 const env={FRONTEND_ACCOUNT_HOST:'10.0.1.0/255.255.255.0',WORKER_ACCOUNT_HOST:'10.0.1.0/255.255.255.0',FRONTEND_BOOTSTRAP_URL:'mock'};
 const W="TO 'youtube_ts_w_youtube_source'@'10.0.1.0/255.255.255.0'";
@@ -35,4 +36,13 @@ test('prepare refuses an existing table or view; worker phase refuses to grant b
   await assert.rejects(executeVideoRefresh(plan,env,phase,async()=>db),error);
   assert.ok(ended);assert.ok(!sent.some(s=>/^(?:GRANT|CREATE)/.test(s)));
  }
+});
+test('the exact web grant checks also expect the grants of features released outside main, and nothing else',async()=>{
+ const base=await planFrontend(env),expected=withReleasedOutsideMain(base);
+ assert.deepEqual(expected.grants.slice(base.grants.length),[
+  "GRANT SELECT ON `youtube_board_ts`.`ts_position_keyword_days` TO 'youtube_ts_report'@'10.0.1.0/255.255.255.0'",
+  "GRANT SELECT ON `youtube_board_ts`.`ts_live_priority_requests` TO 'youtube_ts_state'@'10.0.1.0/255.255.255.0'",
+  "GRANT INSERT,UPDATE ON `youtube_board_ts`.`ts_live_priority_requests` TO 'youtube_ts_state'@'10.0.1.0/255.255.255.0'",
+ ]);
+ assert.deepEqual(expected.grants.slice(0,base.grants.length),base.grants);
 });
