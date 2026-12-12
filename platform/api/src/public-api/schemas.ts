@@ -49,7 +49,7 @@ export const SCHEMAS:Record<string,Schema>={
  ChannelCollection:collection(ref('Channel'),{ranking:object({column:enumString('viewCount','subscriberCount','videoCount','view_week','view_month','views_pred_week','views_pred_month','sub_week','sub_month','video_week','video_month'),scope:enumString('directory','tag'),min:nullableNumber,minMetric:enumString('views','subscribers')})}),
  LiveCollection:collection(ref('Live')),
  UpcomingLive:object({
-  rows:{...array(object({id:{type:'string',pattern:'^[A-Za-z0-9_-]{11}$'},title:str,channelTitle:str,scheduledAt:time,updatedAt:nullableTime})),maxItems:50},
+  rows:{...array(object({id:{type:'string',pattern:'^[A-Za-z0-9_-]{11}$'},title:str,channelId:{type:['integer','null'],minimum:1},channelTitle:str,scheduledAt:time,updatedAt:nullableTime})),maxItems:50},
   through:{...time,description:'Inclusive end of the seven-day schedule window.'},
   hasMore:{...bool,description:'More than 50 broadcasts were scheduled in the window.'},
  }),

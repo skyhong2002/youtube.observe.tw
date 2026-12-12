@@ -89,7 +89,7 @@ export interface LiveRow extends VideoRow {
     tags: ChannelTag[];
 }
 export interface UpcomingLiveData {
-    rows: { id: string; title: string; channelTitle: string; scheduledAt: string; updatedAt: string | null }[];
+    rows: { id: string; title: string; channelId: number | null; channelTitle: string; channelAvatar?: ChannelAvatar | null; scheduledAt: string; updatedAt: string | null }[];
     through: string;
     hasMore: boolean;
 }

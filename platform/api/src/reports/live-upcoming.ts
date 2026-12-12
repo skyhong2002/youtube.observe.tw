@@ -1,7 +1,7 @@
 import {sql} from 'drizzle-orm';
 import type {UpcomingLiveData} from '../contracts.js';
 import type {Reader} from '../db/client.js';
-import {taipeiSql, text, timestamp} from './normalize.js';
+import {integer, taipeiSql, text, timestamp} from './normalize.js';
 
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const LIMIT = 50;
@@ -15,9 +15,9 @@ export async function upcomingLive(reader: Reader, now: Date): Promise<UpcomingL
     const rows = await reader.rows(sql`
         SELECT l.videoId, l.scheduledStartTime, l.mtime,
                COALESCE(NULLIF(TRIM(s.title), ''), NULLIF(TRIM(v.title), '')) AS title,
-               l.channelTitle
+               l.channelId, l.channelTitle
         FROM (
-            SELECT l.pk, l.videoId, l.scheduledStartTime, l.mtime, c.title AS channelTitle
+            SELECT l.pk, l.videoId, l.scheduledStartTime, l.mtime, l.u_id AS channelId, c.title AS channelTitle
             FROM urt_video_live l
             JOIN urt_channel c ON c.u_id = l.u_id AND (c.flag_del IS NULL OR c.flag_del < 1)
             WHERE l.scheduledStartTime > ${taipeiSql(now)}
@@ -42,10 +42,12 @@ export async function upcomingLive(reader: Reader, now: Date): Promise<UpcomingL
         hasMore: rows.length > LIMIT,
         rows: rows.slice(0, LIMIT).flatMap(row => {
             const id = text(row.videoId);
-            const scheduledAt = timestamp(row.scheduledStartTime);
+            const scheduledAt = timestamp(row.scheduledStartTime), channelId = integer(row.channelId);
             return videoIdPattern.test(id) && scheduledAt ? [{
                 id, scheduledAt,
                 title: text(row.title).trim() || '直播標題尚未取得',
+                // The channel id lets the shared media enrichment attach its avatar, as in other video tables.
+                channelId: channelId !== null && channelId > 0 ? channelId : null,
                 channelTitle: text(row.channelTitle).trim() || '頻道名稱尚未取得',
                 updatedAt: timestamp(row.mtime),
             }] : [];
