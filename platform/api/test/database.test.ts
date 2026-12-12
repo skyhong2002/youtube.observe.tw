@@ -77,9 +77,9 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
             const {data, meta} = response.json();
             expect(data).toMatchObject({through: '2026-10-18T10:00:00.000Z', hasMore: false});
             expect(data.rows).toEqual([
-                {id: 'FixtureAa01', title: '合成：城市交通規劃', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
-                {id: 'Fixtureaa01', title: '合成：交通回應', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
-                {id: 'FutureCase1', title: '直播標題尚未取得', channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-18T10:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+                {id: 'FixtureAa01', title: '合成：城市交通規劃', channelId: 990002, channelAvatar: null, channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+                {id: 'Fixtureaa01', title: '合成：交通回應', channelId: 990002, channelAvatar: null, channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-11T11:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
+                {id: 'FutureCase1', title: '直播標題尚未取得', channelId: 990002, channelAvatar: null, channelTitle: '範例新聞乙（合成）', scheduledAt: '2026-10-18T10:00:00.000Z', updatedAt: '2026-10-11T09:00:00.000Z'},
             ]);
             expect(meta.updatedAt).toBe('2026-10-11T09:00:00.000Z');
             await db.execute("UPDATE urt_video_live SET actualStartTime = ? WHERE videoId = 'FixtureAa01'", [published]);

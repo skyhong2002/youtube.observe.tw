@@ -12,6 +12,7 @@ import type {
     LiveRow,
     TopicRow,
     TagRow,
+    UpcomingLiveData,
 } from "@/lib/api";
 import { count, compact, clockTime, dateTime, shortDateTime, youtubeUrl } from "@/lib/format";
 import { LiveSortable, type LiveSortColumn } from "./LiveSortable";
@@ -152,6 +153,37 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
         </TableScroller>
         </div>
         </>
+    );
+}
+/** 直播預告 in the same table form as other video lists: thumbnail and title lead to the video page,
+ * then the channel and the scheduled start (Taiwan time). */
+export function UpcomingTable({ rows }: { rows: UpcomingLiveData["rows"] }) {
+    return (
+        <TableScroller label="直播預告，可左右捲動">
+            <table className={table.nowrap}>
+                <thead>
+                    <tr>
+                        <th className={table.leadHead}>影片</th>
+                        <th>頻道</th>
+                        <th>預定開播</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.id} className={table.row}>
+                            <td className={table.lead}>
+                              <div className={videoLead}>
+                                <span className={`${table.leadExtra} shrink-0`}><VideoThumbnail videoId={row.id} width={48} height={27}/></span>
+                                <Link className={`${videoName.replace('sm:max-w-xs','sm:max-w-xl')} font-medium hover:underline`} title={row.title} href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title}</Link>
+                              </div>
+                            </td>
+                            <td>{row.channelId ? <ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/> : <span className={table.clip}>{row.channelTitle}</span>}</td>
+                            <td><small><time dateTime={row.scheduledAt}>{dateTime(row.scheduledAt)}</time></small></td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </TableScroller>
     );
 }
 /** live.php 時間 and 最近趨勢線: the start time (publication time until YouTube reports one) and today's last 24 samples. */

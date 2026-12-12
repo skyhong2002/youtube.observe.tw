@@ -274,6 +274,8 @@ curl --fail-with-body 'https://youtube.observe.tw/api/v1/editorial/events/<事�
       {
         "id": "FixtureAa01",
         "title": "合成：城市交通規劃",
+        "channelId": 990002,
+        "channelAvatar": null,
         "channelTitle": "範例新聞甲（合成）",
         "scheduledAt": "2026-10-12T10:00:00.000Z",
         "updatedAt": "2026-10-11T10:00:00.000Z"
