@@ -32,6 +32,10 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
     upstream: origin.origin,
     prefix: '/',
     websocket: false,
+    // The gateway serves Next at the root, so there is no prefix to rewrite. The library's rewrite
+    // calls location.replace, which throws on the array Node builds when Next's page redirect()
+    // repeats Location, and that uncaught error took the whole gateway down.
+    internalRewriteLocationHeader: false,
     preHandler(request, reply, done) {
       let path = request.url.split('?')[0] ?? '';
       try {
@@ -60,6 +64,8 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
     },
     replyOptions: {
       ...(options.htmlSecurity?{retryDelay:()=>null,onError(reply){if(!reply.sent&&!reply.request.raw.aborted)unavailable.send(reply);}}:{}),
+      // Forward a repeated Location as the single value it is.
+      rewriteHeaders: headers => { const location = headers.location as unknown; if (Array.isArray(location)) headers.location = String(location[0]); return headers; },
       rewriteRequestHeaders: (request, headers) => {
         const safe = {...headers};
         for (const name of ['authorization','cookie','proxy-authorization','x-api-key','x-service-token',PUBLIC_RENDER_HEADER,INTERNAL_RENDER_HEADER,'x-yt-public-render','x-nonce','content-security-policy','content-security-policy-report-only']) delete safe[name];

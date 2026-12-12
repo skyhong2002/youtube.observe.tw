@@ -163,3 +163,22 @@ it('redirects legacy board.tw URLs at the gateway in one hop without reaching Ne
     expect((await app.inject('/group/group_media.php')).json()).toEqual({forwarded:true});
   }finally{await app.close();await ui.close();}
 });
+it('passes one Location through when the UI repeats it, instead of crashing the gateway', async () => {
+  // Next's redirect() in a page sends the same Location twice; Node then hands the proxy an array.
+  const {createServer} = await import('node:http');
+  const ui = createServer((request, response) => {
+    if (request.url === '/videos/AbC_123xYz9/analytics') { response.statusCode = 307; response.setHeader('Location', ['/videos/AbC_123xYz9', '/videos/AbC_123xYz9']); response.end(); return; }
+    response.setHeader('Content-Type', 'application/json'); response.end('{"ok":true}');
+  });
+  await new Promise<void>(resolve => ui.listen(0, '127.0.0.1', resolve));
+  const address = ui.address(); if (!address || typeof address === 'string') throw new Error('Missing port');
+  const app = Fastify(); await registerUiProxy(app, { origin: `http://127.0.0.1:${address.port}` });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const gateway = app.server.address(); if (!gateway || typeof gateway === 'string') throw new Error('Missing gateway port');
+  try {
+    const redirect = await fetch(`http://127.0.0.1:${gateway.port}/videos/AbC_123xYz9/analytics`, {redirect: 'manual'});
+    expect(redirect.status).toBe(307);
+    expect(redirect.headers.get('location')).toBe('/videos/AbC_123xYz9');
+    expect((await fetch(`http://127.0.0.1:${gateway.port}/page`)).status).toBe(200);
+  } finally { await app.close(); await new Promise(resolve => ui.close(resolve)); }
+});
