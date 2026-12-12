@@ -158,7 +158,24 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
 /** 直播預告 in the same table form as other video lists: thumbnail and title lead to the video page,
  * then the channel and the scheduled start (Taiwan time). */
 export function UpcomingTable({ rows }: { rows: UpcomingLiveData["rows"] }) {
+    const channel = (row: UpcomingLiveData["rows"][number], card = false) => row.channelId ? <ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/> : <span className={card ? "block truncate" : table.clip}>{row.channelTitle}</span>;
+    const when = (row: UpcomingLiveData["rows"][number]) => <time dateTime={row.scheduledAt}>{dateTime(row.scheduledAt)}</time>;
     return (
+        <>
+        {/* Phones get the same one-row cards as the live list: thumbnail and whole title, then channel and time. */}
+        <ul role="list" className="divide-y divide-zinc-100 sm:hidden dark:divide-zinc-800">
+            {rows.map((row) => (
+                <li key={row.id} className="flex min-w-0 gap-3 py-3">
+                    <Link className="block w-32 shrink-0 self-start overflow-hidden rounded-md" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false} tabIndex={-1} aria-hidden="true"><VideoThumbnail videoId={row.id} width={128} height={72}/></Link>
+                    <div className="min-w-0 flex-1">
+                        <Link className="block text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title}</Link>
+                        <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400">{channel(row, true)}</div>
+                        <div className="mt-0.5 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{when(row)}</div>
+                    </div>
+                </li>
+            ))}
+        </ul>
+        <div className="hidden sm:block">
         <TableScroller label="直播預告，可左右捲動">
             <table className={table.nowrap}>
                 <thead>
@@ -174,16 +191,18 @@ export function UpcomingTable({ rows }: { rows: UpcomingLiveData["rows"] }) {
                             <td className={table.lead}>
                               <div className={videoLead}>
                                 <span className={`${table.leadExtra} shrink-0`}><VideoThumbnail videoId={row.id} width={48} height={27}/></span>
-                                <Link className={`${videoName.replace('sm:max-w-xs','sm:max-w-xl')} font-medium hover:underline`} title={row.title} href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title}</Link>
+                                <Link className={`${videoName.replace('sm:max-w-xs','sm:max-w-lg')} font-medium hover:underline`} title={row.title} href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title}</Link>
                               </div>
                             </td>
-                            <td>{row.channelId ? <ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/> : <span className={table.clip}>{row.channelTitle}</span>}</td>
-                            <td><small><time dateTime={row.scheduledAt}>{dateTime(row.scheduledAt)}</time></small></td>
+                            <td>{channel(row)}</td>
+                            <td><small>{when(row)}</small></td>
                         </tr>
                     ))}
                 </tbody>
             </table>
         </TableScroller>
+        </div>
+        </>
     );
 }
 /** live.php 時間 and 最近趨勢線: the start time (publication time until YouTube reports one) and today's last 24 samples. */
