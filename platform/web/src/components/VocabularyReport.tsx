@@ -230,7 +230,7 @@ export async function VideoTagEvidence({ videoId }: { videoId: string }) {
     return (
         <section id="keyword-evidence" className="scroll-mt-20">
             <SectionHeading title="共同標籤" />
-            <div className={ui.panel}>
+            <div>
                 <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {statuses[data.status] ?? "比對狀態尚未確認"}
                     {terms.length > 0 && ` · ${count(terms.length)} 個標籤`}

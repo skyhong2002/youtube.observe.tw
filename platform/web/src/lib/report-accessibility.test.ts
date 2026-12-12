@@ -34,10 +34,7 @@ test('events empty state describes only the event search control, not absent dat
  assert.doesNotMatch(description,/日期|篩選/);assert.ok(!description.includes(genericEmptyAction));
 });
 test('video overview history empty state does not instruct absent controls or imply a time series',()=>{
- const source=webSource('src/lib/report-pages.tsx'),match=source.match(/<Empty title="尚無歷史觀測" description="([^"]+)" \/>/);
- assert.ok(match,'video history empty caller must pass its own description');
- const description=match[1]!;
- assert.match(description,/尚未儲存這部影片的歷史觀測/);assert.match(description,/無法據以建立歷史時間序列/);
- assert.doesNotMatch(description,/調整|日期|篩選/);
- assert.equal(source.split('<Empty title="尚無歷史觀測"').length,2,'exactly one history caller is changed');
+ const source=webSource('src/components/VideoOverview.tsx'),match=source.match(/:<p className="text-sm text-zinc-500">(本站尚未儲存這部影片的[^<]+)<\/p>/);
+ assert.ok(match,'video history empty state must say what is missing');
+ assert.doesNotMatch(match[1]!,/調整|日期|篩選|時間序列/);
 });
