@@ -25,7 +25,7 @@ const options:SitemapOptions={now:()=>NOW,staticLastModified:RELEASE,pauseMs:0};
 const urls=(body:string)=>[...body.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]!);
 const dates=(body:string)=>[...body.matchAll(/<lastmod>(.*?)<\/lastmod>/g)].map(m=>m[1]!);
 // `observations` stands in for the summed daily points in urt_video_log.
-const video=(pk:number,extra:Row={}):Row=>({pk,videoId:'Video'+String(pk).padStart(6,'0'),title:'Public',ctime:STAMP,mtime:STAMP,observations:2,...extra});
+const video=(pk:number,extra:Row={}):Row=>({pk,videoId:'Video'+String(pk).padStart(6,'0'),title:'Public',viewCount:100,ctime:STAMP,mtime:STAMP,observations:2,...extra});
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 describe('atomic prepared sitemap families',()=>{
@@ -40,10 +40,24 @@ describe('atomic prepared sitemap families',()=>{
   expect(f.queries.find(q=>q.sql.includes('c.u_id>')&&q.params[0]==='1')?.params).toEqual(['1','60000001',1]);
   expect(await maps.read('static','1')).toContain('https://youtube.observe.tw/api<');
  });
- it('splits exactly 50000+1 accepted URLs into two nonempty pages, independent of PK gaps',async()=>{
-  const f=fixture({videos:Array.from({length:50001},(_,i)=>video(i+1))});const maps=createSitemaps(f.reader,{now:()=>NOW,pauseMs:0});await maps.prepare();
-  expect(urls(await maps.read())).toHaveLength(2);expect(urls(await maps.read('videos','1'))).toHaveLength(50000);expect(urls(await maps.read('videos','2'))).toHaveLength(1);
-  const rows=f.queries.filter(q=>q.sql.includes('v.pk>'));expect(rows).toHaveLength(11);expect(rows.every(q=>q.params.at(-1)===5000)).toBe(true);
+ it('splits 50000+1 channel URLs into two nonempty pages without applying the video cap',async()=>{
+  const f=fixture({channels:Array.from({length:50001},(_,i)=>({u_id:i+1,mtime:STAMP}))});const maps=createSitemaps(f.reader,{now:()=>NOW,pauseMs:0});await maps.prepare();
+  expect(urls(await maps.read())).toHaveLength(2);expect(urls(await maps.read('channels','1'))).toHaveLength(50000);expect(urls(await maps.read('channels','2'))).toHaveLength(1);
+  const rows=f.queries.filter(q=>q.sql.includes('c.u_id>'));expect(rows).toHaveLength(11);expect(rows.every(q=>q.params.at(-1)===5000)).toBe(true);
+ });
+ it('caps the whole video family at 2000, ranking eligible videos across batches before splitting pages',async()=>{
+  const videos=Array.from({length:5000},(_,i)=>video(i+1));
+  videos.push(video(5001,{observations:3,viewCount:0}),video(5002,{viewCount:'101'}),
+   video(5003,{observations:1,viewCount:100000}),video(5004,{observations:20,ctime:null,mtime:null}));
+  const f=fixture({videos,channels:[{u_id:1,mtime:STAMP}],tags:[{tag_id:1,ctime:STAMP}]});
+  const maps=createSitemaps(f.reader,{...options,maxPageUrls:1000});await maps.prepare();
+  const index=urls(await maps.read());
+  expect(index.map(url=>url.split('/sitemaps/')[1])).toEqual(['static/1.xml','channels/1.xml','videos/1.xml','videos/2.xml','tags/1.xml']);
+  const actual=[...urls(await maps.read('videos','1')),...urls(await maps.read('videos','2'))];
+  // Exact ties keep the smaller PK. A later batch can displace earlier candidates.
+  const expected=[...videos.slice(0,1998),videos[5000]!,videos[5001]!];
+  expect(actual).toEqual(expected.map(row=>'https://youtube.observe.tw/videos/'+row.videoId));
+  await expect(maps.read('videos','3')).rejects.toMatchObject({statusCode:404});
  });
  it('splits at the XML byte limit instead of truncating eligible URLs',async()=>{
   const f=fixture({videos:Array.from({length:10},(_,i)=>video(i+1))});const maps=createSitemaps(f.reader,{now:()=>NOW,maxPageBytes:1100});await maps.prepare();

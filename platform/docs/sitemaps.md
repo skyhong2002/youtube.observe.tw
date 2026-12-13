@@ -1,13 +1,18 @@
 # Public sitemap inventory
 
 The gateway serves GET/HEAD `/sitemap.xml` and `/sitemaps/{kind}/{page}.xml`.
-Only a completed, nonempty inventory is published. Static pages, channels, videos,
-and channel taxonomy tags are included. Videos are listed only when their page is
-indexable: observed (`viewCount` set) and with at least two daily view points in
-`urt_video_log`. Pages below that threshold are `noindex, follow`
-(`web/src/lib/seo.ts` `thinVideo`), so the sitemap never submits a noindex URL and
-grows on its own as videos accumulate observations. Keyword/event detail inventories are
-withheld until they can meet the same complete-inventory acceptance criteria.
+The inventory includes static pages, channels, channel taxonomy tags and **at most
+2,000 video URLs** across all video children combined. The video limit keeps the
+initial submission small as the statistics worker refreshes more videos. Revisit
+it after Search Console reads the smaller sitemap and reports indexing of core
+pages. Keyword and event detail inventories remain withheld.
+
+Video candidates need a recorded `viewCount` and at least two daily view points in
+`urt_video_log`. Prefer more daily observations, then higher total views, then
+lower primary key for stable ties. Keep only the best 2,000 after each batch and
+emit the winners in primary-key order. The cap affects sitemap inclusion only.
+Page-level robots rules (`web/src/lib/seo.ts` `thinVideo`) still apply independently,
+and Google can discover other eligible videos through links.
 
 Rows are read sequentially in keyset batches of at most 5,000, paced by 100 ms,
 with an indexed initial upper endpoint. Numeric page names represent actual
