@@ -41,7 +41,9 @@ describe.skipIf(!url)('prepared sitemap snapshots on isolated real MariaDB schem
   const batches=queries.filter(q=>q.sql.includes('cursor_id'));expect(batches.length).toBeGreaterThan(0);
   for(const query of batches){const[plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(query.sql),query.params);expect(plan.length).toBeGreaterThan(0);expect(query.sql).not.toContain('OFFSET');expect(query.params.at(-1)).toBe(1);
    expect(plan.some(row=>String(row.possible_keys??row.key??'').includes('PRIMARY'))).toBe(true);
-   if(query.sql.includes('FROM urt_video v')){const inner=plan.find(row=>row.table==='newer');expect(inner,JSON.stringify(plan)).toBeDefined();expect(inner!.key).toBe('videoId');expect(['eq_ref','ref','unique_subquery']).toContain(inner!.type);expect(String(inner!.ref)).toMatch(/(?:\.|^)v\.videoId$/);expect(Number(inner!.rows)).toBeLessThanOrEqual(1);
+   if(query.sql.includes('FROM urt_video v')){
+    expect(query.sql.split(' FROM ')[0]).toContain('v.viewCount');
+    const inner=plan.find(row=>row.table==='newer');expect(inner,JSON.stringify(plan)).toBeDefined();expect(inner!.key).toBe('videoId');expect(['eq_ref','ref','unique_subquery']).toContain(inner!.type);expect(String(inner!.ref)).toMatch(/(?:\.|^)v\.videoId$/);expect(Number(inner!.rows)).toBeLessThanOrEqual(1);
     const log=plan.find(row=>row.table==='l');expect(log,JSON.stringify(plan)).toBeDefined();expect(log!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(log!.type);expect(String(log!.ref)).toMatch(/(?:\.|^)v\.videoId$/);}
   }
  });

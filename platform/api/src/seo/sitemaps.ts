@@ -19,6 +19,12 @@ const staticPaths = [
 ] as const;
 /** Mirrors web/src/lib/seo.ts: a video page with fewer daily points is noindex. */
 export const INDEXABLE_VIDEO_OBSERVATIONS = 2;
+// Limit submissions across the entire video family, independently of XML pagination.
+const VIDEO_SITEMAP_LIMIT = 2_000;
+interface VideoCandidate extends Entry {pk:number;observations:number;views:number}
+function compareVideos(a:VideoCandidate,b:VideoCandidate):number {
+    return b.observations-a.observations || b.views-a.views || a.pk-b.pk;
+}
 export interface SitemapOptions {
     /** Explicit source-content release timestamp; never the request/build clock. */
     staticLastModified?: string;
@@ -163,6 +169,7 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
             if(endpoint===null||endpoint===undefined)continue;
             const high=positiveId(endpoint);if(!high)throw new DataQueryFailed('INVALID_SITEMAP_SOURCE_ID');
             let cursor='0';const out=pages(kind);
+            const videos:VideoCandidate[]=[];
             while(Number(cursor)<Number(high)){
                 let query:SQL;
                 if(kind==='channels')query=sql`SELECT c.u_id AS cursor_id,c.u_id,c.mtime,c.ctime FROM urt_channel c WHERE c.u_id>${cursor} AND c.u_id<=${high} AND (c.flag_del IS NULL OR c.flag_del<1) ORDER BY c.u_id LIMIT ${batchSize}`;
@@ -170,9 +177,9 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
                 // Only observed videos here; whether the page is indexable (web/src/lib/seo.ts thinVideo:
                 // at least INDEXABLE_VIDEO_OBSERVATIONS daily view points) is checked per row below. Each
                 // logged day always carries a view, so summed month-row lengths count the page's points.
-                // The count is selected, not filtered: few videos qualify, and a WHERE filter would let
+                // When few videos qualify, filtering on this count in SQL could let
                 // one LIMIT batch scan the whole table past the statement deadline.
-                else query=sql`SELECT v.pk AS cursor_id,v.pk,v.videoId,v.mtime,v.ctime,(SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS observations FROM urt_video v WHERE v.pk>${cursor} AND v.pk<=${high} AND (v.title IS NULL OR v.title NOT IN ('Private video','Deleted video')) AND v.viewCount IS NOT NULL AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk) ORDER BY v.pk LIMIT ${batchSize}`;
+                else query=sql`SELECT v.pk AS cursor_id,v.pk,v.videoId,v.viewCount,v.mtime,v.ctime,(SELECT COALESCE(SUM(JSON_LENGTH(l.thedata)),0) FROM urt_video_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS observations FROM urt_video v WHERE v.pk>${cursor} AND v.pk<=${high} AND (v.title IS NULL OR v.title NOT IN ('Private video','Deleted video')) AND v.viewCount IS NOT NULL AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk) ORDER BY v.pk LIMIT ${batchSize}`;
                 if(batches++>0&&pauseMs)await delay(pauseMs);
                 const rows=await read(query);
                 if(rows.length>batchSize)throw new DataQueryFailed('INVALID_SITEMAP_BATCH_SIZE');
@@ -184,14 +191,22 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
                     if(!id||Number(id)<=Number(cursor)||Number(id)>Number(high))throw new DataQueryFailed('INVALID_SITEMAP_CURSOR');
                     cursor=id;
                     const lastmod=modified(row,'taipei',now());if(!lastmod)continue;
-                    let path:string|null=null;
-                    if(kind==='channels'&&positiveId(row.u_id))path=`/channels/${row.u_id}`;
-                    if(kind==='tags'&&positiveId(row.tag_id))path=`/tags/${row.tag_id}/channels`;
-                    if(kind==='videos'&&typeof row.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(row.videoId)&&row.title!=='Private video'&&row.title!=='Deleted video'&&Number(row.observations)>=INDEXABLE_VIDEO_OBSERVATIONS)path=`/videos/${row.videoId}`;
-                    if(path)await out.add({path,lastmod});
+                    if(kind==='channels'&&positiveId(row.u_id))await out.add({path:`/channels/${row.u_id}`,lastmod});
+                    if(kind==='tags'&&positiveId(row.tag_id))await out.add({path:`/tags/${row.tag_id}/channels`,lastmod});
+                    if(kind==='videos'&&typeof row.videoId==='string'&&/^[A-Za-z0-9_-]{11}$/.test(row.videoId)&&row.title!=='Private video'&&row.title!=='Deleted video'&&Number(row.observations)>=INDEXABLE_VIDEO_OBSERVATIONS){
+                        videos.push({path:`/videos/${row.videoId}`,lastmod,pk:Number(id),observations:Number(row.observations),views:Number(row.viewCount)});
+                    }
+                }
+                // Keep only the best candidates so far. Later batches can replace
+                // them without a global SQL sort or retaining the whole inventory.
+                if(videos.length>VIDEO_SITEMAP_LIMIT){
+                    videos.sort(compareVideos);
+                    videos.length=VIDEO_SITEMAP_LIMIT;
                 }
                 if(rows.length<batchSize)break;
             }
+            // Preserve keyset order so rank changes alone do not reshuffle XML.
+            for(const video of videos.sort((a,b)=>a.pk-b.pk))await out.add(video);
             await out.flush();
         }
         check();
