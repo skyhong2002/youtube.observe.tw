@@ -6,6 +6,7 @@ import {
 import {readChannelIdentity, type ChannelIdentity} from './channel-identity.js';
 import {peopleWindow, type PeopleWindow} from './people-sources.js';
 import {BadQuery, bounded, positiveId, search, type Query} from './query.js';
+import {eventPerspective,perspectiveLabel} from '../../../shared/ai-perspective.js';
 
 const collator = new Intl.Collator('zh-Hant');
 
@@ -110,25 +111,14 @@ export async function personReport(reader: Reader, name: string, q: Query = {}):
     return {...person(window,events,name),coverage:window.coverage,media,timeline,total:matches.length,offset,limit};
 }
 
-// Conservative exact aliases only. Free-text reporting angles, especially references to multiple
-// parties, never confer a political identity on the outlet, or turn into multiple votes.
-const camps = new Map([
-    ['民進黨','泛綠'],['民主進步黨','泛綠'],['泛綠','泛綠'],['綠營','泛綠'],
-    ['國民黨','泛藍'],['中國國民黨','泛藍'],['泛藍','泛藍'],['藍營','泛藍'],
-    ['民眾黨','泛白'],['台灣民眾黨','泛白'],['泛白','泛白'],['白營','泛白'],
-    ['中共','泛紅'],['中國共產黨','泛紅'],['泛紅','泛紅']
-]);
-const angles = new Set(['台灣','中國','美國']);
-const unspecified = new Set(['','無法判斷','不明','未知','未提及','不適用','無']);
-const neutral = new Set(['中立','無特別陣營','無特定陣營','無明顯偏向']);
 type Dimension = 'angle' | 'camp' | 'category';
+const missingCategory = new Set(['','無法判斷','不明','未知','未提及','不適用','無']);
 function label(event: PeopleEvent, dimension: Dimension) {
-    const raw = event[dimension];
-    if (unspecified.has(raw)) return '無法判斷';
-    if (dimension === 'category') return raw.length <= 100 ? raw : '其他描述';
-    if (neutral.has(raw)) return '中立';
-    const key = raw.replaceAll('臺','台').replace(/^偏向?/,'').replace(/(觀點|角度|立場|陣營)$/,'');
-    return dimension === 'camp' ? (camps.get(key) ?? '其他描述') : (angles.has(key) ? key : '其他描述');
+    if (dimension === 'category') {
+        if (missingCategory.has(event.category)) return '無法判斷';
+        return event.category.length <= 100 ? event.category : '其他描述';
+    }
+    return perspectiveLabel(eventPerspective(event)[dimension], dimension);
 }
 function distribution(events: PeopleEvent[], dimension: Dimension): ChannelDistribution[] {
     return group(events,e => label(e,dimension)).map(items => ({

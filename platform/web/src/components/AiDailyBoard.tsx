@@ -53,7 +53,7 @@ function Topic({topic,index,condition,date}:{topic:TopicRow;index:number;conditi
         // A camp, angle or party row where both sides are 0 says nothing about this topic; it is left out.
         ...(s.party.green||s.party.blue?[["媒體陣營",<Pair a={["泛綠媒體",s.party.green]} b={["泛藍媒體",s.party.blue]} key="g"/>] as [string,React.ReactNode]]:[]),
         ...(s.angle.taiwan||s.angle.china?[["報導角度",<Pair a={["台灣角度",s.angle.taiwan]} b={["中國角度",s.angle.china]} key="a"/>] as [string,React.ReactNode]]:[]),
-        ...(s.camp.dpp||s.camp.kmt?[["政黨觀點",<Pair a={["民進黨觀點",s.camp.dpp]} b={["國民黨觀點",s.camp.kmt]} key="c"/>] as [string,React.ReactNode]]:[]),
+        ...(s.camp.dpp||s.camp.kmt?[["政黨觀點",<Pair a={["泛綠觀點",s.camp.dpp]} b={["泛藍觀點",s.camp.kmt]} key="c"/>] as [string,React.ReactNode]]:[]),
     ];
     return <article className={ui.panel+" scroll-mt-20"} id={`topic-${topic.id}`}>
         <h2 className="flex gap-2 text-lg font-semibold leading-snug">

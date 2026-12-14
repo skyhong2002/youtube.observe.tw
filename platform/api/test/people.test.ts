@@ -6,12 +6,22 @@ import type {Reader, Row} from '../src/db/client.js';
 import {channelComparison, channelInsights, peopleReport, personReport} from '../src/reports/people.js';
 import {BadQuery} from '../src/reports/query.js';
 import {personLabel} from '../../shared/people.js';
+import {eventPerspective} from '../../shared/ai-perspective.js';
 
 const query = {date:'2026-12-13',days:'3'};
 const a = 'AbCdEfg1234', b = 'abcdEfg1234', c = 'CcCdEfg1234';
 const title = '人物甲交出亮眼成績';
 const rating = {人物:'人物甲',videoId:a,態度:'正面',信心:'中',判斷依據:'標題肯定',原文:title,版本:'title-tone-v1',標題雜湊:createHash('sha256').update(title).digest('base64url')};
 const event = {事件:'成果公布',人物:['人物甲','人物甲','人物乙','無','警方'],videoId:[a,a,b,c,'unknown_123','bad'],分類:'政治',角度:'偏臺灣',陣營:'民進黨',人物評價:[rating]};
+
+it('derives only concrete non-political facts and never guesses from an actor or quote', () => {
+    expect(eventPerspective({category:'天然災害',title:'甘肅規模5.8地震造成死傷',description:'房屋倒塌並展開搜救',angle:'無法判斷',camp:'無法判斷'})).toMatchObject({angle:'事實報導',camp:'不涉及政黨',focus:'地震災情',derived:true});
+    expect(eventPerspective({category:'政治',title:'某黨人士表示應停止攻擊',description:'標題轉述發言',angle:'無法判斷',camp:'無法判斷'})).toMatchObject({angle:'無法判斷',camp:'無法判斷',derived:false});
+    expect(eventPerspective({category:'社會',title:'專家示警地震與暖化關聯',description:'研究提出可能性',angle:'無法判斷',camp:'無法判斷'})).toMatchObject({angle:'無法判斷',camp:'不涉及政黨',derived:true});
+    expect(eventPerspective({category:'政治',title:'黨內人士批評提名安排',description:'標題引述發言',angle:'引述說法',camp:'泛藍'})).toMatchObject({angle:'引述說法',camp:'引述說法',derived:false});
+    expect(eventPerspective({category:'地方',title:'境外業者招募架站，沈伯洋回應',description:'標題轉述回應',angle:'台灣',camp:'泛綠'})).toMatchObject({angle:'台灣',camp:'引述說法',derived:false});
+    expect(eventPerspective({category:'社會',title:'人物出席活動',description:'標題只有活動資訊',angle:'事實報導',camp:'泛綠'})).toMatchObject({angle:'事實報導',camp:'中立',derived:false});
+});
 function source(pk:number, events:unknown, id = 1, date='2026-12-13') {
     return {pk,u_id:id,channelTitle:'測試頻道'+id,ai_type:'model',date_from:date+' 00:00:00',date_to:date+' 23:59:59',data_type:'oneday',user_token:'CLI',ctime:date+' 19:00:00',result_json:JSON.stringify(events)};
 }

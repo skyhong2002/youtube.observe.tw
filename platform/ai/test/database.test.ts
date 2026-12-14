@@ -187,7 +187,7 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
   const result=await runAi(db,target,{...options,provider:fake});
   expect(result).toMatchObject({status:'published'});
   const [rows]=await db.query<RowDataPacket[]>(`SELECT r.input_json, r.result_json AS journal, a.result_json AS projection FROM ts_ai_runs r JOIN urt_channel_ai a ON r.target_pk=a.pk WHERE r.run_id=?`,[result.runId]);
-  expect(JSON.parse(rows[0].input_json).version).toBe('yt-ai-v3-title-tone');
+  expect(JSON.parse(rows[0].input_json).version).toBe('yt-ai-v4-perspective-title-tone');
   expect(rows[0].projection).toBe(rows[0].journal);
   expect(JSON.parse(rows[0].projection)[0].人物評價).toEqual([{...tone,版本:'title-tone-v1',標題雜湊:createHash('sha256').update(title).digest('base64url')}]);
   for(const missingOnly of [false,true])expect(await runAi(db,target,{...options,missingOnly,provider:fake})).toMatchObject({status:'unchanged'});

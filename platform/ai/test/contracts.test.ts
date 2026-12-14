@@ -3,11 +3,21 @@ import {derivedBusinessLock} from '../src/derived-runner.js';
 import {laravelAiLock} from '../../shared/ai-business-key.js';
 import { describe,it,expect } from 'vitest';
 import { normalizeInput,eventSchema,validateResult,type Plan } from '../src/contracts.js';
+import {perspectiveAngles,perspectiveCamps} from '../../shared/ai-perspective.js';
 import { conditionSql } from '../src/planner.js';
 import { GatewayProvider } from '../src/provider.js';
 const event=(ids=['ABCDEFGHIJ1'])=>({事件:'事件一',描述:'來源描述',角度:'無法判斷',陣營:'無法判斷',分類:'新聞',關鍵字:[],人物:[],地名:[],類型:[],videoId:ids});
 const plan=():Plan=>({input:normalizeInput({kind:'channel',channelId:1,from:'2026-10-10 00:00:00',to:'2026-10-10 23:59:59'}),table:'urt_channel_ai',key:{},source:[{pk:'1',u_id:1,videoId:'ABCDEFGHIJ1',title:'title',publishedAt:'2026-10-10 00:00:00',viewCount:'1'}],sourceCount:1,omitted:0,bounds:{min:1,max:4},prompt:'source',schema:eventSchema('channel',{min:1,max:4}),blocked:null});
 describe('AI contracts',()=>{
+ it('uses closed perspective labels for channel output and keeps focus grounded',()=>{
+  const p=plan();
+  const result={events:[{...event(),報導焦點:'房屋損毀',角度:'事實報導',陣營:'不涉及政黨'}]};
+  expect(validateResult(JSON.stringify(result),p)[0]).toMatchObject({報導焦點:'房屋損毀',角度:'事實報導',陣營:'不涉及政黨'});
+  expect((eventSchema('channel',{min:1,max:4}) as any).properties.events.items.properties.角度.enum).toEqual([...perspectiveAngles]);
+  expect((eventSchema('channel',{min:1,max:4}) as any).properties.events.items.properties.陣營.enum).toEqual([...perspectiveCamps]);
+  const invalid={...result.events[0],角度:'偏向某國'};
+  expect(()=>validateResult(JSON.stringify({events:[invalid]}),p)).toThrow('valid event count');
+ });
  it('matches six actual PHP AiBusinessKeyLock vectors including distinct event/period key shapes',()=>{const vectors=JSON.parse(readFileSync(new URL('./laravel-lock-vectors.json',import.meta.url),'utf8'));for(const v of vectors)expect(laravelAiLock(v.table,v.key)).toBe(v.lock);expect(derivedBusinessLock({table:'urt_ai_event',key:{...vectors[3].key,user_token:'CLI'}})).toBe(vectors[3].lock);expect(derivedBusinessLock({table:'urt_ai_period',key:{date_from:'2026-10-09',date_to:'2026-10-10',condition_type:'all',user_token:'CLI'}})).toBe(vectors[4].lock);expect(derivedBusinessLock({table:'urt_mayor_person_ai',key:vectors[5].key})).toBe(vectors[5].lock);});
  it('matches Laravel lowercased PAD SPACE PHP Unicode lock encoding',()=>{expect(laravelAiLock(' URT_AI_EVENT ',{prompt_type:'Summary ',event_name:'台灣 AI 😀  ',condition_type:'ALL',aipk:42})).toBe('ytb:ai:232111457167a4f5c28df4ac01ed84e223011184e174b6259734e050');});
  it('rejects invalid calendar and unbounded periods',()=>{expect(()=>normalizeInput({...plan().input,from:'2026-02-30 00:00:00'})).toThrow();expect(()=>normalizeInput({...plan().input,limit:1001})).toThrow();});

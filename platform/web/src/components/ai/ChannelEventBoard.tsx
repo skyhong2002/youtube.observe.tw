@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {eventPerspective} from "../../../../shared/ai-perspective";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {personLabel} from "../../../../shared/people";
 import type {ChannelEventDetail} from "../../../../shared/channel-event-link";
@@ -31,10 +32,12 @@ export function ChannelEventBoard({data,meta,path,search}:{
 }){
     const event=data.channelEvent;
     if(!event)return <><Empty title="找不到這則頻道事件" description="來源可能已更新，請重新選擇頻道事件。"/><Link className={ui.link} href={path}>查看頻道每日分析 →</Link></>;
-    const {date,title,description,people,keywords,places,category,angle,camp,videos,related}=event;
+    const {date,title,description,people,keywords,places,category,videos,related}=event;
+    const {angle,camp,focus,derived}=eventPerspective(event);
     const available=videos.filter(v=>v.title!==null);
     const unavailable=videos.filter(v=>v.title===null);
     const fields=[
+        {label:"報導焦點",value:focus},
         {label:"報導角度",value:angle},
         {label:"陣營描述",value:camp},
         {label:"人物",value:people.length>0&&<Terms terms={people} date={date}/>},
@@ -53,6 +56,10 @@ export function ChannelEventBoard({data,meta,path,search}:{
             <div className="min-w-0">
                 <section aria-label="頻道事件摘要" className="space-y-4">
                     {description&&<p className="border-l-[3px] border-brand-600 pl-4 text-base leading-7 wrap-anywhere">{description}</p>}
+                    {derived && <details className="text-xs text-zinc-600 dark:text-zinc-400">
+                        <summary className="cursor-pointer py-2">依事件分類與摘要整理，查看原始判讀</summary>
+                        <p>報導角度 · {event.angle}　陣營描述 · {event.camp}</p>
+                    </details>}
                     {fields.length>0&&<dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm leading-6">
                         {fields.map(f=><div className="contents" key={f.label}>
                             <dt className="text-zinc-600 dark:text-zinc-400">{f.label}</dt>

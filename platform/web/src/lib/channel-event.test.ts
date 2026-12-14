@@ -20,7 +20,8 @@ test('channel source page offers a dated return to the originating topic and ren
     const html=render(event,{topic:'5581:0',condition:'green'});
     assert.match(html,/href="\/ai\/days\/2026-12-13\/green#topic-5581:0"/);
     assert.match(html,/href="\/channels\/39\/ai\/days\?date=2026-12-13"/);
-    assert.match(html,/頻道事件.*事件摘要.*報導角度.*通勤.*陣營描述.*無法判斷/);
+    assert.match(html,/頻道事件.*事件摘要.*報導角度.*通勤.*陣營描述.*不涉及政黨/);
+    assert.match(html,/依事件分類與摘要整理/);
     assert.ok(html.includes('href="/people/'+encodeURIComponent('人物甲')+'?date=2026-12-13"'));
     assert.match(html,/href="#event-videos">看 1 支影片/);
     assert.match(html,/id="event-videos"/);

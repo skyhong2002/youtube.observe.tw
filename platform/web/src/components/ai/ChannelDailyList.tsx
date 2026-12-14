@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {eventPerspective} from "../../../../shared/ai-perspective";
 import {personLabel} from "../../../../shared/people";
 import {count} from "@/lib/format";
 import {safeReportHref, type ReportData} from "@/lib/report-contract";
@@ -23,7 +24,14 @@ export function channelDailyList(path: string, data: ReportData & {period?: {to?
         if (!/^\d+$/.test(query.get("pk") ?? "") || query.get("event") !== cell.value) return null;
         const source = row.source && typeof row.source === "object" ? row.source : undefined;
         const sourceHref = base+"?pk="+query.get("pk");
-        entries.push({row, date, href, title: text(cell.value), source, sourceHref});
+        const perspective = eventPerspective({
+            title:text(cell.value), category:text(row.category), description:text(row.description),
+            angle:text(row.angle), camp:text(row.camp), focus:text(row.focus)
+        });
+        const displayRow: Row = {...row, angle: perspective.angle, camp: perspective.camp,
+            ...(perspective.focus ? {focus: perspective.focus} : {})};
+        entries.push({row: displayRow, date, href,
+            title: text(cell.value), source, sourceHref, derived: perspective.derived});
     }
     // Keep the overview anchored to the requested end date even on later pages.
     const to = data.period?.to;
@@ -58,7 +66,7 @@ export function ChannelDailyList({list}: {list: NonNullable<ReturnType<typeof ch
             {notices.map(metric => metric.label+" "+count(metric.value)+(metric.unit ? " "+metric.unit : "")).join(" · ")}
         </p>}
         <div className="divide-y divide-zinc-200 border-t border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-            {entries.map(({row, title, date, href, source, sourceHref}) => <article key={href}
+            {entries.map(({row, title, date, href, source, sourceHref, derived}) => <article key={href}
                 className="grid min-w-0 gap-2 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-8 lg:py-5">
                 <div className="min-w-0">
                     <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] tabular-nums text-zinc-600 dark:text-zinc-400">
@@ -78,11 +86,12 @@ export function ChannelDailyList({list}: {list: NonNullable<ReturnType<typeof ch
                     <People row={row} date={date} channelId={channelId}/>
                 </div>
                 <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-1 text-[13px] leading-relaxed lg:border-l lg:border-zinc-200 lg:pl-5 lg:text-sm dark:lg:border-zinc-800">
-                    {([["angle","報導角度"],["camp","陣營描述"],["keywords","關鍵字"],["places","地點"]] as const).map(([key, label]) =>
+                    {([["focus","報導焦點"],["angle","報導角度"],["camp","陣營描述"],["keywords","關鍵字"],["places","地點"]] as const).map(([key, label]) =>
                         text(row[key]) && <div key={key} className="contents">
                             <dt className="whitespace-nowrap text-zinc-600 dark:text-zinc-400">{label}</dt>
                             <dd>{text(row[key])}</dd>
                         </div>)}
+                    {derived && <div className="col-span-2 text-xs text-zinc-600 dark:text-zinc-400"><span className="sr-only">判讀依據 </span>依事件分類與摘要整理</div>}
                 </dl>
             </article>)}
         </div>

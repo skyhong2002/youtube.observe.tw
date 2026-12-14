@@ -58,6 +58,7 @@ export interface PeopleEvent {
     description: string;
     category: string;
     camp: string;
+    focus?: string;
     angle: string;
     people: string[];
     href: string;

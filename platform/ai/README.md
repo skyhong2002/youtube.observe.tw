@@ -76,8 +76,9 @@ source evidence is insufficient. Mayor/person coverage uses an intentionally dif
 
 ## Person-level headline evidence
 
-The `yt-ai-v3-title-tone` channel request adds `人物評價` to the event schema in
-the same provider call. Each retained `title-tone-v1` record carries an event
+The `yt-ai-v4-perspective-title-tone` channel request adds closed `角度` and `陣營`
+labels plus a short `報導焦點` to the event schema. It also adds `人物評價` to the
+same provider call. Each retained `title-tone-v1` record carries an event
 person, exact video ID, contiguous title excerpt containing that name, a server-computed SHA-256 digest of the complete title, tone,
 confidence and a reason. The channel row and immutable journal retain model
 provenance. Daily grouping and hourly contracts keep their v2 identity.

@@ -97,7 +97,7 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
                 const event: PeopleEvent = {
                     date, channelId, channelTitle:text(row.channelTitle), model:text(row.ai_type) || null,
                     title:topic.title, description:topic.description, category:topic.category,
-                    camp:topic.camp, angle:topic.angle, people,
+                    camp:topic.camp, angle:topic.angle, ...(topic.focus ? {focus:topic.focus} : {}), people,
                     href:channelEventHref({channelId,pk:Number(row.pk),event:topic.title,item}),
                     videos:topic.videos.map(videoId => ({videoId,title:''})), evidence:[]
                 };
