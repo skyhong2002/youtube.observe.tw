@@ -23,6 +23,9 @@ export const DEFAULT_GATEWAY_FALLBACKS='http://100.85.214.25:8317/v1,http://100.
 const CONNECT_FAILURES=new Set(['ECONNREFUSED','ENOTFOUND','EHOSTUNREACH','ENETUNREACH','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT']);
 /** The request never reached a gateway, so trying the next one cannot duplicate a completion. */
 class GatewayUnreachable extends Error {}
+/** HTTP 200 without a finished answer (an overloaded upstream stream that ended early). Nothing usable came back,
+ * so it is treated like a capacity failure: try the next gateway, then the next alias. */
+class GatewayIncomplete extends Error {}
 function gatewayUrl(value:string){
  const url=new URL(value);
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error('Invalid AI gateway URL');
@@ -45,7 +48,8 @@ export class GatewayProvider implements Provider {
     const aliases=mayor?[FAST_ALIAS,this.model]:[this.model];
     if(this.fallbackModel){
       aliases.push(this.fallbackModel);
-      if(plan.input.kind==='hourly'&&!plan.qualityOnly)aliases.push(FAST_ALIAS);
+      // Every workflow ends on the API-billed fast route once both subscription aliases are out of capacity.
+      if(!mayor&&!plan.qualityOnly)aliases.push(FAST_ALIAS);
     }
     for(const alias of aliases){
       let last:Error|undefined;
@@ -53,14 +57,14 @@ export class GatewayProvider implements Provider {
       for(const base of this.bases){
         try{return {...await this.completeWith(base,plan,alias),requestedModel,gateway:base.host,servedAlias:alias};}
         catch(error){
-          if(!(error instanceof GatewayUnreachable||error instanceof RetryableProviderError))throw error;
+          if(!(error instanceof GatewayUnreachable||error instanceof RetryableProviderError||error instanceof GatewayIncomplete))throw error;
           const status=error instanceof RetryableProviderError?error.status:undefined;
           const fastLimited=mayor&&alias===FAST_ALIAS&&status===429;
-          if(!fastLimited&&(!status||!CAPACITY_STATUSES.has(status)))canSwitch=false;
-          if(!(error instanceof GatewayUnreachable&&last instanceof RetryableProviderError))last=error;
+          if(!(error instanceof GatewayIncomplete)&&!fastLimited&&(!status||!CAPACITY_STATUSES.has(status)))canSwitch=false;
+          if(!(error instanceof GatewayUnreachable&&(last instanceof RetryableProviderError||last instanceof GatewayIncomplete)))last=error;
         }
       }
-      // A paid hourly attempt requires two full, unambiguous capacity passes.
+      // A paid attempt requires two full passes that ended only in capacity statuses or unfinished answers.
       // A rejected fast quote request can fall back to the subscription on 429 as well.
       if(!canSwitch||alias===aliases.at(-1)){
         throw last instanceof GatewayUnreachable?new RetryableProviderError('AI gateways unreachable'):last!;
@@ -73,7 +77,8 @@ export class GatewayProvider implements Provider {
     // The OpenAI-compatible gateway rewrites max_completion_tokens into the
     // unsupported max_tokens for Luna. Keep the response size and schema limits.
     const budget=alias===FAST_ALIAS?{}:{max_completion_tokens:plan.input.kind==='daily'?12288:plan.input.kind==='channel'?4096:16000};
-    const prompt=alias===FAST_ALIAS?FAST_INSTRUCTIONS[plan.input.kind]+'\n'+plan.prompt:plan.prompt;
+    const instructions=alias===FAST_ALIAS?FAST_INSTRUCTIONS[plan.input.kind]:undefined;
+    const prompt=instructions?instructions+'\n'+plan.prompt:plan.prompt;
     let response:Response|undefined;let attempts=0;
     for(attempts=1;attempts<=3;attempts++){
     workflowShutdownSignal().throwIfAborted();
@@ -86,11 +91,12 @@ export class GatewayProvider implements Provider {
     await this.pause(Math.min(2000,Number.isFinite(delay)?Math.max(0,delay):250));
     }
     if(!response?.ok)throw new RetryableProviderError('AI gateway transient failure');
-    const reader=response.body?.getReader();if(!reader)throw new Error('AI gateway empty response');
+    const reader=response.body?.getReader();if(!reader)throw new GatewayIncomplete('AI gateway empty response');
     const chunks:Uint8Array[]=[];let size=0;
     try{for(;;){const item=await reader.read();if(item.done)break;size+=item.value.length;if(size>2000000)throw new Error('AI gateway response too large');chunks.push(item.value);}}finally{await reader.cancel().catch(()=>undefined);}
-    let data:any;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new Error('AI gateway malformed JSON');}
-    const choice=data.choices?.[0];if(choice?.finish_reason!=='stop'||typeof choice.message?.content!=='string'||choice.message.refusal)throw new Error('AI gateway incomplete or refused response');
+    let data:any;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new GatewayIncomplete('AI gateway malformed JSON');}
+    const choice=data.choices?.[0];if(choice?.message?.refusal)throw new Error('AI gateway refused response');
+    if(choice?.finish_reason!=='stop'||typeof choice.message?.content!=='string')throw new GatewayIncomplete('AI gateway incomplete response');
     if(typeof data.model!=='string'||!data.model.trim()||data.model.length>200)throw new Error('AI gateway model provenance missing');
     return {content:choice.message.content,model:data.model,requestedModel:this.model,usage:data.usage??null,attempts};
   }

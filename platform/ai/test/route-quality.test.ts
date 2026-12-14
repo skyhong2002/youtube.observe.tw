@@ -37,10 +37,42 @@ describe('per-workflow gateway routes',()=>{
   expect(sent.map(s=>s.model)).toEqual([...Array(6).fill('sky-quality'),...Array(6).fill('sky-quality-fallback'),'sky-fast']);
   expect(sent.at(-1)).not.toHaveProperty('max_completion_tokens');
  });
- it.each(['event','period','channel','daily'])('does not change the %s route',async kind=>{
-  const {provider,sent}=gateways(()=>503);
-  await expect(provider.complete(request(kind))).rejects.toThrow('503');
-  expect(sent.map(s=>s.model)).not.toContain('sky-fast');
+ it.each(['event','period','channel','daily'])('keeps %s on the subscription while it answers',async kind=>{
+  const {provider,sent}=gateways(()=>200);
+  expect(await provider.complete(request(kind))).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality'});
+  expect(sent.map(s=>s.model)).toEqual(['sky-quality']);
+ });
+ it.each(['event','period','channel','daily'])('ends %s on the API route after both capacity passes',async kind=>{
+  const {provider,sent}=gateways(a=>a==='sky-fast'?200:503);
+  expect(await provider.complete(request(kind))).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-fast'});
+  expect(sent.map(s=>s.model)).toEqual([...Array(6).fill('sky-quality'),...Array(6).fill('sky-quality-fallback'),'sky-fast']);
+  expect(sent.at(-1)).not.toHaveProperty('max_completion_tokens');
+  expect(sent.at(-1)!.messages[1].content).toBe('fixture');
+ });
+ it('treats an unfinished 200 answer like capacity and moves on',async()=>{
+  const sent:string[]=[];
+  const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1'},
+   async(_url,options)=>{const body=JSON.parse(String(options!.body));sent.push(body.model);
+    if(body.model==='sky-quality')return Response.json({model:'m',choices:[{finish_reason:'length',message:{content:'{"'}}]});
+    if(body.model==='sky-quality-fallback')return new Response('not json',{status:200});
+    return Response.json({model:'gpt-6-luna',choices:[{finish_reason:'stop',message:{content:'{}'}}]});},async()=>{});
+  expect(await provider.complete(request('daily'))).toMatchObject({servedAlias:'sky-fast',model:'gpt-6-luna'});
+  expect(sent).toEqual(['sky-quality','sky-quality','sky-quality-fallback','sky-quality-fallback','sky-fast']);
+ });
+ it('does not route a refused answer elsewhere',async()=>{
+  const sent:string[]=[];
+  const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1'},
+   async(_url,options)=>{sent.push(JSON.parse(String(options!.body)).model);return Response.json({model:'m',choices:[{finish_reason:'stop',message:{content:'',refusal:'no'}}]});},async()=>{});
+  await expect(provider.complete(request('daily'))).rejects.toThrow('refused');
+  expect(sent).toEqual(['sky-quality']);
+ });
+ it('lets a quality-only mayor retry recover from an unfinished answer without returning to Luna',async()=>{
+  const sent:string[]=[];
+  const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1'},
+   async(_url,options)=>{const model=JSON.parse(String(options!.body)).model;sent.push(model);
+    return model==='sky-quality'?Response.json({model:'m',choices:[{finish_reason:'length',message:{content:''}}]}):Response.json({model:'gpt-6.1-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]});},async()=>{});
+  expect(await provider.complete({...request('mayor'),qualityOnly:true})).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality-fallback'});
+  expect(sent).not.toContain('sky-fast');
  });
  it.each([429,504,401])('does not escalate mixed failures (%i) to a paid hourly request',async code=>{
   const {provider,sent}=gateways((a,h)=>a==='sky-quality-fallback'&&h==='a.test'?code:502);

@@ -36,3 +36,14 @@ it('notification gateway retries with sky-quality-fallback only after capacity e
  sent=[];await expect(new NotificationProvider(env,async(_u,init)=>{sent.push(JSON.parse(String(init?.body)).model);return new Response('',{status:429});},async()=>{}).complete(plan)).rejects.toThrow();expect(new Set(sent)).toEqual(new Set(['sky-quality']));
  expect(()=>new NotificationProvider({...env,TELEGRAM_OPENAI_FALLBACK_MODEL:'gpt-6.1-sol'})).toThrow('configuration invalid');
 });
+it('notification gateway ends on sky-fast without a token cap once both subscription aliases are out of capacity or unfinished',async()=>{
+ const env={OPENAI_API_KEY:'fake',OPENAI_BASE_URL:'http://127.0.0.1:8317/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://100.71.224.62:8318/v1'},plan={input:{kind:'notification'},prompt:'public metadata',schema:{}};
+ const bodies:any[]=[];const answer=async(_u:unknown,init?:RequestInit)=>{const body=JSON.parse(String(init?.body));bodies.push(body);
+  if(body.model==='sky-quality')return new Response('',{status:502});
+  if(body.model==='sky-quality-fallback')return new Response(JSON.stringify({model:'gpt-6.1-sol',choices:[{finish_reason:'length',message:{}}]}));
+  return new Response(JSON.stringify({model:'gpt-6-luna',choices:[{finish_reason:'stop',message:{content:'{"briefs":[]}'}}]}));};
+ expect(await new NotificationProvider(env,answer as typeof fetch,async()=>{}).complete(plan)).toMatchObject({model:'gpt-6-luna',requestedModel:'sky-quality',servedAlias:'sky-fast'});
+ expect(bodies.map(b=>b.model)).toEqual([...Array(6).fill('sky-quality'),'sky-quality-fallback','sky-quality-fallback','sky-fast']);
+ expect(bodies.at(-1)).not.toHaveProperty('max_completion_tokens');expect(bodies.at(-1)).toMatchObject({reasoning_effort:'low',response_format:{type:'json_object'}});
+ const refused:string[]=[];await expect(new NotificationProvider(env,async(_u,init)=>{refused.push(JSON.parse(String(init?.body)).model);return new Response(JSON.stringify({model:'m',choices:[{message:{content:'',refusal:'no'}}]}));},async()=>{}).complete(plan)).rejects.toThrow();expect(refused).toEqual(['sky-quality']);
+});

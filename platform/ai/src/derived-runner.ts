@@ -36,7 +36,7 @@ export async function runDerived(db:Connection,planner:(phase?:'preview'|'locked
    let response=await options.provider.complete(plan);
    const fastMayor=plan.workflow==='ai.mayor_person'&&response.requestedModel===FAST_ALIAS;
    if(!fastMayor&&response.requestedModel!==options.modelAlias)throw new Error('Provider alias mismatch');
-   if(response.servedAlias===FAST_ALIAS&&!fastMayor)throw new Error('Unexpected fast response');
+   // Event and period work may be answered by sky-fast only as the provider's last capacity fallback.
    try{
     const validated=validate(response.content,plan);
     if(fastMayor&&response.servedAlias===FAST_ALIAS){
