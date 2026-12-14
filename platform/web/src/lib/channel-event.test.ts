@@ -10,7 +10,7 @@ import type {ReportMeta} from '../../../api/src/contracts';
 import type {ChannelEventDetail} from '../../../shared/channel-event-link';
 
 const meta:ReportMeta={schemaVersion:1,requestedAt:'2026-12-14T00:00:00Z',updatedAt:null,timezone:'Asia/Taipei',source:'mariadb',dataset:'live',coverage:{channelId:39},warnings:[]};
-const event:ChannelEventDetail={date:'2026-12-13',title:'頻道事件',description:'事件摘要',channelTitle:'甲台',category:'交通',angle:'通勤',camp:'無法判斷',snapshot:true,
+const event:ChannelEventDetail={channelId:39,date:'2026-12-13',title:'頻道事件',description:'事件摘要',channelTitle:'甲台',category:'交通',angle:'通勤',camp:'無法判斷',snapshot:true,
     keywords:['捷運'],people:['人物甲'],places:['台北'],invalidReferences:1,related:[{title:'其他事件',href:'/channels/39/ai/days?pk=1&event=other',references:4}],
     videos:[{videoId:'AbCdEfGh123',title:'可核對影片',status:'本地同頻道影片'},{videoId:'AbCdEfGh124',title:null,status:'本地來源缺漏'}]};
 const render=(channelEvent:ChannelEventDetail,search:Record<string,string>)=>renderToStaticMarkup(
@@ -32,7 +32,10 @@ test('channel source page offers a dated return to the originating topic and ren
     assert.match(html,/其他事件.*4 則引用/);
 });
 test('snapshot event pages keep the originating daily report on the return link',()=>{
-    const html=render(event,{topic:'5581:0',condition:'green',daily:'5581',snapshot:'a'.repeat(64)});
+    const revision='a'.repeat(64),url='/media/channels/39/'+revision+'.png';
+    const html=render({...event,channelAvatar:{url,revision,width:192,height:192,cachedAt:'2026-12-14T00:00:00.000Z'}},
+        {topic:'5581:0',condition:'green',daily:'5581',snapshot:'a'.repeat(64)});
+    assert.ok(html.includes('src="'+url+'"'));
     assert.match(html,/href="\/ai\/days\/2026-12-13\/green\?pk=5581#topic-5581:0"/);
 });
 test('an event with no evidence avoids fake videos and does not trust a redirect from the query',()=>{

@@ -52,7 +52,13 @@ function person(window: PeopleWindow, events: PeopleEvent[], name: string): Pers
         latestDate:events[0]?.date ?? '',tones:countTones(events,name),trend:trend(window,events,name)
     };
 }
-function rank(window: PeopleWindow, offset: number, limit: number, query = '') {
+const rankingKeys = ['name','events','videos','channels','latest','analysed'] as const;
+function rankingOrder({sort:key = 'events', order = key === 'name' ? 'asc' : 'desc'}: Query) {
+    const sort = rankingKeys.find(field => field === key);
+    if (!sort || (order !== 'asc' && order !== 'desc')) throw new BadQuery('Invalid people ranking order.');
+    return {sort, direction:order === 'asc' ? 1 : -1};
+}
+function rank(window: PeopleWindow, offset: number, limit: number, query = '', {sort,direction} = rankingOrder({})) {
     const groups = new Map<string,PeopleEvent[]>();
     const match = query.toLowerCase();
     for (const event of window.events) for (const name of event.people) {
@@ -61,16 +67,27 @@ function rank(window: PeopleWindow, offset: number, limit: number, query = '') {
         if (existing) existing.push(event);
         else groups.set(name,[event]);
     }
-    const sorted = [...groups].map(([name,events]) => ({name,events,videos:videoCount(events)}));
-    sorted.sort((a,b) => b.events.length-a.events.length || b.videos-a.videos || collator.compare(a.name,b.name));
+    // Use the same distinct counts as the detail view. Only build trends for the requested page.
+    const sorted = [...groups].map(([name,events]) => ({
+        name, events, videos:videoCount(events),
+        channels:sort === 'channels' ? new Set(events.map(e => e.channelId)).size : 0,
+        analysed:sort === 'analysed' ? Object.values(countTones(events,name)).reduce((n,count) => n+count,0) : 0,
+    }));
+    sorted.sort((a,b) => {
+        const primary = sort === 'name' ? collator.compare(a.name,b.name)
+            : sort === 'latest' ? a.events[0].date.localeCompare(b.events[0].date)
+            : sort === 'events' ? a.events.length-b.events.length : a[sort]-b[sort];
+        return direction*primary || b.events.length-a.events.length || b.videos-a.videos || collator.compare(a.name,b.name);
+    });
     return {total:groups.size,ranking:sorted.slice(offset,offset+limit).map(r => person(window,r.events,r.name))};
 }
 
 export async function peopleReport(reader: Reader, q: Query = {}): Promise<PeopleReport> {
     search(q.q);
+    const order = rankingOrder(q);
     const {offset,limit} = pagination(q);
     const window = await peopleWindow(reader,q);
-    return {coverage:window.coverage,...rank(window,offset,limit,typeof q.q==='string'?q.q.trim():''),offset,limit};
+    return {coverage:window.coverage,...rank(window,offset,limit,typeof q.q==='string'?q.q.trim():'',order),offset,limit};
 }
 
 export async function personReport(reader: Reader, name: string, q: Query = {}): Promise<PersonReport> {

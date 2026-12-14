@@ -93,7 +93,7 @@ export async function channelAiDays(reader:Reader,id:number,q:Query={},identity?
  if(selection){
   const [{topic,source:record}]=topics;
   const detail:ChannelEventDetail={
-   ...topic,channelTitle:snapshot?.channelTitle??c.title,date:text(record.date_from).slice(0,10),snapshot:!!snapshot,
+   ...topic,channelId:id,channelTitle:snapshot?.channelTitle??c.title,date:text(record.date_from).slice(0,10),snapshot:!!snapshot,
    videos:topic.videos.map((videoId,i)=>({videoId,title:refs.byId.has(videoId)?text(refs.byId.get(videoId)?.title)||videoId:null,status:text(refs.rows[i].status)})),
    related:available.filter(t=>t!==topics[0]).slice(0,12).map(t=>({
     title:t.topic.title,references:t.topic.videos.length,

@@ -16,7 +16,10 @@ function links(html: string) {
 }
 
 test("channel report cites exact channel events and keeps people, comparison and daily links in range", () => {
-    const html = render();
+    const revision = "a".repeat(64);
+    const url = `/media/channels/39/${revision}.png`;
+    const html = render({channelAvatar:{url,revision,width:192,height:192,cachedAt:"2026-12-13T00:00:00.000Z"}});
+    assert.ok(html.match(/<h1\b.*?<\/h1>/)?.[0].includes(`src="${url}"`));
     assert.match(html,/示範新聞 LIVE 報導分析/);
     assert.match(html,/有 1 天缺少分析/);
     assert.match(html,/無法核對 2 筆影片引用/);

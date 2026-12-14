@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {ChannelAvatar} from "../ChannelAvatar";
 import {personLabel} from "../../../../shared/people";
 import type {ChannelEventDetail} from "../../../../shared/channel-event-link";
 import type {ReportMeta,Search} from "@/lib/api";
@@ -45,7 +46,7 @@ export function ChannelEventBoard({data,meta,path,search}:{
             <Link className={ui.link+" inline-flex min-h-11 items-center"} href={dailyHref(date,search)}>← {date} 每日議題</Link>
             <Link className={ui.link+" inline-flex min-h-11 items-center"} href={`${path}?date=${date}`}>頻道當日全部事件 →</Link>
         </div>
-        <Heading title={title} lead={<>{event.channelTitle} · {date}{category&&` · ${category}`}{available.length>0&&<> · <a className={ui.link+" inline-block whitespace-nowrap py-1"} href="#event-videos">看 {count(available.length)} 支影片 ↓</a></>}</>} meta={meta}/>
+        <Heading title={title} lead={<><ChannelAvatar avatar={event.channelAvatar} title={event.channelTitle} size={20} className="mr-1.5"/>{event.channelTitle} · {date}{category&&` · ${category}`}{available.length>0&&<> · <a className={ui.link+" inline-block whitespace-nowrap py-1"} href="#event-videos">看 {count(available.length)} 支影片 ↓</a></>}</>} meta={meta}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path,{date},meta.coverage)} active={path}/>
         <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,30%)]">

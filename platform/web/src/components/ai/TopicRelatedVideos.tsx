@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {ChannelAvatar} from "../ChannelAvatar";
 import {api,type RelatedVideo,type Search,type TopicRelatedData} from "@/lib/api";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {count,shortDateTime} from "@/lib/format";
@@ -15,8 +16,11 @@ function VideoList({rows}:{rows:RelatedVideo[]}){
         <Link href={`/videos/${encodeURIComponent(v.videoId)}`} tabIndex={-1} aria-hidden="true" className="shrink-0"><VideoThumbnail videoId={v.videoId} width={96} height={54}/></Link>
         <div className="min-w-0 space-y-1 text-sm">
             <Link className="line-clamp-2 font-medium leading-snug hover:underline" href={`/videos/${encodeURIComponent(v.videoId)}`}>{v.title}</Link>
-            <p className="flex flex-wrap gap-x-2 text-xs text-zinc-600 dark:text-zinc-400">
-                <Link className={ui.link} href={`/channels/${v.channelId}`}>{v.channelTitle}</Link>
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-600 dark:text-zinc-400">
+                <Link className={ui.link+" inline-flex min-w-0 items-center gap-1.5 wrap-anywhere"} href={`/channels/${v.channelId}`}>
+                    <ChannelAvatar avatar={v.channelAvatar} title={v.channelTitle} size={16}/>
+                    <span>{v.channelTitle}</span>
+                </Link>
                 <span className="tabular-nums">{v.views===null?"觀看 —":`觀看 ${count(v.views)}`}</span>
                 <span className="tabular-nums">{shortDateTime(v.publishedAt)}</span>
             </p>

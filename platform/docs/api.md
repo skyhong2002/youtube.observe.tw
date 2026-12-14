@@ -491,6 +491,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Rows to skip. |
 | `limit` | query | {"type":"integer","minimum":1,"maximum":50,"default":20} | Page size. |
 | `q` | query | {"type":"string","maxLength":100} | Literal search text; runtime limit is 100 JavaScript UTF-16 code units. |
+| `sort` | query | {"type":"string","enum":["name","events","videos","channels","latest","analysed"]} | Sort matching people before pagination. Defaults to events. The analysed count uses distinct videos with verified headline tone evidence for that person. |
+| `order` | query | {"type":"string","enum":["asc","desc"]} | Defaults to ascending for names and descending for other columns. |
 
 ### /api/v1/people/{name}
 
