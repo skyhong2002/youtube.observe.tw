@@ -18,6 +18,14 @@ function gateways(status:(alias:string,host:string)=>number,disable=false) {
 }
 
 describe('per-workflow gateway routes',()=>{
+ it('pins channel requests to sky-fast even when all gateways are busy',async()=>{
+  const {sent,provider}=gateways(()=>503);
+  await expect(provider.complete(request('channel'))).rejects.toThrow('503');
+  expect(sent.map(s=>s.model)).toEqual(Array(6).fill('sky-fast'));
+  const ok=gateways(()=>200,true);
+  expect(await ok.provider.complete(request('channel'))).toMatchObject({requestedModel:'sky-fast',servedAlias:'sky-fast'});
+  expect(ok.sent[0]).not.toHaveProperty('max_completion_tokens');
+ });
  it('uses Luna for extraction and keeps a quality-only retry possible',async()=>{
   const {provider,sent}=gateways(()=>200);
   expect(await provider.complete(request('mayor'))).toMatchObject({requestedModel:'sky-fast',servedAlias:'sky-fast'});
@@ -37,12 +45,12 @@ describe('per-workflow gateway routes',()=>{
   expect(sent.map(s=>s.model)).toEqual([...Array(6).fill('sky-quality'),...Array(6).fill('sky-quality-fallback'),'sky-fast']);
   expect(sent.at(-1)).not.toHaveProperty('max_completion_tokens');
  });
- it.each(['event','period','channel','daily'])('keeps %s on the subscription while it answers',async kind=>{
+ it.each(['event','period','daily'])('keeps %s on the subscription while it answers',async kind=>{
   const {provider,sent}=gateways(()=>200);
   expect(await provider.complete(request(kind))).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality'});
   expect(sent.map(s=>s.model)).toEqual(['sky-quality']);
  });
- it.each(['event','period','channel','daily'])('ends %s on the API route after both capacity passes',async kind=>{
+ it.each(['event','period','daily'])('ends %s on the API route after both capacity passes',async kind=>{
   const {provider,sent}=gateways(a=>a==='sky-fast'?200:503);
   expect(await provider.complete(request(kind))).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-fast'});
   expect(sent.map(s=>s.model)).toEqual([...Array(6).fill('sky-quality'),...Array(6).fill('sky-quality-fallback'),'sky-fast']);

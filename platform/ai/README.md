@@ -76,6 +76,10 @@ source evidence is insufficient. Mayor/person coverage uses an intentionally dif
 
 ## Channel perspectives
 
+Channel generation uses only `sky-fast` across gateways. The input journal,
+provider metadata and idempotency hash use this alias. Daily synthesis and
+hourly reports retain their existing routing.
+
 Channel reports separate the story focus, reporting angle and party framing.
 The journal keeps the original labels. For a named camp the validator saves
 the full matching title in `陣營依據`, or an empty string if no cited title
@@ -126,8 +130,8 @@ inputs reuses the journal.
 
 ## Provider and recovery
 
-The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and alias `sky-quality`.
-When `sky-quality` answers 502/503 (Codex capacity or a gateway cooldown) on every
+The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and the default alias `sky-quality`.
+For workflows that start on the default alias, when `sky-quality` answers 502/503 (Codex capacity or a gateway cooldown) on every
 gateway, the provider repeats the pass once with `sky-quality-fallback` (`gpt-6.1-sol`
 on the same Codex accounts). 429 and 504 never trigger it. Runs keep `requestedModel`
 `sky-quality`, so input hashes and alias checks are unchanged; `model` records the
@@ -135,7 +139,7 @@ model that answered and `servedAlias` the alias used. `OPENAI_FALLBACK_MODEL=` (
 turns it off.
 It uses `max_completion_tokens`, low reasoning effort and strict object schema.
 Daily minima are bounded by available source pair counts, so two sources with
-one event each do not force five invented topics. The channel token budget scales from 4096 to 16000 with source size. Daily synthesis uses 12288. Unsupported string schema
+one event each do not force five invented topics. Channel requests use `sky-fast` without an explicit `max_completion_tokens` cap. Daily synthesis uses 12288. Unsupported string schema
 constraints are removed from the outbound schema while local validators enforce
 text length and exact IDs. A synthetic request through the actual local gateway
 passed the same channel schema and validator on 2026-10-12; no YouTube or
