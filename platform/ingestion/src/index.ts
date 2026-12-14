@@ -1,4 +1,5 @@
 export * from './quota.js';
+export * from './youtube-keys.js';
 export * from './youtube.js';
 export * from './video-statistics.js';
 export * from './live-polling.js';

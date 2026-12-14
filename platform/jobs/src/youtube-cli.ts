@@ -2,7 +2,7 @@ import { withLaravelSourceLock } from './laravel-source-lock.js';
 import { workflowShutdownSignal } from '../../shared/shutdown.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { channelAdminJob, livePlaylistJob, YoutubePlaylistOwner, parseOwnerCredentials, type QuotaLedger, LIVE_PLAYLIST_ID, channelStatisticsJob, channelRetirementJob, channelUploadsJob, videoDurationsJob, commentQueueJob, commentFetchJob, commentResetJob, MysqlQuotaLedger, YoutubeDataApiClient, videoStatisticsJob, livePollingJob, tagBackfillJob, taipeiSql, type BackfillInput, type TagDictionary } from '@youtube-board/ingestion';
+import { channelAdminJob, livePlaylistJob, YoutubePlaylistOwner, parseOwnerCredentials, type QuotaLedger, LIVE_PLAYLIST_ID, channelStatisticsJob, channelRetirementJob, channelUploadsJob, videoDurationsJob, commentQueueJob, commentFetchJob, commentResetJob, MysqlQuotaLedger, YoutubeDataApiClient, videoStatisticsJob, livePollingJob, tagBackfillJob, youtubeApiKeys, taipeiSql, type BackfillInput, type TagDictionary } from '@youtube-board/ingestion';
 import { connectDatabase, withWriterLock } from './database.js';
 import { assertExecute, executionPolicy } from './policy.js';
 import { loadVocabularySnapshot } from './load-vocabulary.js';
@@ -105,7 +105,7 @@ export async function executeYoutubeWorkflow(args: string[], env: NodeJS.Process
   const db = await connectDatabase(env);
   try {
     const ledger = new MysqlQuotaLedger(db, quota.dailyBudget, undefined, quota.commentBudget, quota.keyBudget);
-    const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys: [env.YOUTUBE_API_KEY ?? '', ...(env.YOUTUBE_API_KEYS ?? '').split(',')], ledger, maxAttempts });
+    const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys: [...youtubeApiKeys(env)], ledger, maxAttempts });
     const work = async (assertOwnership: () => Promise<void>) => {
       const now = new Date(), ctx = { db, youtube, now, clock:()=>new Date(), execute, assertOwnership };
       const videoId = option('videoId');

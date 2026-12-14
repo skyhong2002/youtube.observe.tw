@@ -4,7 +4,7 @@ import type { Connection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { connectDatabase, withWriterLock } from './database.js';
 import { assertExecute, executionPolicy } from './policy.js';
 import { workflowShutdownSignal } from '../../shared/shutdown.js';
-import { isLiveCandidate, isLiveThumbnail, MysqlQuotaLedger, publishUploads, YoutubeDataApiClient, YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
+import { isLiveCandidate, isLiveThumbnail, MysqlQuotaLedger, publishUploads, YoutubeDataApiClient, youtubeApiKeys, YoutubeError, type PlaylistItem } from '@youtube-board/ingestion';
 import { youtubeQuotaOptions, youtubeRetryOptions } from './youtube-cli.js';
 import {
   WEBSUB_CHANNEL_ID, WEBSUB_COMMAND, WEBSUB_VIDEO_ID, WEBSUB_HUB_URL, WEBSUB_JOB, WEBSUB_LEASE_SECONDS, callbackUrl, hubSecret, websubKeys, websubSecret, websubTopic,
@@ -206,7 +206,7 @@ export async function renewSubscriptions(redis: Redis, channels: string[], optio
 
 /** videos.list through the shared daily quota ledger, like every other YouTube source job. */
 function videoLookup(db: Connection, env: NodeJS.ProcessEnv): VideoLookup {
-  const keys = [env.YOUTUBE_API_KEY ?? '', ...(env.YOUTUBE_API_KEYS ?? '').split(',')];
+  const keys = [...youtubeApiKeys(env)];
   if (!keys.some(key => key.trim())) return null;
   const youtube = new YoutubeDataApiClient({ ...youtubeRetryOptions(env), keys, ledger: (({ dailyBudget, keyBudget }) => new MysqlQuotaLedger(db, dailyBudget, undefined, undefined, keyBudget))(youtubeQuotaOptions(env, WEBSUB_JOB)), maxAttempts: LOOKUP_MAX_API_ATTEMPTS });
   return videoIds => youtube.videoUploads(videoIds);
