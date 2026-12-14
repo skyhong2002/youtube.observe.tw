@@ -191,3 +191,43 @@ it('isolates candidate checkpoints while sharing the ordinary daily reservation 
  expect(writes).toHaveLength(1);expect(writes[0]?.[1]).toBe(recentCheckpointKey(snapshot.id));
  expect(recentCheckpointKey()).toBe(RECENT_CHECKPOINT);expect(recentCheckpointKey('other')).not.toBe(recentCheckpointKey(snapshot.id));
 });
+
+it('scans sparse windows in contiguous one-day statements, keeping the 5s deadline', async () => {
+  const slices: string[][] = [];
+  const snapshot = { id: 'candidate', source: SOURCE, terms: [], matchingRule: 'youtube-quality-v2' };
+  const db = { query: async (sql: string, params: string[]) => {
+    if (sql.includes('SELECT snapshot')) return [[{ snapshot: JSON.stringify(snapshot) }]];
+    if (sql.includes('FROM urt_video v')) {
+      expect(sql).toContain('SET STATEMENT max_statement_time=5 FOR');
+      const [from, until] = params;
+      expect(Date.parse(until + 'Z') - Date.parse(from + 'Z')).toBe(86400000);
+      if (slices.length) expect(until).toBe(slices.at(-1)![0]);
+      slices.push([from, until]);
+    }
+    return [[]];
+  } } as unknown as Connection;
+  const result = await continueRecentMatching(db, { ...input, execute: false, version: snapshot.id }, now, async () => {});
+  expect(result.status).toBe('complete');
+  expect(slices).toHaveLength(15);
+  expect(slices[0][1]).toBe('2090-01-10 12:00:00');
+  expect(slices.at(-1)![0]).toBe('2089-12-26 12:00:00');
+});
+
+dbIt('resumes ties on a day boundary and looks ahead across empty days without charging the extra row', async () => fixture(async ({ add, run, base }) => {
+  await add(1, '2089-12-26 12:00:00');
+  await add(2, '2090-01-05 11:59:59');
+  await add(3, '2090-01-05 12:00:00');
+  await add(4, '2090-01-05 12:00:00');
+  await add(5, '2090-01-10 11:59:59');
+  const first = await run();
+  expect(first.results.map(row => row.pk)).toEqual([base + 5, base + 4]);
+  expect(first.status).toBe('incomplete');
+  expect(first.budget?.reserved).toBe(2);
+  const second = await run();
+  expect(second.results.map(row => row.pk)).toEqual([base + 3, base + 2]);
+  expect(second.status).toBe('incomplete');
+  const last = await run();
+  expect(last.results.map(row => row.pk)).toEqual([base + 1]);
+  expect(last.status).toBe('complete');
+  expect(last.budget?.reserved).toBe(5);
+}));
