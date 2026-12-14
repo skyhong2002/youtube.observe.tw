@@ -20,8 +20,11 @@ function Terms({terms,date}:{terms:string[];date?:string}){
 }
 function dailyHref(date:string,search:Search){
     const condition=typeof search.condition==="string"&&/^[a-zA-Z0-9_-]{1,40}$/.test(search.condition)&&search.condition!=="all"?"/"+search.condition:"";
+    const query=new URLSearchParams();
+    if(typeof search.daily==="string"&&/^\d+$/.test(search.daily))query.set("daily",search.daily);
+    if(typeof search.snapshot==="string"&&/^[a-f0-9]{64}$/.test(search.snapshot))query.set("snapshot",search.snapshot);
     const topic=typeof search.topic==="string"&&/^[a-zA-Z0-9_:-]{1,100}$/.test(search.topic)?"#topic-"+search.topic:"";
-    return `/ai/days/${date}${condition}${topic}`;
+    return `/ai/days/${date}${condition}${query.size?"?"+query.toString():""}${topic}`;
 }
 
 export function ChannelEventBoard({data,meta,path,search}:{
