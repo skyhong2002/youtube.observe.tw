@@ -213,6 +213,53 @@ it('scans sparse windows in contiguous one-day statements, keeping the 5s deadli
   expect(slices.at(-1)![0]).toBe('2089-12-26 12:00:00');
 });
 
+function candidateFixture(scan: (from: string, until: string, limit: number) => unknown[]) {
+  const snapshot = { id: 'candidate-timeout', source: SOURCE, terms: [], matchingRule: 'youtube-quality-v2' };
+  const db = { query: async (sql: string, params: unknown[]) => {
+    if (sql.includes('SELECT snapshot')) return [[{ snapshot: JSON.stringify(snapshot) }]];
+    if (sql.includes('FROM urt_video v')) return [scan(String(params[0]), String(params[1]), Number(params.at(-1)))];
+    return [[]];
+  } } as unknown as Connection;
+  return continueRecentMatching(db, { ...input, execute: false, version: snapshot.id }, now, async () => {});
+}
+
+it('splits only the slow day, scanning newest first and sharing one lookahead', async () => {
+  const slices: unknown[][] = [];
+  const result = await candidateFixture((from, until, limit) => {
+    slices.push([from, until, limit]);
+    if (slices.length === 1) throw { errno: 1969, sqlState: '70100' };
+    if (slices.length === 2) return [{ pk: 3, publishedAt: from }];
+    return [{ pk: 2, publishedAt: from }, { pk: 1, publishedAt: from }];
+  });
+  expect(slices).toEqual([
+    ['2090-01-09 12:00:00', '2090-01-10 12:00:00', 3],
+    ['2090-01-10 00:00:00', '2090-01-10 12:00:00', 3],
+    ['2090-01-09 12:00:00', '2090-01-10 00:00:00', 2],
+  ]);
+  expect(result.status).toBe('incomplete');
+  expect(result.results.map(row => row.pk)).toEqual([3, 2]);
+});
+
+it('bounds timeout splits across the entire batch and keeps other errors terminal', async () => {
+  for (const [errno, expected] of [[1969, 5], [1213, 1]]) {
+    let attempts = 0;
+    const error = await candidateFixture(() => {
+      attempts++;
+      throw Object.assign(new Error('sensitive input'), { errno, sqlState: '70100', sql: 'sensitive SQL' });
+    }).catch(e => e);
+    expect(attempts).toBe(expected);
+    expect(error).toMatchObject({ stage: 'recent-candidates', errno, sqlState: '70100' });
+    expect(error.stack + JSON.stringify(error)).not.toContain('sensitive');
+  }
+  let scans = 0;
+  await expect(candidateFixture((from, until) => {
+    scans++;
+    if (Date.parse(until + 'Z') - Date.parse(from + 'Z') === 86_400_000) throw { errno: 1969 };
+    return [];
+  })).rejects.toMatchObject({ errno: 1969 });
+  expect(scans).toBe(5 * 3 + 1); // Five recovered days, then fail without further retries.
+});
+
 dbIt('resumes ties on a day boundary and looks ahead across empty days without charging the extra row', async () => fixture(async ({ add, run, base }) => {
   await add(1, '2089-12-26 12:00:00');
   await add(2, '2090-01-05 11:59:59');
@@ -230,4 +277,35 @@ dbIt('resumes ties on a day boundary and looks ahead across empty days without c
   expect(last.results.map(row => row.pk)).toEqual([base + 1]);
   expect(last.status).toBe('complete');
   expect(last.budget?.reserved).toBe(5);
+}));
+
+dbIt('resumes after a MariaDB timeout without rereading newer videos or double charging ties', async () => fixture(async ({ db, add, run, base }) => {
+  await add(1, '2090-01-09 13:00:00');
+  await add(2, '2090-01-09 13:00:00');
+  const first = await run({ limit: 1 });
+  expect(first.results.map(r => r.pk)).toEqual([base + 2]);
+  expect(first.status).toBe('incomplete');
+  // This late arrival ahead of the cursor belongs to the next window.
+  await add(3, '2090-01-10 11:00:00');
+  const ranges: string[][] = [];
+  const resumed = new Proxy(db, { get(target, key) {
+    if (key === 'query') return async (query: string, params: unknown[]) => {
+      if (query.includes('FROM urt_video v')) {
+        ranges.push([String(params[0]), String(params[1])]);
+        if (ranges.length === 1) return target.query('SET STATEMENT max_statement_time=0.01 FOR SELECT SLEEP(0.2)');
+      }
+      return target.query(query, params as never);
+    };
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  const second = await run({ limit: 1 }, new Date(+now + 60_000), resumed);
+  expect(second.results.map(r => r.pk)).toEqual([base + 1]);
+  expect(second.status).toBe('complete');
+  expect(second.budget?.reserved).toBe(2);
+  expect(ranges.slice(0, 3)).toEqual([
+    ['2090-01-09 12:00:00', '2090-01-10 12:00:00'],
+    ['2090-01-09 12:00:00', '2090-01-10 00:00:00'],
+    ['2090-01-08 12:00:00', '2090-01-09 12:00:00'],
+  ]);
 }));

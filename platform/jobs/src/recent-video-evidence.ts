@@ -14,6 +14,10 @@ export const RECENT_VIDEO_EVIDENCE_COMMAND = 'videos:match:recent';
 export const RECENT_CHECKPOINT = 'recent-window-v1';
 export const recentCheckpointKey=(version?:string)=>version===undefined?RECENT_CHECKPOINT:'recent-candidate-'+createHash('sha256').update(version).digest('hex');
 const DAY = 86_400_000, REFRESH_MS = 10 * 60_000;
+// Up to 15 daily queries plus two extra statements per split. This caps
+// server-side scan time at 125s per batch within the runner's 240s window.
+const MAX_CANDIDATE_SPLITS = 5;
+const MIN_SLICE_MS = 60 * 60_000;
 /** Schema 3 windows span 15 Taipei days so the prior seven-day comparison period stays
  * matched too; schema 1/2 checkpoints keep their recorded seven-day bounds. */
 const WINDOW_DAYS = 15, windowDays = (schemaVersion: 1|2|3) => schemaVersion === 3 ? WINDOW_DAYS : 7;
@@ -92,19 +96,35 @@ async function save(db: Connection, key: string, status: string, value: unknown)
 async function checkpoint(db: Connection, value: RecentCheckpoint,key:string) {
   await save(db, key, value.completedAt ? 'completed' : 'running', value);
 }
-// Most rows already have evidence. Bound each scan even when LIMIT cannot
-// stop it early. These are Taipei wall-clock strings with no DST transitions.
+// Host timers only retain the tail of stderr. Keep safe identifiers at the
+// end of the exception and never attach the driver's SQL, message or cause.
+function candidateFailure(error: unknown) {
+  const { errno, sqlState, code } = record(error) ? error : {};
+  const safeCode = errno === 1969 ? 'ER_STATEMENT_TIMEOUT' :
+    typeof code === 'string' && /^(?:ER_|PROTOCOL_|E)[A-Z0-9_]{1,60}$/.test(code) ? code : 'UNKNOWN';
+  const safeErrno = Number.isSafeInteger(errno) ? errno : undefined;
+  const safeState = typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState) ? sqlState : undefined;
+  const detail = [safeCode, safeErrno === undefined ? undefined : `errno=${safeErrno}`, safeState === undefined ? undefined : `sqlState=${safeState}`].filter(Boolean).join(' ');
+  return Object.assign(new Error(`Recent matching candidate scan failed (${detail})`), {
+    stage: 'recent-candidates',
+    errno: safeErrno,
+    sqlState: safeState,
+    code: safeCode,
+  });
+}
+
+// Do arithmetic on the Taipei wall-clock labels without applying a second offset.
+const wallTime = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 async function recentCandidates(db: Connection, state: RecentCheckpoint, take: number) {
   const rows: RowDataPacket[] = [];
-  let until = state.windowUntil;
-  while (until > state.windowFrom && rows.length <= take) {
-    const yesterday = new Date(Date.parse(until.replace(' ', 'T') + 'Z') - DAY).toISOString().slice(0, 19).replace('T', ' ');
-    const from = yesterday < state.windowFrom ? state.windowFrom : yesterday;
-    const cursor = state.cursor;
-    if (!cursor || cursor.publishedAt >= from) {
-      // Keep the tie-breaker in the slice containing the cursor. Older slices
-      // already precede it. One extra row across all slices determines "more".
-      const resume = cursor && cursor.publishedAt < until ? cursor : null;
+  const { cursor } = state;
+  let splits = 0;
+  async function scan(start: number, end: number): Promise<void> {
+    const from = wallTime(start), until = wallTime(end);
+    // Recheck both constraints after each split, including ties at the midpoint.
+    if (rows.length > take || (cursor && cursor.publishedAt < from)) return;
+    const resume = cursor && cursor.publishedAt < until ? cursor : null;
+    try {
       // Check newer exact-ID copies globally, even outside this day. Only
       // unchanged markers for the same vocabulary and rule skip the budget.
       const [batch] = await db.query<RowDataPacket[]>(`SET STATEMENT max_statement_time=5 FOR SELECT v.pk,v.u_id,v.videoId,v.title,v.description,v.mtime,v.publishedAt FROM urt_video v
@@ -114,8 +134,19 @@ async function recentCandidates(db: Connection, state: RecentCheckpoint, take: n
      AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY SHA2(CONCAT('[',JSON_QUOTE(COALESCE(v.title,'')),',',JSON_QUOTE(COALESCE(v.description,'')),']'),256))
     ORDER BY v.publishedAt DESC,v.pk DESC LIMIT ?`, [from, until, ...(resume ? [resume.publishedAt, resume.publishedAt, resume.pk] : []), state.vocabularyVersion, MATCH_RULE, take + 1 - rows.length]);
       rows.push(...batch);
+    } catch (error) {
+      const failure = candidateFailure(error);
+      if (failure.code !== 'ER_STATEMENT_TIMEOUT' || splits >= MAX_CANDIDATE_SPLITS || end - start < 2 * MIN_SLICE_MS) throw failure;
+      splits++;
+      const midpoint = start + (end - start) / 2;
+      await scan(midpoint, end);
+      await scan(start, midpoint);
     }
-    until = from;
+  }
+  const first = Date.parse(state.windowFrom.replace(' ', 'T') + 'Z');
+  const last = Date.parse(state.windowUntil.replace(' ', 'T') + 'Z');
+  for (let end = last; end > first && rows.length <= take; end -= DAY) {
+    await scan(Math.max(first, end - DAY), end);
   }
   return rows;
 }
