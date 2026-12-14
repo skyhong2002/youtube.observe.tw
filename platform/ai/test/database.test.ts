@@ -26,7 +26,7 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
   for(let i=0;i<6;i++)await db.query("INSERT INTO urt_video(u_id,videoId,title,publishedAt,ctime,viewCount,id,channelId,thumbnails,channelTitle,playlistId,position,description) VALUES(?,?,?,?,?,?,'fixture','fixture','','fixture','fixture',0,'')",[uid,`AIAAAAAAAA${i}`,'測試標題'+i,from,from,100-i]);
  });
  afterAll(async()=>{if(db){await cleanup();await db.end();}});
- const provider={complete:async(p:Plan)=>({requestedModel:'sky-quality',model:'actual-provider',usage:{total_tokens:10},content:JSON.stringify({events:(p.source as {videoId:string}[]).slice(0,3).map((v,i)=>event(v.videoId,i))})})};
+ const provider={complete:async(p:Plan)=>({requestedModel:p.input.kind==='channel'?'sky-fast':'sky-quality',model:'actual-provider',usage:{total_tokens:10},content:JSON.stringify({events:(p.source as {videoId:string}[]).slice(0,3).map((v,i)=>event(v.videoId,i))})})};
  const options={execute:true,assertAuthorized:()=>{},provider,modelAlias:'sky-quality'};
  it('preview makes no provider call; denied execute writes nothing',async()=>{
   let called=0;expect(await runAi(db,input,{...options,execute:false,provider:{complete:async()=>{called++;throw Error();}}})).toMatchObject({mode:'dry-run',sourceCount:6,writes:0});expect(called).toBe(0);
@@ -103,7 +103,7 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
   const clear=async()=>{await db.query('DELETE FROM urt_video WHERE publishedAt=? AND u_id IN (?,?,?)',[from,...ids]);await db.query("DELETE FROM urt_channel WHERE youtube_id LIKE 'PIPE-RECOVERY-%'");await db.query('DELETE FROM urt_channel_ai WHERE date_from=? AND user_token=?',[from,'AI_TEST']);await db.query('DELETE FROM urt_ai_date WHERE date_from=? AND user_token=?',[from,'AI_TEST']);};
   await clear();try{
    for(const [i,id] of ids.entries()){await db.query('INSERT INTO urt_channel(u_id,ctime,youtube_id,title) VALUES(?,?,?,?)',[id,from,'PIPE-RECOVERY-'+id,'Recovery '+id]);for(let n=0;n<10;n++)await db.query("INSERT INTO urt_video(u_id,videoId,title,publishedAt,ctime,viewCount,id,channelId,thumbnails,channelTitle,playlistId,position,description) VALUES(?,?,'fixture',?,?,10,'fixture','fixture','','fixture','fixture',0,'')",[id,'RCV'+i+'AAAAAA'+n,from,from]);}
-   let failedOnce=false;const fake={complete:async(request:any)=>{const p=request as Plan;if(p.input.channelId===350&&!failedOnce){failedOnce=true;throw Error('transient');}const events=p.input.kind==='daily'?Array.from({length:5},(_,i)=>({標題:'Daily '+i,媒體事件:(p.source as any[]).map(s=>({媒體:s.title,事件:[s.events[0].事件]}))})):Array.from({length:3},(_,i)=>({...event((p.source as any[])[i*2].videoId,i),videoId:[(p.source as any[])[i*2].videoId,(p.source as any[])[i*2+1].videoId]}));return {requestedModel:'sky-quality',model:'fake',usage:null,content:JSON.stringify({events})};}};
+   let failedOnce=false;const fake={complete:async(request:any)=>{const p=request as Plan;if(p.input.channelId===350&&!failedOnce){failedOnce=true;throw Error('transient');}const events=p.input.kind==='daily'?Array.from({length:5},(_,i)=>({標題:'Daily '+i,媒體事件:(p.source as any[]).map(s=>({媒體:s.title,事件:[s.events[0].事件]}))})):Array.from({length:3},(_,i)=>({...event((p.source as any[])[i*2].videoId,i),videoId:[(p.source as any[])[i*2].videoId,(p.source as any[])[i*2+1].videoId]}));return {requestedModel:p.input.kind==='channel'?'sky-fast':'sky-quality',model:'fake',usage:null,content:JSON.stringify({events})};}};
    const result=await runDailyPipeline(db,{kind:'daily',from,to,condition:'all',userToken:'AI_TEST'},{...options,provider:fake,callLimit:5,assertAuthorized:()=>{}});expect(result.status).toBe('partial_failure');expect(result.rows.filter((r:any)=>r.workflow==='ai.daily').every((r:any)=>r.status==='failed'&&r.reason==='channel_ai_incomplete')).toBe(true);
    let regenerated=false;const sourceDb=new Proxy(db,{get(target,property){if(property==='query')return (statement:string,params:any[])=>statement.startsWith('SELECT c.u_id,n.tags')?Promise.resolve([CHANNEL_IDS.map(u_id=>({u_id,tags:'[102]'})),[]]):db.query(statement,params);const value=Reflect.get(target,property);return typeof value==='function'?value.bind(target):value;}});
    await runCatchup(sourceDb,{date:day,userToken:'AI_TEST'},{...options,retryFailed:true,callLimit:5,assertAuthorized:()=>{},provider:{complete:async(p)=>{if((p as Plan).input.channelId===268)regenerated=true;return fake.complete(p);}},refreshSource:async()=>{await db.query('UPDATE urt_video SET title=? WHERE u_id=? AND publishedAt=?',['refreshed source text',268,from]);return {complete:true,completedChannelIds:[...CHANNEL_IDS],details:{executionKey:'source-refresh-test'}};}});expect(regenerated).toBe(false);
@@ -142,7 +142,7 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
  it('a deleted projection during update remains validated and replays without another inference',async()=>{
   await db.query('UPDATE urt_video SET title=? WHERE u_id=? AND videoId=?',['CAS race source',uid,'AIAAAAAAAA0']);let raced=false;
   const wrapped=new Proxy(db,{get(target,property){if(property==='execute')return async(statement:string,params:any[])=>{if(statement.startsWith('UPDATE urt_channel_ai SET')&&!raced){raced=true;await db.query('UPDATE urt_channel_ai SET del_flag=1 WHERE u_id=?',[uid]);}return db.execute(statement,params);};const value=Reflect.get(target,property);return typeof value==='function'?value.bind(target):value;}});
-  try{await expect(runAi(wrapped,input,options)).rejects.toThrow('projection target changed');const p=await planAi(db,input);const [rows]=await db.query<RowDataPacket[]>('SELECT status FROM ts_ai_runs WHERE input_sha256=?',[sourceIdentity(p,'sky-quality')]);expect(rows[0]!.status).toBe('validated');}finally{await db.query('UPDATE urt_channel_ai SET del_flag=NULL WHERE u_id=?',[uid]);}
+  try{await expect(runAi(wrapped,input,options)).rejects.toThrow('projection target changed');const p=await planAi(db,input);const [rows]=await db.query<RowDataPacket[]>('SELECT status FROM ts_ai_runs WHERE input_sha256=?',[sourceIdentity(p,'sky-fast')]);expect(rows[0]!.status).toBe('validated');}finally{await db.query('UPDATE urt_channel_ai SET del_flag=NULL WHERE u_id=?',[uid]);}
   expect(await runAi(db,input,{...options,provider:{complete:async()=>{throw Error('must replay validated result');}}})).toMatchObject({status:'published'});
  });
 
@@ -153,7 +153,7 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
   }
  });
  it('scheduled malformed output retries after cooldown with a three-completion ceiling',async()=>{
-  const invalidInput={...input,userToken:'AI_TEST_INVALID'};let calls=0;const invalid={complete:async()=>{calls++;return {requestedModel:'sky-quality',model:'fake',usage:null,content:'{"events":[]}'};}};
+  const invalidInput={...input,userToken:'AI_TEST_INVALID'};let calls=0;const invalid={complete:async()=>{calls++;return {requestedModel:'sky-fast',model:'fake',usage:null,content:'{"events":[]}'};}};
   await expect(runAi(db,invalidInput,{...options,scheduledRecovery:true,provider:invalid})).rejects.toThrow('valid event count');await expect(runAi(db,invalidInput,{...options,scheduledRecovery:true,provider:invalid})).rejects.toThrow('retryFailed');expect(calls).toBe(2);for(let n=0;n<2;n++){await db.query("UPDATE ts_ai_runs SET updated_at='2020-01-01 00:00:00' WHERE input_json LIKE '%AI_TEST_INVALID%'");await expect(runAi(db,invalidInput,{...options,scheduledRecovery:true,provider:invalid})).rejects.toThrow('valid event count');}await db.query("UPDATE ts_ai_runs SET updated_at='2020-01-01 00:00:00' WHERE input_json LIKE '%AI_TEST_INVALID%'");await expect(runAi(db,invalidInput,{...options,scheduledRecovery:true,provider:invalid})).rejects.toThrow('retryFailed');expect(calls).toBe(6);
  });
  it('authorization revoked after budget reservation creates no journal before dispatch',async()=>{let reserved=false;const target={...input,userToken:'AI_TEST_PREFLIGHT'};await expect(runAi(db,target,{...options,reserveCall:()=>{reserved=true;},assertAuthorized:()=>{if(reserved)throw Error('revoked');}})).rejects.toThrow('revoked');const [rows]=await db.query<RowDataPacket[]>("SELECT COUNT(*) n FROM ts_ai_runs WHERE input_json LIKE '%AI_TEST_PREFLIGHT%'");expect(rows[0]!.n).toBe(0);});
@@ -182,12 +182,12 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('AI real MariaDB isolated workflow
   const fake={complete:async()=>{
     calls++;
     const events=[{...event(videoId,0),人物:['王小明'],人物評價:[tone]},event('AIAAAAAAAA1',1),event('AIAAAAAAAA2',2)];
-    return {requestedModel:'sky-quality',model:'fixture',usage:null,content:JSON.stringify({events})};
+    return {requestedModel:'sky-fast',model:'fixture',usage:null,content:JSON.stringify({events})};
   }};
   const result=await runAi(db,target,{...options,provider:fake});
   expect(result).toMatchObject({status:'published'});
   const [rows]=await db.query<RowDataPacket[]>(`SELECT r.input_json, r.result_json AS journal, a.result_json AS projection FROM ts_ai_runs r JOIN urt_channel_ai a ON r.target_pk=a.pk WHERE r.run_id=?`,[result.runId]);
-  expect(JSON.parse(rows[0].input_json).version).toBe('yt-ai-v3-title-tone');
+  expect(JSON.parse(rows[0].input_json)).toMatchObject({model:'sky-fast',version:'yt-ai-v4-perspective-title-tone'});
   expect(rows[0].projection).toBe(rows[0].journal);
   expect(JSON.parse(rows[0].projection)[0].人物評價).toEqual([{...tone,版本:'title-tone-v1',標題雜湊:createHash('sha256').update(title).digest('base64url')}]);
   for(const missingOnly of [false,true])expect(await runAi(db,target,{...options,missingOnly,provider:fake})).toMatchObject({status:'unchanged'});

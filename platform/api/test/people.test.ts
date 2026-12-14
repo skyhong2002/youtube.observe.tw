@@ -6,12 +6,33 @@ import type {Reader, Row} from '../src/db/client.js';
 import {channelComparison, channelInsights, peopleReport, personReport} from '../src/reports/people.js';
 import {BadQuery} from '../src/reports/query.js';
 import {personLabel} from '../../shared/people.js';
+import {eventPerspective} from '../../shared/ai-perspective.js';
 
 const query = {date:'2026-12-13',days:'3'};
 const a = 'AbCdEfg1234', b = 'abcdEfg1234', c = 'CcCdEfg1234';
 const title = '人物甲交出亮眼成績';
 const rating = {人物:'人物甲',videoId:a,態度:'正面',信心:'中',判斷依據:'標題肯定',原文:title,版本:'title-tone-v1',標題雜湊:createHash('sha256').update(title).digest('base64url')};
 const event = {事件:'成果公布',人物:['人物甲','人物甲','人物乙','無','警方'],videoId:[a,a,b,c,'unknown_123','bad'],分類:'政治',角度:'偏臺灣',陣營:'民進黨',人物評價:[rating]};
+
+it('keeps the raw snapshot while separating quoted views, non-party events and missing evidence', async () => {
+    const base = {category:'天然災害',title:'甘肅規模5.8地震造成死傷',description:'房屋倒塌並展開搜救',angle:'無法判斷',camp:'無法判斷'};
+    expect(eventPerspective(base)).toMatchObject({angle:'事實報導',camp:'不涉及政黨',focus:'地震災情',derived:true});
+    for (const title of ['政府救災引發爭議','指示地震救災','地震後遊行','暖化可能帶來地震','資訊不足']) {
+        expect(eventPerspective({...base,title})).toMatchObject({angle:'無法判斷',camp:'無法判斷',derived:false});
+    }
+    expect(eventPerspective({...base,category:'政治',title:'某黨人士表示應停止攻擊'})).toMatchObject({angle:'引述說法',camp:'引述說法'});
+    expect(eventPerspective({...base,angle:'引述說法',camp:'泛藍'})).toMatchObject({angle:'引述說法',camp:'引述說法',derived:true});
+    expect(eventPerspective({...base,focus:'目前只有初報'})).toMatchObject({derived:false});
+    const {reader}=fixture([source(1,[
+        {事件:base.title,描述:base.description,分類:base.category,角度:base.angle,陣營:base.camp,videoId:[a]},
+        {事件:'驗票',描述:'公布結果',分類:'選舉',角度:'事實報導',陣營:'泛綠',陣營依據:'',報導焦點:'票數差距',videoId:[b]}
+    ])]);
+    const result=await channelInsights(reader,1,{...query,camp:'不涉及政黨',angle:'事實報導'});
+    expect(result.timeline).toMatchObject([{title:base.title,angle:base.angle,camp:base.camp}]);
+    expect(result.camps.map(c=>c.label).sort()).toEqual(['不涉及政黨','無法判斷'].sort());
+    expect((await channelComparison(reader,query)).channels[0].camps).toEqual(result.camps);
+    expect((await channelInsights(reader,1,{...query,camp:'無法判斷'})).timeline).toMatchObject([{focus:'票數差距',camp:'泛綠',campEvidence:''}]);
+});
 function source(pk:number, events:unknown, id = 1, date='2026-12-13') {
     return {pk,u_id:id,channelTitle:'測試頻道'+id,ai_type:'model',date_from:date+' 00:00:00',date_to:date+' 23:59:59',data_type:'oneday',user_token:'CLI',ctime:date+' 19:00:00',result_json:JSON.stringify(events)};
 }

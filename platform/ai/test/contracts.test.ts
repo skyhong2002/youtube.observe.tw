@@ -3,11 +3,32 @@ import {derivedBusinessLock} from '../src/derived-runner.js';
 import {laravelAiLock} from '../../shared/ai-business-key.js';
 import { describe,it,expect } from 'vitest';
 import { normalizeInput,eventSchema,validateResult,type Plan } from '../src/contracts.js';
+import {perspectiveAngles,perspectiveCamps} from '../../shared/ai-perspective.js';
 import { conditionSql } from '../src/planner.js';
 import { GatewayProvider } from '../src/provider.js';
 const event=(ids=['ABCDEFGHIJ1'])=>({事件:'事件一',描述:'來源描述',角度:'無法判斷',陣營:'無法判斷',分類:'新聞',關鍵字:[],人物:[],地名:[],類型:[],videoId:ids});
 const plan=():Plan=>({input:normalizeInput({kind:'channel',channelId:1,from:'2026-10-10 00:00:00',to:'2026-10-10 23:59:59'}),table:'urt_channel_ai',key:{},source:[{pk:'1',u_id:1,videoId:'ABCDEFGHIJ1',title:'title',publishedAt:'2026-10-10 00:00:00',viewCount:'1'}],sourceCount:1,omitted:0,bounds:{min:1,max:4},prompt:'source',schema:eventSchema('channel',{min:1,max:4}),blocked:null});
 describe('AI contracts',()=>{
+ it('uses closed perspective labels for channel output and keeps focus grounded',()=>{
+  const p=plan();
+  const result={events:[{...event(),報導焦點:'房屋損毀',角度:'事實報導',陣營:'不涉及政黨'}]};
+  expect(validateResult(JSON.stringify(result),p)[0]).toMatchObject({報導焦點:'房屋損毀',角度:'事實報導',陣營:'不涉及政黨'});
+  expect((eventSchema('channel',{min:1,max:4}) as any).properties.events.items.properties.角度.enum).toEqual([...perspectiveAngles]);
+  expect((eventSchema('channel',{min:1,max:4}) as any).properties.events.items.properties.陣營.enum).toEqual([...perspectiveCamps]);
+  const invalid={...result.events[0],角度:'偏向某國'};
+  expect(()=>validateResult(JSON.stringify({events:[invalid]}),p)).toThrow('valid event count');
+ });
+ it('preserves original claims and verifies the full title from the event source',()=>{
+  const p=plan(),row={...event(),角度:'台灣',陣營:'泛綠',陣營依據:'本台支持民進黨'};
+  const check=(title:string)=>validateResult(JSON.stringify({events:[row]}),{...p,source:[{pk:'1',u_id:1,videoId:'ABCDEFGHIJ1',title,publishedAt:p.input.from,viewCount:'1'}]})[0];
+  for (const title of ['本台沒有支持民進黨','本台支持民進黨？','本台支持民進黨，網傳不實','本台支持國民黨','來賓表示本台支持民進黨','民進黨支持度上升']) {
+   expect(check(title)).toMatchObject({陣營:'泛綠',陣營依據:''});
+  }
+  expect(check('本台支持民進黨')).toMatchObject({陣營:'泛綠',陣營依據:'本台支持民進黨'});
+  const prose={...event(),角度:'兩地災情與傷亡',陣營:'未表態'};
+  expect(validateResult(JSON.stringify({events:[prose]}),{...p,schema:eventSchema('hourly',p.bounds)})).toEqual([prose]);
+  expect(validateResult(JSON.stringify({events:[{...event(),報導焦點:'測'.repeat(81)}]}),p)).toEqual([event()]);
+ });
  it('matches six actual PHP AiBusinessKeyLock vectors including distinct event/period key shapes',()=>{const vectors=JSON.parse(readFileSync(new URL('./laravel-lock-vectors.json',import.meta.url),'utf8'));for(const v of vectors)expect(laravelAiLock(v.table,v.key)).toBe(v.lock);expect(derivedBusinessLock({table:'urt_ai_event',key:{...vectors[3].key,user_token:'CLI'}})).toBe(vectors[3].lock);expect(derivedBusinessLock({table:'urt_ai_period',key:{date_from:'2026-10-09',date_to:'2026-10-10',condition_type:'all',user_token:'CLI'}})).toBe(vectors[4].lock);expect(derivedBusinessLock({table:'urt_mayor_person_ai',key:vectors[5].key})).toBe(vectors[5].lock);});
  it('matches Laravel lowercased PAD SPACE PHP Unicode lock encoding',()=>{expect(laravelAiLock(' URT_AI_EVENT ',{prompt_type:'Summary ',event_name:'台灣 AI 😀  ',condition_type:'ALL',aipk:42})).toBe('ytb:ai:232111457167a4f5c28df4ac01ed84e223011184e174b6259734e050');});
  it('rejects invalid calendar and unbounded periods',()=>{expect(()=>normalizeInput({...plan().input,from:'2026-02-30 00:00:00'})).toThrow();expect(()=>normalizeInput({...plan().input,limit:1001})).toThrow();});
@@ -15,7 +36,7 @@ describe('AI contracts',()=>{
  it('requires exact daily media-event lineage',()=>{const p=plan();p.input.kind='daily';p.source=[{pk:'1',u_id:1,title:'甲',events:[event()]},{pk:'2',u_id:2,title:'乙',events:[event()]}];const result={events:[{標題:'同一事件',媒體事件:[{媒體:'甲',事件:['事件一']},{媒體:'乙',事件:['事件一']}]}]};expect(validateResult(JSON.stringify(result),p)[0]).toEqual({標題:'同一事件',媒體事件:{甲:['事件一'],乙:['事件一']}});result.events[0]!.媒體事件[1]!.事件=['不存在'];expect(()=>validateResult(JSON.stringify(result),p)).toThrow('valid event count');});
  it('preserves explicit versus implicit hourly conditions',()=>{const p={...plan().input,kind:'hourly' as const};expect(conditionSql(p).params).toEqual(['%[31]%','%[41]%']);expect(conditionSql({...p,condition:'all'}).params).toEqual(['%[102]%']);});
  it('requires aliases and sanitizes provider failures',async()=>{expect(()=>new GatewayProvider({OPENAI_MODEL:'claude-opus-5-5',OPENAI_API_KEY:'test'})).toThrow('alias');await expect(new GatewayProvider({OPENAI_API_KEY:'test'},async()=>new Response('secret',{status:401})).complete(plan())).rejects.toThrow('AI gateway HTTP 401');});
- it('rejects truncated output and sends structured alias request',async()=>{const sent:any[]=[];const provider=new GatewayProvider({OPENAI_API_KEY:'test'},async(_url,init)=>{sent.push(JSON.parse(String(init!.body)));return Response.json({choices:[{finish_reason:'length',message:{content:'{}'}}]});});await expect(provider.complete(plan())).rejects.toThrow('incomplete');expect(sent[0].model).toBe('sky-quality');expect(sent[0].max_completion_tokens).toBe(4096);expect(sent[0].response_format.json_schema.strict).toBe(true);expect([...new Set(sent.map(b=>b.model))]).toEqual(['sky-quality','sky-quality-fallback','sky-fast']);});
+ it('rejects truncated output and sends structured alias request',async()=>{const sent:any[]=[];const provider=new GatewayProvider({OPENAI_API_KEY:'test'},async(_url,init)=>{sent.push(JSON.parse(String(init!.body)));return Response.json({choices:[{finish_reason:'length',message:{content:'{}'}}]});});await expect(provider.complete(plan())).rejects.toThrow('incomplete');expect(sent[0].model).toBe('sky-fast');expect(sent[0]).not.toHaveProperty('max_completion_tokens');expect(sent[0].response_format.json_schema.strict).toBe(true);expect([...new Set(sent.map(b=>b.model))]).toEqual(['sky-fast']);});
  it('accepts legacy hourly default and rejects ignored channel conditions',()=>{expect(normalizeInput({kind:'hourly',from:plan().input.from,to:plan().input.to}).userToken).toBe('cli');expect(()=>normalizeInput({...plan().input,condition:'all'})).toThrow('does not accept');});
  it('requires strict root and preserves grounded shared-source topics',()=>{expect(()=>validateResult(JSON.stringify([event()]),plan())).toThrow();const p=plan();p.input.kind='daily';p.source=[{pk:'1',u_id:1,title:'甲',events:[event()]},{pk:'2',u_id:2,title:'乙',events:[event()]}];const refs=[{媒體:'甲',事件:['事件一']},{媒體:'乙',事件:['事件一']}];expect(validateResult(JSON.stringify({events:[{標題:'甲題',媒體事件:refs},{標題:'乙題',媒體事件:refs}]}),p)).toHaveLength(2);});
 
@@ -34,16 +55,17 @@ describe('AI contracts',()=>{
   expect(()=>new GatewayProvider({...env,OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://user:pw@x.test/v1'})).toThrow('Invalid AI gateway URL');
  });
  it('retries with sky-quality-fallback only after every gateway reports capacity',async()=>{
+  const daily={...plan(),input:{kind:'daily'}};
   const env={OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://primary.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://mini.test:8318/v1'};
   let sent:string[]=[];
   const capacity=async(_url:unknown,init?:RequestInit)=>{const model=JSON.parse(String(init!.body)).model;sent.push(model);return model==='sky-quality'?new Response('overloaded',{status:sent.length%2?502:503}):Response.json({model:'gpt-6.1-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]});};
-  const result=await new GatewayProvider(env,capacity as typeof fetch,async()=>{}).complete(plan());
+  const result=await new GatewayProvider(env,capacity as typeof fetch,async()=>{}).complete(daily);
   expect(sent).toEqual([...Array(6).fill('sky-quality'),'sky-quality-fallback']);
   expect(result).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality-fallback',model:'gpt-6.1-sol',gateway:'primary.test'});
-  sent=[];await expect(new GatewayProvider({...env,OPENAI_FALLBACK_MODEL:''},capacity as typeof fetch,async()=>{}).complete(plan())).rejects.toThrow('transient');expect(sent).toHaveLength(6);
-  sent=[];await expect(new GatewayProvider(env,async(_u,init)=>{sent.push(JSON.parse(String(init!.body)).model);return new Response('',{status:429});},async()=>{}).complete(plan())).rejects.toThrow('HTTP 429');expect(new Set(sent)).toEqual(new Set(['sky-quality']));
+  sent=[];await expect(new GatewayProvider({...env,OPENAI_FALLBACK_MODEL:''},capacity as typeof fetch,async()=>{}).complete(daily)).rejects.toThrow('transient');expect(sent).toHaveLength(6);
+  sent=[];await expect(new GatewayProvider(env,async(_u,init)=>{sent.push(JSON.parse(String(init!.body)).model);return new Response('',{status:429});},async()=>{}).complete(daily)).rejects.toThrow('HTTP 429');expect(new Set(sent)).toEqual(new Set(['sky-quality']));
   expect(()=>new GatewayProvider({...env,OPENAI_FALLBACK_MODEL:'gpt-6.1-sol'})).toThrow('fallback');
-  const ok=await new GatewayProvider(env,async()=>Response.json({model:'gpt-6.2-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]}),async()=>{}).complete(plan());
+  const ok=await new GatewayProvider(env,async()=>Response.json({model:'gpt-6.2-sol',choices:[{finish_reason:'stop',message:{content:'{}'}}]}),async()=>{}).complete(daily);
   expect(ok).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-quality'});
  });
  it('exhausts transient retries but does not retry 401 or ambiguous network failures',async()=>{let calls=0;await expect(new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_GATEWAY_FALLBACK_BASE_URLS:''},async()=>{calls++;return new Response('',{status:504});},async()=>{}).complete(plan())).rejects.toThrow('transient');expect(calls).toBe(3);calls=0;await expect(new GatewayProvider({OPENAI_API_KEY:'test'},async()=>{calls++;throw Error('secret');},async()=>{}).complete(plan())).rejects.toThrow('outcome unknown');expect(calls).toBe(1);});

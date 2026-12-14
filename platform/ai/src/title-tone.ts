@@ -30,7 +30,6 @@ export const titleToneSchema = {
   items:{type:'object',properties:fields,required:Object.keys(fields),additionalProperties:false},
 };
 export const titleToneInstruction = [
-  '角度請用台灣、中國、美國、中立或無法判斷，陣營請用泛藍、泛綠、泛白、泛紅、中立或無法判斷。只根據標題有明確證據的報導視角判讀，不能從地名、人物或媒體名稱推斷。',
   '人物評價只分析媒體標題對特定人物的措辭。逐片核對每個具名人物，只列同一事件的 videoId 和人物，姓名須在該標題逐字出現。無符合資料用空陣列。',
   '原文請直接摘錄含人名、判斷依據及上下文的連續標題文字，不改字、不加省略號。禁止根據頻道、黨派、事件好壞、人物本人的立場或影片內容猜測。',
   '標題肯定為正面，標題批評為負面，事實陳述為中立，褒貶並陳為混合。轉述或引言（含他人批評或讚許）、反問、歸屬不明或證據不足一律無法判斷，信心低。',

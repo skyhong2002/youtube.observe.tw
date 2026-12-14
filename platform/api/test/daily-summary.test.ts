@@ -48,3 +48,15 @@ it('treats 旺中 as the network of channels also tagged 中視 or 中時',()=>{
  expect(channelNetwork(1006,channelTagIds('[13][12][53][89][3][96][102]'),'中視新聞')).toEqual({key:'tag:53',name:'旺中'});
  expect(channelNetwork(5,[],'某台')).toEqual({key:'channel:5',name:'某台'});
 });
+
+it('counts explicit aliases once and ignores party mentions, unsupported claims and geographic prose',()=>{
+ const sources=new Map([
+  [1,row(11,[{事件:'甲',角度:'偏臺灣角度',陣營:'泛綠',videoId:['Summary0001']}])],
+  [2,row(12,[{事件:'乙',角度:'中國使館回應台灣',陣營:'民進黨與國民黨交鋒',videoId:['Summary0002']}])],
+  [3,row(13,[{事件:'丙',角度:'引述說法',陣營:'泛藍',videoId:['Summary0003']}])],
+  [4,row(14,[{事件:'丁',角度:'事實報導',陣營:'泛綠',陣營依據:'',videoId:['Summary0004']}])],
+ ]);
+ const topics=buildTopics(5,JSON.stringify([{標題:'議題',媒體事件:{一:['甲'],二:['乙'],三:['丙'],四:['丁']}}]),new Map([[1,'一'],[2,'二'],[3,'三'],[4,'四']]),sources);
+ summarizeTopics(topics,sources,new Map());
+ expect(topics[0]!.summary).toMatchObject({angle:{taiwan:1,china:0},camp:{dpp:1,kmt:0}});
+});

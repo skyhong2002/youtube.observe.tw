@@ -1,3 +1,4 @@
+import {eventPerspective,perspectiveLabel} from '../../shared/ai-perspective.js';
 import type { Connection,RowDataPacket,ResultSetHeader } from 'mysql2/promise';
 import { canonicalHash as hash } from '../../shared/ai-business-key.js';
 import { loadDailySource,dailyLock,type DailySource } from './daily-source.js';
@@ -30,8 +31,9 @@ export async function projectTopics(db:Connection,source:DailySource,dataCapacit
   for(const m of topic.media){
    const e=m.event,n=e.videoId.length;
    videoMap[String(m.u_id)]=[...new Set([...(videoMap[String(m.u_id)]??[]),...e.videoId])];
-   for(const k of ['台灣','中國'])if(e.角度.includes(k))add(angle,k,n);
-   for(const k of ['民進黨','國民黨'])if(e.陣營.includes(k))add(camp,k,n);
+   const perspective=eventPerspective({title:e.事件,description:e.描述,category:e.分類,angle:e.角度,camp:e.陣營,focus:e.報導焦點,campEvidence:e.陣營依據}),view=perspectiveLabel(perspective.angle,'angle'),party=perspectiveLabel(perspective.camp,'camp');
+   if(view==='台灣'||view==='中國')add(angle,view,n);
+   if(party==='泛藍'||party==='泛綠')add(camp,party==='泛綠'?'民進黨':'國民黨',n);
    e.關鍵字.forEach(k=>{add(keywords,k);add(keywordCount,k,n);});e.人物.forEach(k=>add(people,k));e.地名.forEach(k=>add(places,k));
    const raw=String(tags.find(t=>Number(t.u_id)===m.u_id)!.tags??'');for(const match of raw.matchAll(/\[(\d+)\]/g))add(taxonomy,match[1]!,n);
   }

@@ -98,7 +98,8 @@ describe('channel title tone evidence',()=>{
     });
     await gateway.complete(p);
     expect(sent).toHaveLength(1);
-    expect(sent[0].max_completion_tokens).toBe(16000);
+    expect(sent[0].model).toBe('sky-fast');
+    expect(sent[0]).not.toHaveProperty('max_completion_tokens');
     expect(sent[0].response_format.json_schema.schema.properties.events.items.required).toContain('人物評價');
     expect(JSON.stringify(eventSchema('hourly',bounds))).not.toContain('人物評價');
     const dailyDb={query:async(sql:string)=>[sql.includes('COUNT(')?[{n:1}]:[

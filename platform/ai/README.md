@@ -74,10 +74,26 @@ valid event work. Re-running reuses completed immutable inputs. Each event has
 summary, people and media variants. Empty fact/opinion arrays are valid when
 source evidence is insufficient. Mayor/person coverage uses an intentionally different, factual-only contract: AI selects verbatim source quotations containing the named person, byte-exact video references are validated, and counts/limitations are generated deterministically. Strategy, political persuasion, risk/action advice and inferred support are absent. Defaults match the old city= taipei, yesterday in Taipei, token=CLI, target limit=10, call limit=10; comma-separated configured people are supported. At most eight videos from local title/description literal matches are shown. Initial selection uses view ranking; subsequent runs pin the journaled selection (including validated or failed attempts) unless matching video count or selected text availability changes. View/comment updates do not spend another completion, and original observed counters remain frozen with the journal. New matching-video counts are part of identity, so changed source coverage creates a new revision. Views/comments are cumulative observed snapshots, missing counts remain null, and names may have homonyms. The 2026-05-28 city/person configuration is versioned. This safe replacement intentionally omits legacy weighted category/related-keyword caches and candidate-tailored strategic output.
 
+## Channel perspectives
+
+Channel generation uses only `sky-fast` across gateways. The input journal,
+provider metadata and idempotency hash use this alias. Daily synthesis and
+hourly reports retain their existing routing.
+
+Channel reports separate the story focus, reporting angle and party framing.
+The journal keeps the original labels. For a named camp the validator saves
+the full matching title in `陣營依據`, or an empty string if no cited title
+explicitly endorses that camp. The display excludes unsupported endorsements
+and separates attributed speech from multi-sided reporting. The evidence
+field is absent on older snapshots, which retain their original contract.
+A narrow display rule can identify concrete nonpolitical topics in older
+summaries. Event details disclose the source values whenever labels change.
+
 ## Person-level headline evidence
 
-The `yt-ai-v3-title-tone` channel request adds `人物評價` to the event schema in
-the same provider call. Each retained `title-tone-v1` record carries an event
+The `yt-ai-v4-perspective-title-tone` channel request adds closed `角度` and `陣營`
+labels plus a short `報導焦點` to the event schema. It also adds `人物評價` to the
+same provider call. Each retained `title-tone-v1` record carries an event
 person, exact video ID, contiguous title excerpt containing that name, a server-computed SHA-256 digest of the complete title, tone,
 confidence and a reason. The channel row and immutable journal retain model
 provenance. Daily grouping and hourly contracts keep their v2 identity.
@@ -114,8 +130,8 @@ inputs reuses the journal.
 
 ## Provider and recovery
 
-The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and alias `sky-quality`.
-When `sky-quality` answers 502/503 (Codex capacity or a gateway cooldown) on every
+The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and the default alias `sky-quality`.
+For workflows that start on the default alias, when `sky-quality` answers 502/503 (Codex capacity or a gateway cooldown) on every
 gateway, the provider repeats the pass once with `sky-quality-fallback` (`gpt-6.1-sol`
 on the same Codex accounts). 429 and 504 never trigger it. Runs keep `requestedModel`
 `sky-quality`, so input hashes and alias checks are unchanged; `model` records the
@@ -123,7 +139,7 @@ model that answered and `servedAlias` the alias used. `OPENAI_FALLBACK_MODEL=` (
 turns it off.
 It uses `max_completion_tokens`, low reasoning effort and strict object schema.
 Daily minima are bounded by available source pair counts, so two sources with
-one event each do not force five invented topics. The channel token budget scales from 4096 to 16000 with source size. Daily synthesis uses 12288. Unsupported string schema
+one event each do not force five invented topics. Channel requests use `sky-fast` without an explicit `max_completion_tokens` cap. Daily synthesis uses 12288. Unsupported string schema
 constraints are removed from the outbound schema while local validators enforce
 text length and exact IDs. A synthetic request through the actual local gateway
 passed the same channel schema and validator on 2026-10-12; no YouTube or

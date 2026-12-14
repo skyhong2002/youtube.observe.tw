@@ -29,6 +29,8 @@ export interface ChannelEventDetail {
     title: string;
     description: string;
     category: string;
+    focus?: string;
+    campEvidence?: string;
     angle: string;
     camp: string;
     people: string[];

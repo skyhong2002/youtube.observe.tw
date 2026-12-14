@@ -4,7 +4,7 @@ import { canonicalHash as hash,aiBusinessKey,laravelAiLock } from '../../shared/
 import type { Connection,RowDataPacket,ResultSetHeader } from 'mysql2/promise';
 import { promptVersion,validateResult,type Input,type Plan,type Video } from './contracts.js';
 import { planAi } from './planner.js';
-import { RetryableProviderError,type Provider } from './provider.js';
+import { FAST_ALIAS,RetryableProviderError,type Provider } from './provider.js';
 export function sourceIdentity(plan:Plan,model:string,version:string=promptVersion(plan.input.kind)){return aiSourceHash(plan,model,version);}
 const now=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace('T',' ');
 export interface RunOptions { execute:boolean; assertAuthorized:()=>void; provider:Provider; modelAlias:string; retryFailed?:boolean; scheduledRecovery?:boolean; missingOnly?:boolean; sourceCapture?:unknown; reserveCall?:()=>void }
@@ -16,6 +16,7 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
   let plan=await planAi(db,input);
   if(!options.execute)return {mode:'dry-run',workflow:`ai.${input.kind}`,sourceCount:plan.sourceCount,omitted:plan.omitted,blocked:plan.blocked,externalCalls:0,writes:0};
   if(options.modelAlias!=='sky-quality')throw new Error('AI model alias required');
+  const modelAlias=input.kind==='channel'?FAST_ALIAS:options.modelAlias;
   const businessKey=aiBusinessKey(plan.table,plan.key); const lock=laravelAiLock(plan.table,plan.key);
   const [locks]=await db.query<RowDataPacket[]>('SELECT GET_LOCK(?,0) acquired',[lock]);
   if(Number(locks[0]?.acquired)!==1)throw new Error('AI business key is locked');
@@ -29,12 +30,12 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
       const [scopes]=await db.query<RowDataPacket[]>("SELECT input_json FROM ts_ai_runs WHERE workflow='ai.hourly' AND (business_key_sha256=? OR target_pk=?) AND status IN ('published','validated') ORDER BY updated_at DESC LIMIT 1",[businessKey,current[0]?.pk??null]);
       if(scopes[0]){const priorInput=JSON.parse(String(scopes[0].input_json)).plan.input;if((priorInput.condition===undefined)!==(plan.input.condition===undefined))throw new Error('hourly_scope_conflict');}
     }
-    const inputJson=JSON.stringify({version:promptVersion(plan.input.kind),model:options.modelAlias,plan,sourceCapture:options.sourceCapture??null});
-    const sourceHash=sourceIdentity(plan,options.modelAlias);runId=hash({businessKey,sourceHash});
+    const inputJson=JSON.stringify({version:promptVersion(plan.input.kind),model:modelAlias,plan,sourceCapture:options.sourceCapture??null});
+    const sourceHash=sourceIdentity(plan,modelAlias);runId=hash({businessKey,sourceHash});
     const [prior]=await db.query<RowDataPacket[]>('SELECT * FROM ts_ai_runs WHERE run_id=?',[runId]);
     let result:string|null=null, providerMeta:string|null=null;
     if(prior[0]){
-      if(sourceIdentity(JSON.parse(String(prior[0].input_json)).plan,options.modelAlias)!==sourceHash)throw new Error('AI immutable input mismatch');
+      if(sourceIdentity(JSON.parse(String(prior[0].input_json)).plan,modelAlias)!==sourceHash)throw new Error('AI immutable input mismatch');
       if(prior[0].result_json){result=String(prior[0].result_json);providerMeta=String(prior[0].provider_json);}
       else if(!options.retryFailed&&!canRecoverScheduled(prior[0],options.scheduledRecovery))throw new Error('Previous AI attempt is incomplete; explicit retryFailed required');
     }
@@ -48,7 +49,7 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
       for(let attempt=1;;attempt++){
         workflowShutdownSignal().throwIfAborted();
         completion=await options.provider.complete(plan);
-        if(completion.requestedModel!==options.modelAlias)throw new Error('Provider alias differs from immutable request');
+        if(completion.requestedModel!==modelAlias)throw new Error('Provider alias differs from immutable request');
         try{validated=validateResult(completion.content,plan);break;}catch(error){if(attempt>=VALIDATION_ATTEMPTS)throw error;}
       }
       result=JSON.stringify(validated);
@@ -58,10 +59,10 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
     }
     options.assertAuthorized();
     const [owners]=await db.query<RowDataPacket[]>('SELECT IS_USED_LOCK(?)=CONNECTION_ID() owned',[lock]);if(Number(owners[0]?.owned)!==1)throw new Error('AI writer lock lost');
-    const fresh=await verifySelectedSource(db,plan);if(sourceIdentity(fresh,options.modelAlias)!==sourceHash)throw new Error('AI source changed during generation');
+    const fresh=await verifySelectedSource(db,plan);if(sourceIdentity(fresh,modelAlias)!==sourceHash)throw new Error('AI source changed during generation');
     const keys=Object.keys(plan.key),values=Object.values(plan.key);
     const [existing]=await db.query<RowDataPacket[]>(`SELECT pk,result_json,ai_type FROM ${plan.table} WHERE ${legacyKeyPredicate(plan.key)} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`,values);
-    const aiType=provenanceModel(providerMeta,options.modelAlias);
+    const aiType=provenanceModel(providerMeta,modelAlias);
     const projection:Record<string,string|number>={...plan.key,mtime:now(),ai_type:aiType,result_json:result};
     if(plan.table==='urt_ai_date')projection.channel_id=JSON.stringify(Object.fromEntries((plan.source as {title:string;u_id:number}[]).map(s=>[String(s.u_id),s.title])));
     let targetPk=existing[0]?.pk;

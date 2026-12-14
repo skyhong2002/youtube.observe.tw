@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {eventPerspective} from "../../../../shared/ai-perspective";
 import {ChannelAvatar} from "../ChannelAvatar";
 import type {PeopleEvent, ToneEvidence} from "../../../../shared/people";
 import {count} from "@/lib/format";
@@ -30,6 +31,7 @@ export function PeopleEventCard({event, person, days, date}: {event: PeopleEvent
     const range = queryString({date, days: days?.toString()});
     const supporting = event.videos.filter(v => videoIdPattern.test(v.videoId));
     const evidence = event.evidence.filter(e => (!person || e.name === person) && supporting.some(v => v.videoId === e.videoId));
+    const {angle,camp,focus,derived} = eventPerspective(event);
     const others = event.people.filter(name => name !== person);
     const href = safeReportHref(event.href);
     return <article className="space-y-2 py-5 [overflow-wrap:anywhere]">
@@ -48,8 +50,10 @@ export function PeopleEventCard({event, person, days, date}: {event: PeopleEvent
         </h3>
         {event.description && <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{event.description}</p>}
         {!person && <div className={"flex flex-wrap gap-x-4 gap-y-1 "+minor}>
-            {event.angle && <span>報導角度 · {event.angle}</span>}
-            {event.camp && <span>陣營描述 · {event.camp}</span>}
+            {focus && <span>報導焦點 · {focus}</span>}
+            {angle && <span>報導角度 · {angle}</span>}
+            {camp && <span>陣營描述 · {camp}</span>}
+            {derived && <span>查看事件可核對原始判讀</span>}
         </div>}
         {others.length > 0 && <div className="flex flex-wrap items-center gap-1.5">
             <span className={minor}>{person ? "同一事件" : "提及人物"}</span>

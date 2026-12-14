@@ -50,3 +50,11 @@ test("weekly, empty, mismatched, unsafe or partially upgraded reports use the ex
     assert.equal(list(report,"/channels/39/ai"),null);
     assert.equal(list(report,"/ai/days"),null);
 });
+
+test('daily list preserves the model focus and marks adjusted attributions',()=>{
+    const data=list({...report,rows:[{...row,focus:'各方對選務的說明',angle:'多方並陳',camp:'泛綠',campEvidence:''}]});
+    assert.ok(data);
+    const html=renderToStaticMarkup(createElement(ChannelDailyList,{list:data}));
+    assert.match(html,/報導焦點.*各方對選務的說明.*報導角度.*多方並陳.*陣營描述.*多方並陳.*核對原始判讀/);
+    assert.doesNotMatch(html,/泛綠/);
+});

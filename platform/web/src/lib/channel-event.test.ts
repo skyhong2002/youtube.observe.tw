@@ -50,3 +50,10 @@ test('only verified videos show expandable, attributed tone evidence',()=>{
     assert.match(html,/人物甲 · 標題語氣正面 · 信心高.*人物甲完成交通改善.*標題肯定 · title-tone-v1/);
     assert.doesNotMatch(html,/不應呈現/);
 });
+
+test('discloses original labels and separates the reported focus from the camp',()=>{
+    const html=render({...event,title:'甘肅地震',category:'災害',description:'多棟房屋倒塌',angle:'無法判斷'},{});
+    assert.match(html,/查看原始判讀.*報導角度 · 無法判斷.*陣營描述 · 無法判斷.*報導焦點.*地震災情.*事實報導.*不涉及政黨/);
+    const quoted=render({...event,focus:'轉述提名疑慮',angle:'引述說法',camp:'泛藍',campEvidence:''},{});
+    assert.match(quoted,/標題未明確表態.*陣營描述 · 泛藍.*轉述提名疑慮.*陣營描述<.*引述說法/);
+});

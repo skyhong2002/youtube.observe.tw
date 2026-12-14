@@ -1,6 +1,7 @@
 import type {AiDaysData,TopicRow,TopicSummary} from '../contracts.js';
 import type {Row} from '../db/client.js';
 import {channelTopics,type ChannelTopic} from './channel-ai-shapes.js';
+import {eventPerspective,perspectiveLabel} from '../../../shared/ai-perspective.js';
 import {channelNetwork} from '../../../shared/channel-networks.js';
 /** Party tags on urt_count.tags, as the Laravel daily page read them: [4] 泛綠, [3] 泛藍. */
 const GREEN_TAG=4,BLUE_TAG=3;
@@ -35,10 +36,11 @@ export function summarizeTopics(topics:TopicRow[],sources:Map<number,Row>,tags:M
    for(const p of e.people)people.set(p,(people.get(p)??0)+1);
    const list=items(e.channelId),match=(e.source.itemIndex===undefined?undefined:list[e.source.itemIndex])??list.find(t=>t.title===e.event);
    if(match){
-    if(match.angle.includes('台灣'))summary.angle.taiwan+=videos;
-    if(match.angle.includes('中國'))summary.angle.china+=videos;
-    if(match.camp.includes('民進黨'))summary.camp.dpp+=videos;
-    if(match.camp.includes('國民黨'))summary.camp.kmt+=videos;
+    const perspective=eventPerspective(match),angle=perspectiveLabel(perspective.angle,'angle'),camp=perspectiveLabel(perspective.camp,'camp');
+    if(angle==='台灣')summary.angle.taiwan+=videos;
+    if(angle==='中國')summary.angle.china+=videos;
+    if(camp==='泛綠')summary.camp.dpp+=videos;
+    if(camp==='泛藍')summary.camp.kmt+=videos;
    }
    const channelTags=tags.get(e.channelId)??[];
    if(channelTags.includes(GREEN_TAG))summary.party.green+=videos;

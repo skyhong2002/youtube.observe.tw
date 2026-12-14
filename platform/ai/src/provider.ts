@@ -44,11 +44,13 @@ export class GatewayProvider implements Provider {
   }
   async complete(plan:ProviderRequest):Promise<Completion>{
     const mayor=plan.input.kind==='mayor'&&!plan.qualityOnly;
-    const requestedModel=mayor?FAST_ALIAS:this.model;
-    const aliases=mayor?[FAST_ALIAS,this.model]:[this.model];
-    if(this.fallbackModel){
+    // Channel generation is pinned to sky-fast across all gateways, including retries.
+    const channel=plan.input.kind==='channel';
+    const requestedModel=channel||mayor?FAST_ALIAS:this.model;
+    const aliases=channel?[FAST_ALIAS]:mayor?[FAST_ALIAS,this.model]:[this.model];
+    if(!channel && this.fallbackModel){
       aliases.push(this.fallbackModel);
-      // Every workflow ends on the API-billed fast route once both subscription aliases are out of capacity.
+      // Other workflows end on the API-billed fast route once both subscription aliases are out of capacity.
       if(!mayor&&!plan.qualityOnly)aliases.push(FAST_ALIAS);
     }
     for(const alias of aliases){
@@ -79,9 +81,7 @@ export class GatewayProvider implements Provider {
     const endpoint=base.toString().replace(/\/$/,'')+'/chat/completions';
     // The OpenAI-compatible gateway rewrites max_completion_tokens into the
     // unsupported max_tokens for Luna. Keep the response size and schema limits.
-    // Channel responses now include bounded person/video evidence in this same call.
-    const channelBudget=Math.min(16000,4096+Math.max(0,(plan.sourceCount??0)-10)*120);
-    const budget=alias===FAST_ALIAS?{}:{max_completion_tokens:plan.input.kind==='daily'?12288:plan.input.kind==='channel'?channelBudget:16000};
+    const budget=alias===FAST_ALIAS?{}:{max_completion_tokens:plan.input.kind==='daily'?12288:16000};
     const instructions=alias===FAST_ALIAS?FAST_INSTRUCTIONS[plan.input.kind]:undefined;
     const prompt=instructions?instructions+'\n'+plan.prompt:plan.prompt;
     let response:Response|undefined;let attempts=0;
