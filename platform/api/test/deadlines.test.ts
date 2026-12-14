@@ -5,6 +5,25 @@ import { createReader } from '../src/db/client.js';
 import { assertTestDatabaseUrl } from '../../shared/test-database.js';
 const url = process.env.TEST_DATABASE_URL ? assertTestDatabaseUrl(process.env.TEST_DATABASE_URL) : undefined;
 describe.skipIf(!url)('MariaDB bounded reader deadlines', () => {
+    it('reuses small statements but releases large variable-length lists on the same connection', async () => {
+        const reader = createReader(url, undefined, { connectionLimit: 1 });
+        const prepares = async () => {
+            const [row] = await reader.rows(sql`SELECT CONNECTION_ID() AS id, VARIABLE_VALUE AS n
+                FROM information_schema.SESSION_STATUS WHERE VARIABLE_NAME = 'COM_STMT_PREPARE'`);
+            return { id: row!.id, count: Number(row!.n) };
+        };
+        const lookup = (length: number) => reader.rows(sql`SELECT 1 AS found WHERE 42 IN (${sql.join(
+            Array.from({ length }, (_, i) => sql`${i}`), sql`,`
+        )})`);
+        try {
+            const start = await prepares();
+            for (const size of [64, 64, 65, 65, 5000, 5000, 64]) {
+                expect(await lookup(size)).toEqual([{ found: 1 }]);
+            }
+            // One small prepare and four uncached prepares, with no reconnect.
+            expect(await prepares()).toEqual({ id: start.id, count: start.count + 5 });
+        } finally { await reader.close(); }
+    });
     it('cancels slow SQL on the server and can query again afterward', async () => {
         const reader = createReader(url, { acquireMs: 1000, statementMs: 50 });
         try {
