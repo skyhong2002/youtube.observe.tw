@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { accessSync, constants, statSync } from 'node:fs';
 
 const role = process.argv[2] ?? 'web';
 if (!['web', 'worker', 'scheduler'].includes(role)) throw new Error('Runtime role must be web, worker or scheduler');
@@ -11,7 +11,13 @@ const uiEntry = process.env.RUNTIME_UI_ENTRY ? [process.env.RUNTIME_UI_ENTRY] : 
 const GATEWAY_RESTART_LIMIT = Number(process.env.RUNTIME_GATEWAY_RESTART_LIMIT ?? 5);
 const GATEWAY_RESTART_WINDOW_MS = 10 * 60_000;
 const GATEWAY_RESTART_BASE_MS = Number(process.env.RUNTIME_GATEWAY_RESTART_BASE_MS ?? 1000);
-const gatewayNodeOptions = ['--max-old-space-size=512', '--heapsnapshot-near-heap-limit=1', `--diagnostic-dir=${process.env.RUNTIME_DIAGNOSTIC_DIR ?? tmpdir()}`].join(' ');
+// Heap snapshots can be hundreds of MB. Write them only to a dedicated writable
+// directory (a host volume in production); never to /tmp, which is a small tmpfs.
+const diagnosticDir = process.env.RUNTIME_DIAGNOSTIC_DIR ?? '/var/lib/youtube-board/diagnostics';
+function writableDirectory(path) {
+  try { if (!statSync(path).isDirectory()) return false; accessSync(path, constants.W_OK); return true; } catch { return false; }
+}
+const gatewayNodeOptions = ['--max-old-space-size=512', ...(writableDirectory(diagnosticDir) ? ['--heapsnapshot-near-heap-limit=1', `--diagnostic-dir=${diagnosticDir}`] : [])].join(' ');
 const children = new Set();
 const termSent = new Set();
 function terminate(child) { termSent.add(child); child.kill('SIGTERM'); }

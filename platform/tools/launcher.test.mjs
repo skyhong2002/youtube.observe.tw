@@ -57,6 +57,13 @@ test('a crashed gateway is respawned alone while the ui keeps running', async ()
   assert.ok(opts.includes(`--diagnostic-dir=${f.dir}`));
 });
 
+test('without a writable diagnostic directory the gateway runs without heap snapshots', async () => {
+  const f = fixtures();
+  const result = await run(f, { FIXTURE_CRASHES: '0', RUNTIME_DIAGNOSTIC_DIR: join(f.dir, 'missing') }, ev => ev.some(e => e.event === 'fixture-gateway'));
+  const opts = result.events.find(e => e.event === 'fixture-gateway').nodeOptions;
+  assert.equal(opts, '--max-old-space-size=512');
+});
+
 test('repeated gateway crashes still stop the task so Swarm replaces it', async () => {
   const f = fixtures();
   const result = await run(f, { FIXTURE_CRASHES: '100', RUNTIME_GATEWAY_RESTART_LIMIT: '2' });
