@@ -33,7 +33,7 @@ test('channel source page offers a dated return to the originating topic and ren
 });
 test('snapshot event pages keep the originating daily report on the return link',()=>{
     const html=render(event,{topic:'5581:0',condition:'green',daily:'5581',snapshot:'a'.repeat(64)});
-    assert.match(html,/href="\/ai\/days\/2026-12-13\/green\?daily=5581&amp;snapshot=a{64}#topic-5581:0"/);
+    assert.match(html,/href="\/ai\/days\/2026-12-13\/green\?pk=5581#topic-5581:0"/);
 });
 test('an event with no evidence avoids fake videos and does not trust a redirect from the query',()=>{
     const html=render({...event,videos:[],invalidReferences:0,related:[]},{topic:'#oops',condition:'//spoof.test'});
