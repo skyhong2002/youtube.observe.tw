@@ -25,7 +25,7 @@ test('daily topics keep summary rows with a nonzero side, but load no YouTube pl
  assert.match(html,/aria-label="播放影片：甲台 - 颱風路徑"/);
  assert.match(html,/href="https:\/\/www\.youtube\.com\/watch\?v=AbCdEfGh123"/);
  // Within a shown row, a zero side stays printed but greyed.
- assert.match(html,/<span class="whitespace-nowrap text-zinc-400 dark:text-zinc-500">泛藍媒體 0 則<\/span>/);
+ assert.match(html,/<span class="whitespace-nowrap text-zinc-600 dark:text-zinc-400">泛藍媒體 0 則<\/span>/);
  assert.match(html,/<span class="whitespace-nowrap">泛綠媒體 7 則<\/span>/);
 });
 
@@ -46,4 +46,23 @@ test('an empty day names the day and condition and offers the previous day and a
  assert.match(html,/2026-10-20 「泛綠」條件還沒有整理好的跨頻道議題/);
  assert.match(html,/href="\/ai\/days\/2026-10-19\/green"/);
  assert.match(html,/href="\/ai\/days\/2026-10-20"[^>]*>改看全部媒體/);
+});
+
+test('each linked channel opens the cited event, with snapshot or original fallback index, and people lead to profiles',()=>{
+ const e=topic.evidence[0]!,runId='a'.repeat(64);
+ const snapshot={...topic,id:'5581:0',summary:{...topic.summary!,people:[{term:'人物甲',count:2}]},
+    evidence:[{...e,event:'天氣 & 交通',source:{...e.source,snapshotRunId:runId}}],
+    unresolvedReferences:[{channelTitle:'未核對頻道',event:'未核對事件'}]};
+ const regrouped={...topic,id:'derived-2026-10-20-green-0',grouping:'source-signals' as const,dailyId:0,
+    evidence:[{...e,source:{...e.source,itemIndex:0}}]};
+ const html=render(createElement(AiDailyBoard,{data:day([snapshot,regrouped],{condition:'green'}),dated:true}));
+ const links=[...html.matchAll(/<a [^>]*href="(\/channels\/1\/ai\/days\?[^"]+)"[^>]*>(.*?)<\/a>/g)];
+ assert.equal(links.length,2);
+ for (const link of links) assert.match(link[2],/甲台.*看事件.*查看頻道事件/);
+ const queries=links.map(m=>Object.fromEntries(new URL(m[1].replaceAll('&amp;','&'),'https://example.org').searchParams));
+ assert.deepEqual(queries[0],{pk:'1',event:'天氣 & 交通',daily:'5581',snapshot:runId,topic:'5581:0',condition:'green'});
+ assert.deepEqual(queries[1],{pk:'1',event:'颱風路徑',item:'0',topic:'derived-2026-10-20-green-0',condition:'green'});
+ assert.ok(html.includes('href="/people/'+encodeURIComponent('人物甲')+'?date=2026-10-20"'));
+ assert.match(html,/未核對頻道.*來源尚未核對/);
+ assert.doesNotMatch(html,/href="\/channels\/1"/);
 });

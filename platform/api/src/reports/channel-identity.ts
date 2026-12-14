@@ -11,5 +11,5 @@ export async function readChannelIdentity(reader:Reader,id:number):Promise<Chann
  const active=row.flag_del==null||Number(row.flag_del)<1;
  return {id,title:text(row.title),status:active?'active':'archived',profileAvailable:active};
 }
-export const channelHistoryPaths=new Set(['videos','comments','cloud','trends','ai','ai/days','people','prompt'].map(child=>'/channels/:id/'+child));
+export const channelHistoryPaths=new Set(['videos','comments','cloud','trends','ai','ai/days','people','insights','prompt'].map(child=>'/channels/:id/'+child));
 export function channelIdentityCoverage(channel:ChannelIdentity){return {channelId:channel.id,channelTitle:channel.title,channelStatus:channel.status,channelProfileAvailable:channel.profileAvailable};}

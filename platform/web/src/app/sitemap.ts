@@ -5,7 +5,7 @@ import {SITE_ORIGIN} from '@/lib/site';
  * inventory; request/build time is not a truthful content modification date. */
 const publicPaths = [
  '/', '/videos', '/channels', '/tags', '/keywords', '/vocabulary',
- '/groups', '/mayor', '/ai/days', '/ai/hours', '/ai/periods', '/ai/aspects',
+ '/groups', '/people', '/mayor', '/ai/days', '/ai/hours', '/ai/periods', '/ai/aspects',
  '/live/current', '/live/channels', '/live/hours', '/live/tags',
  '/live/periods', '/live/trends/daily', '/compare/titles', '/about', '/observe',
  // Exact public API docs page only; /api/* (status, v1, private) stays out.

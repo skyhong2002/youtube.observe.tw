@@ -1,0 +1,159 @@
+import {createHash} from 'node:crypto';
+import {describe, expect, it, vi} from 'vitest';
+import {MySqlDialect} from 'drizzle-orm/mysql-core';
+import type {SQL} from 'drizzle-orm';
+import type {Reader, Row} from '../src/db/client.js';
+import {channelComparison, channelInsights, peopleReport, personReport} from '../src/reports/people.js';
+import {BadQuery} from '../src/reports/query.js';
+import {personLabel} from '../../shared/people.js';
+
+const query = {date:'2026-12-13',days:'3'};
+const a = 'AbCdEfg1234', b = 'abcdEfg1234', c = 'CcCdEfg1234';
+const title = '人物甲交出亮眼成績';
+const rating = {人物:'人物甲',videoId:a,態度:'正面',信心:'中',判斷依據:'標題肯定',原文:title,版本:'title-tone-v1',標題雜湊:createHash('sha256').update(title).digest('base64url')};
+const event = {事件:'成果公布',人物:['人物甲','人物甲','人物乙','無','警方'],videoId:[a,a,b,c,'unknown_123','bad'],分類:'政治',角度:'偏臺灣',陣營:'民進黨',人物評價:[rating]};
+function source(pk:number, events:unknown, id = 1, date='2026-12-13') {
+    return {pk,u_id:id,channelTitle:'測試頻道'+id,ai_type:'model',date_from:date+' 00:00:00',date_to:date+' 23:59:59',data_type:'oneday',user_token:'CLI',ctime:date+' 19:00:00',result_json:JSON.stringify(events)};
+}
+
+function fixture(rows:Row[], checks?:Row[], videos?:Row[]) {
+    const dialect = new MySqlDialect(), calls:string[]=[];
+    const reader: Reader = {
+        close:async () => {},
+        async rows<T extends Row>(query: SQL) {
+            const {sql,params} = dialect.sqlToQuery(query);
+            calls.push(sql);
+            if (sql.includes('JOIN (SELECT MAX(pk)')) return rows.map(r=>({...r,bytes:Buffer.byteLength(String(r.result_json))})) as unknown as T[];
+            if (sql.includes('NOT EXISTS')) return rows.filter(r => params.includes(r.pk)) as T[];
+            if (sql.includes('published_before')) return (checks ?? rows.map(r => ({pk:r.pk,published:1,pending:0,published_before:1}))) as T[];
+            if (sql.includes('FROM urt_video')) return (videos ?? [{videoId:a,u_id:1,title},{videoId:b,u_id:1,title:'人物乙出席活動'},{videoId:c,u_id:2,title:'另一頻道'}]) as T[];
+            if (sql.includes('FROM urt_channel WHERE')) return [{u_id:1,title:'測試頻道1'}] as unknown as T[];
+            throw new Error('Unexpected query');
+        }
+    };
+    return {reader,calls};
+}
+
+describe('person and channel reports', () => {
+    it('joins evidence to exact channel/video/person, dedupes repeated references across topics and distinguishes missing days from zero',async () => {
+        const {reader} = fixture([
+            source(5,[event,{...event,事件:'記者會',人物:['人物甲'],videoId:[a]}]),
+            source(4,[{事件:'相關發展',人物:['人物甲'],videoId:[c]}],2),
+            source(1,[{事件:'其他事件',人物:['人物乙']}],1,'2026-12-11')
+        ]);
+        const ranking = await peopleReport(reader,{...query,limit:'1'});
+        expect(ranking).toMatchObject({total:2,coverage:{channels:2,observedDays:2,unresolvedVideos:3},ranking:[{name:'人物甲',events:3,videos:3,channels:2,tones:{正面:1,負面:0}}]});
+        expect(ranking.ranking[0].trend.map(t => t.videos)).toEqual([0,null,3]);
+        expect(ranking.ranking[0].trend.map(t => t.tones?.正面 ?? null)).toEqual([0,null,1]);
+        expect((await peopleReport(reader,{...query,q:'乙'})).ranking.map(r=>r.name)).toEqual(['人物乙']);
+        const result = await personReport(reader,'人物甲',{...query,channelId:'1',tone:'正面',offset:'1'});
+        expect(result).toMatchObject({events:3,total:2,timeline:[{title:'記者會',model:'model',evidence:[{videoId:a,name:'人物甲',reason:'標題肯定',excerpt:title}]}]});
+        expect(result.timeline[0].href).toBe('/channels/1/ai/days?pk=5&event='+encodeURIComponent('記者會')+'&item=1');
+        expect(result.media.map(m=>[m.events,m.videos,m.tones.正面])).toEqual([[2,2,1],[1,1,0]]);
+        expect((await personReport(reader,'人物乙',{...query,tone:'正面'})).timeline).toEqual([]);
+    });
+
+    it('removes tone after a title edit even when the excerpt still matches', async () => {
+        const {reader}=fixture([source(1,[event])],undefined,[{videoId:a,u_id:1,title:'對手質疑'+title+'？'}]);
+        const result=await personReport(reader,'人物甲',query);
+        expect(result.timeline[0].videos).toHaveLength(1);
+        expect(result.timeline[0].evidence).toEqual([]);
+        expect(result.tones.正面).toBe(0);
+    });
+
+    it('withholds changed, malformed, pending, and diverged analyses; never treats unverified legacy tone as evidence',async () => {
+        const {reader} = fixture([
+            source(1,[event]),source(2,[event],2),source(3,[event],3),source(4,{},4),source(5,[{人物:['未知']}],5)
+        ],[
+            {pk:1,published:0},{pk:2,pending:1},{pk:3,published_before:1},{pk:4,published:1},{pk:5,published:1}
+        ]);
+        const result=await personReport(reader,'人物甲',query);
+        expect(result.coverage).toMatchObject({sources:1,withheldSources:4});
+        expect(result.timeline).toMatchObject([{evidence:[]}]);
+        expect(result.tones.無法判斷).toBe(0);
+    });
+
+    it('drops unsupported, ambiguous, title-changed and contradictory attributions',async () => {
+        const ratings = [
+            {...rating,版本:'v2'},{...rating,人物:'不在事件'},{...rating,原文:'人物甲勝出'},
+            {...rating,判斷依據:'標題批評'},{...rating,信心:'低'},{...rating,videoId:b}
+        ];
+        const {reader}=fixture([source(1,[{...event,人物評價:ratings}])]);
+        expect((await personReport(reader,'人物甲',query)).timeline[0].evidence).toEqual([]);
+        const conflict = fixture([source(1,[event,{...event,人物評價:[{...rating,判斷依據:'標題批評',態度:'負面'}]}])]);
+        expect((await personReport(conflict.reader,'人物甲',query)).timeline.every(e=>e.evidence.length===0)).toBe(true);
+        const duplicate = fixture([source(1,[event])],undefined,[{videoId:a,u_id:1,title},{videoId:a,u_id:1,title}]);
+        expect((await personReport(duplicate.reader,'人物甲',query)).videos).toBe(0);
+    });
+
+    it('keeps free-text descriptions distinct from explicit camp labels; timeline filters do not change report totals',async () => {
+        const {reader} = fixture([source(1,[event,{...event,事件:'對照',角度:'比較美國與中國',陣營:'民進黨與國民黨交鋒'},{事件:'天氣'}])]);
+        const result = await channelInsights(reader,1,{...query,camp:'泛綠',angle:'台灣',category:'政治'});
+        expect(result.events).toBe(3);
+        expect(result.timeline.map(e=>e.title)).toEqual(['成果公布']);
+        expect(result.camps.map(s=>s.label).sort()).toEqual(['泛綠','其他描述','無法判斷'].sort());
+        expect(result.angles.map(s=>s.label).sort()).toEqual(['台灣','其他描述','無法判斷'].sort());
+        expect((await channelComparison(reader,query)).channels[0].camps).toEqual(result.camps);
+    });
+
+    it('shares concurrent loads by Reader and period only and reads the next revision on a subsequent request',async () => {
+        const {reader,calls} = fixture([source(1,[event])]);
+        await Promise.all([peopleReport(reader,query),personReport(reader,'人物甲',query),channelComparison(reader,query)]);
+        expect(calls).toHaveLength(4);
+        await peopleReport(reader,query);
+        expect(calls).toHaveLength(8);
+    });
+
+    it('stops before another SQL query after a slow source read',async () => {
+        const {reader,calls} = fixture([source(1,[event])]);
+        const now = vi.spyOn(performance,'now').mockImplementation(() => calls.length ? 10_002 : 1);
+        try {
+            await expect(peopleReport(reader,query)).rejects.toMatchObject({category:'statement-deadline'});
+            expect(calls).toHaveLength(1);
+        } finally {now.mockRestore();}
+    });
+
+    it('bounds concurrent input and releases capacity after the original load fails',async () => {
+        let unblock!: () => void;
+        const release = new Promise<void>(resolve => {unblock=resolve;});
+        let started!: () => void;
+        const reading = new Promise<void>(resolve => {started=resolve;});
+        const dialect = new MySqlDialect();
+        let fail = true;
+        const reader:Reader = {
+            close: async () => {},
+            async rows<T extends Row>(query: SQL) {
+                if (dialect.sqlToQuery(query).sql.includes('JOIN (SELECT MAX(pk)')) {
+                    return Array.from({length:600},(_,i)=>({pk:i,u_id:1,date_from:'2026-11-01',bytes:60_000})) as unknown as T[];
+                }
+                if (fail) {
+                    started();
+                    await release;
+                    throw new Error('read failed');
+                }
+                return [];
+            }
+        };
+        const original = peopleReport(reader,query);
+        await reading;
+        await expect(peopleReport(reader,{...query,days:'28'})).rejects.toMatchObject({category:'pool-admission'});
+        fail=false;
+        unblock();
+        await expect(original).rejects.toThrow('read failed');
+        expect((await peopleReport(reader,query)).coverage.withheldSources).toBe(600);
+    });
+
+    it('rejects unsafe paths, unbounded windows, oversized responses or invalid selections',async () => {
+        const {reader,calls} = fixture([]);
+        for (const name of ['..','a/b','a\\b','\n','?','.', '警方','\ud800']) expect(personLabel(name)).toBe(false);
+        for (const params of [{days:'91'},{limit:'51'},{q:'a'.repeat(101)},{date:'2026-12-32'}]) {
+            await expect(peopleReport(reader,params)).rejects.toBeInstanceOf(BadQuery);
+        }
+        await expect(personReport(reader,'人物甲',{tone:'支持'})).rejects.toBeInstanceOf(BadQuery);
+        await expect(personReport(reader,'人物甲',{channelId:'0'})).rejects.toBeInstanceOf(BadQuery);
+        expect(calls).toHaveLength(0);
+        const huge = fixture(Array.from({length:3601},(_,i)=>source(i+1,[event])));
+        await expect(peopleReport(huge.reader,query)).rejects.toMatchObject({statusCode:422});
+        expect(huge.calls).toHaveLength(1);
+    });
+});

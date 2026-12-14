@@ -1,5 +1,5 @@
 import {workflowShutdownSignal} from '../../shared/shutdown.js';
-export interface ProviderRequest { qualityOnly?:boolean; input: { kind: string }; prompt: string; schema: Record<string,unknown> }
+export interface ProviderRequest { sourceCount?:number; qualityOnly?:boolean; input: { kind: string }; prompt: string; schema: Record<string,unknown> }
 export interface Completion { content:string; model:string; requestedModel:string; usage:unknown; attempts?:number; gateway?:string; servedAlias?:string }
 export interface Provider { complete(plan:ProviderRequest):Promise<Completion> }
 /** Three bounded attempts for known transient HTTP failures. Network outcomes remain uncertain. */
@@ -79,7 +79,9 @@ export class GatewayProvider implements Provider {
     const endpoint=base.toString().replace(/\/$/,'')+'/chat/completions';
     // The OpenAI-compatible gateway rewrites max_completion_tokens into the
     // unsupported max_tokens for Luna. Keep the response size and schema limits.
-    const budget=alias===FAST_ALIAS?{}:{max_completion_tokens:plan.input.kind==='daily'?12288:plan.input.kind==='channel'?4096:16000};
+    // Channel responses now include bounded person/video evidence in this same call.
+    const channelBudget=Math.min(16000,4096+Math.max(0,(plan.sourceCount??0)-10)*120);
+    const budget=alias===FAST_ALIAS?{}:{max_completion_tokens:plan.input.kind==='daily'?12288:plan.input.kind==='channel'?channelBudget:16000};
     const instructions=alias===FAST_ALIAS?FAST_INSTRUCTIONS[plan.input.kind]:undefined;
     const prompt=instructions?instructions+'\n'+plan.prompt:plan.prompt;
     let response:Response|undefined;let attempts=0;

@@ -29,7 +29,7 @@ export default function SectionTabs({
           {tab.label}
         </Link>
       ))}
-      <TabRowScroll />
+      <TabRowScroll key={tabs.find(tab => tab.current)?.href} />
     </nav>
   );
 }

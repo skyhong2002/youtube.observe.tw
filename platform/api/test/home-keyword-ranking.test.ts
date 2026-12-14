@@ -33,7 +33,7 @@ it('combines daily bins before channel decay without resetting saturation at mid
 });
 it('keeps the raw pool immutable while applying authorized platform display exclusions',()=>{
  const raw=[{term_key:'a',term:'YouTube'},{term_key:'b',term:'youtube'},{term_key:'c',term:'沈伯洋'},{term_key:'d',term:'看'}],before=JSON.stringify(raw);
- const d=keywordDisplayMap(raw);expect(d.excluded.sort()).toEqual(['a','b','d']);expect(d.groups.size).toBe(1);expect(JSON.stringify(raw)).toBe(before);expect(d.exclusions.youtubePolicyVersion).toBe('youtube-platform-display-v5');
+ const d=keywordDisplayMap(raw);expect(d.excluded.sort()).toEqual(['a','b','d']);expect(d.groups.size).toBe(1);expect(JSON.stringify(raw)).toBe(before);expect(d.exclusions.youtubePolicyVersion).toBe('youtube-platform-display-v6');
 });
 it('SQL per-window channel aggregates preserve exact JS heat, missing views and rise semantics',()=>{
  const d=keywordDisplayMap([{term_key:'a',term:'OpenAI'}]);
@@ -47,8 +47,8 @@ it('SQL per-window channel aggregates preserve exact JS heat, missing views and 
 it('the common ranking pool excludes audited generic and geographic terms while preserving named subjects and raw keys',()=>{
  const generic='支持 登場 粉絲 真相 曝光 未來 市場 打造 持續 公開 畫面 危機 影響 服務 感謝 攻擊 互動 投資 安全 挑戰 成功 相關 歷史 關注'.split(' ');
  const geographic=['中共','北京','烏克蘭'];
- const retained=['沈伯洋','川普','台積電','國慶','雙十國慶','AI','假新聞','新聞自由','烏克蘭戰爭','中共軍演','市場改革','支持者'];
- const raw=[...generic,...geographic,'美國','民進黨','Yahoo','合作媒體',...retained].map((term,i)=>({term_key:`k${i}`,term}));const before=JSON.stringify(raw);
+ const retained=['沈伯洋','川普','台積電','國慶','雙十國慶','AI晶片','假新聞','新聞自由','烏克蘭戰爭','中共軍演','市場改革','支持者'];
+ const raw=[...generic,...geographic,'美國','民進黨','Yahoo','合作媒體','AI','ai','ＡＩ',...retained].map((term,i)=>({term_key:`k${i}`,term}));const before=JSON.stringify(raw);
  const display=keywordDisplayMap(raw);
  expect([...display.groups.values()].map(g=>g.term)).toEqual(retained);
  expect(display.exclusions.reasons).toMatchObject({'youtube-generic-two-character':24,'youtube-country-city-party':3,'upstream-no-equal-or-category':2,'youtube-source-or-platform':2});

@@ -38,6 +38,7 @@ function Channel({row}:{row:AspectRow}){
  * their visible tags, six aspect scores and the 傾向 balance), drawn with the site's tabs,
  * avatars, tag chips and table scroller. */
 export async function AiAspectsBoard({apiPath,path,search,title}:{apiPath:string;path:string;search:Search;title:string;family:string;filterPath?:string}){
+    search={...search,history:'1'};
     const filters=aspectFilters(search);
     const result=await api<AspectReportData>(apiPath,search);
     if(!result.ok){
@@ -51,9 +52,10 @@ export async function AiAspectsBoard({apiPath,path,search,title}:{apiPath:string
     }
     const rows=aspectRows(data),names=aspectTagNames(data),chips=aspectFilterChips(filters,names),active=filters.condition??"all";
     return <>
-        <Heading title={aspectTitle(filters,names)} lead={`${count(data.total)} 個頻道`} meta={meta}/>
+        <Heading title={`歷史評分 · ${aspectTitle(filters,names)}`} lead={`${count(data.total)} 個頻道`} meta={meta}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
+        <Link className={ui.link+" mb-4 inline-block"} href="/ai/aspects">← 查看近期頻道報導比較</Link>
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <SectionTabs label="條件" tabs={AI_ASPECT_CONDITIONS.map(([key,label])=>({href:aspectConditionHref(path,search,key),label,current:active===key}))}/>

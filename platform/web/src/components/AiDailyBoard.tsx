@@ -1,4 +1,6 @@
 import Link from "next/link";
+import {personLabel} from "../../../shared/people";
+import {channelEventHref} from "../../../shared/channel-event-link";
 import SectionTabs from "@/components/SectionTabs";
 import TabRowScroll from "@/components/TabRowScroll";
 import {ChannelAvatar} from "@/components/ChannelAvatar";
@@ -29,23 +31,25 @@ const conditionLabel=(key:string)=>AI_DAILY_CONDITIONS.find(([k])=>k===key)?.[1]
 
 /** Topic chips read at 13px: the counts are compared across topics, not glanced at. */
 const chip=ui.tag.replace('text-xs','text-[13px]');
-function Counts({rows,link}:{rows:{term:string;count:number}[];link?:boolean}){
-    if(!rows.length)return <span className="text-zinc-400 dark:text-zinc-500">無</span>;
+function Counts({rows,people=false,date}:{rows:{term:string;count:number}[];people?:boolean;date?:string|null}){
+    if(!rows.length)return <span className="text-zinc-600 dark:text-zinc-400">無</span>;
     return <span className="flex flex-wrap gap-1.5">{rows.map(r=>{const body=<>{r.term}<span className="ml-1 tabular-nums text-zinc-600 dark:text-zinc-400">{count(r.count)}</span></>;
-        return link?<Link key={r.term} className={chip+" hover:bg-zinc-200 dark:hover:bg-zinc-700"} href={`/keywords/${encodeURIComponent(r.term)}/videos`}>{body}</Link>:<span key={r.term} className={chip}>{body}</span>;})}</span>;
+        if(people&&!personLabel(r.term))return <span key={r.term} className={chip}>{body}</span>;
+        const term=encodeURIComponent(r.term);
+        return <Link key={r.term} prefetch={false} className={chip+" min-h-8 items-center hover:bg-zinc-200 dark:hover:bg-zinc-700"} href={people?`/people/${term}${date?"?date="+date:""}`:`/keywords/${term}/videos`}>{body}</Link>;})}</span>;
 }
 /** Zero sides are greyed so the topics where a camp, angle or party view does appear stand out. */
-function Side({side:[label,n]}:{side:[string,number]}){return <span className={"whitespace-nowrap"+(n?"":" text-zinc-400 dark:text-zinc-500")}>{label} {count(n)} 則</span>;}
+function Side({side:[label,n]}:{side:[string,number]}){return <span className={"whitespace-nowrap"+(n?"":" text-zinc-600 dark:text-zinc-400")}>{label} {count(n)} 則</span>;}
 function Pair({a,b}:{a:[string,number];b:[string,number]}){
-    return <span className="tabular-nums"><Side side={a}/><span className="mx-2 text-zinc-400">/</span><Side side={b}/></span>;
+    return <span className="tabular-nums"><Side side={a}/><span className="mx-2 text-zinc-600 dark:text-zinc-400">/</span><Side side={b}/></span>;
 }
 const EMPTY_SUMMARY:NonNullable<TopicRow["summary"]>={keywords:[],people:[],party:{green:0,blue:0},angle:{taiwan:0,china:0},camp:{dpp:0,kmt:0},videos:[]};
-function Topic({topic,index}:{topic:TopicRow;index:number}){
+function Topic({topic,index,condition,date}:{topic:TopicRow;index:number;condition:string;date:string|null}){
     const s=topic.summary??EMPTY_SUMMARY,href=`/ai/days/${topic.dailyId}/events?event=${encodeURIComponent(topic.title)}`;
     const rows:[string,React.ReactNode][]=[
         ["媒體數",<span className="tabular-nums [&>span]:whitespace-nowrap" key="m" title={topic.networks?.join("、")}>{typeof topic.networkCount==="number"&&<><span>{count(topic.networkCount)} 個媒體集團</span> · </>}<span>{count(topic.channelCount)} 個頻道</span> · <span>{count(topic.videoCount)} 則影片</span></span>],
-        ["關鍵字",<Counts rows={s.keywords} link key="k"/>],
-        ["人物",<Counts rows={s.people} key="p"/>],
+        ["關鍵字",<Counts rows={s.keywords} key="k"/>],
+        ["人物",<Counts rows={s.people} people date={date} key="p"/>],
         // A camp, angle or party row where both sides are 0 says nothing about this topic; it is left out.
         ...(s.party.green||s.party.blue?[["媒體陣營",<Pair a={["泛綠媒體",s.party.green]} b={["泛藍媒體",s.party.blue]} key="g"/>] as [string,React.ReactNode]]:[]),
         ...(s.angle.taiwan||s.angle.china?[["報導角度",<Pair a={["台灣角度",s.angle.taiwan]} b={["中國角度",s.angle.china]} key="a"/>] as [string,React.ReactNode]]:[]),
@@ -53,15 +57,35 @@ function Topic({topic,index}:{topic:TopicRow;index:number}){
     ];
     return <article className={ui.panel+" scroll-mt-20"} id={`topic-${topic.id}`}>
         <h2 className="flex gap-2 text-lg font-semibold leading-snug">
-            <span className="shrink-0 tabular-nums text-zinc-400">{index+1}.</span>
+            <span className="shrink-0 tabular-nums text-zinc-600 dark:text-zinc-400">{index+1}.</span>
             {topic.grouping?<span>{topic.title}</span>:<Link className="hover:text-brand-700 hover:underline dark:hover:text-brand-400" href={href} prefetch={reportLinkPrefetch(href)}>{topic.title}</Link>}
         </h2>
-        <ul className="mt-3 space-y-1.5 text-sm leading-relaxed">
-            {topic.evidence.map((e,i)=>{const videos=e.videoIds.length||e.withheldVideoReferenceCount||0;return <li className="flex gap-2" key={`${e.source.id}-${i}`}>
-                <ChannelAvatar className="mt-0.5 shrink-0" avatar={e.channelAvatar} title={e.channelTitle} size={20}/>
-                <span className="min-w-0"><Link className="font-medium text-zinc-900 hover:text-brand-700 hover:underline dark:text-zinc-100 dark:hover:text-brand-400" href={`/channels/${e.channelId}`}>{e.channelTitle}</Link><span className="mx-1.5 text-zinc-400">→</span><span className="text-zinc-700 dark:text-zinc-300">{e.event}</span>{videos>1&&<span className="ml-1.5 whitespace-nowrap text-[13px] tabular-nums text-zinc-600 dark:text-zinc-400">{count(videos)} 則</span>}</span>
-            </li>;})}
-            {topic.unresolvedReferences.map((r,i)=><li className="flex gap-2 pl-7" key={`u-${i}`}><span className="min-w-0"><span className="font-medium">{r.channelTitle}</span><span className="mx-1.5 text-zinc-400">→</span><span className="text-zinc-700 dark:text-zinc-300">{r.event}</span></span></li>)}
+        <ul aria-label="各頻道事件" className="mt-3 divide-y divide-zinc-200 text-sm leading-relaxed dark:divide-zinc-800">
+            {topic.evidence.map((e,i)=>{
+                const videos=e.videoIds.length||e.withheldVideoReferenceCount||0;
+                const href=channelEventHref({
+                    channelId:e.channelId,pk:e.source.id,event:e.event,item:e.source.itemIndex,topic:topic.id,condition,
+                    snapshot:e.source.snapshotRunId?{dailyId:topic.dailyId,runId:e.source.snapshotRunId}:undefined
+                });
+                const row=<>
+                    <span className="flex min-w-0 items-center gap-2 font-semibold">
+                        <ChannelAvatar className="shrink-0" avatar={e.channelAvatar} title={e.channelTitle} size={22}/>
+                        <span className="wrap-anywhere">{e.channelTitle}</span>
+                    </span>
+                    <span className="col-span-full row-start-2 min-w-0 pl-[30px] wrap-anywhere text-zinc-700 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:pl-0 dark:text-zinc-300">{e.event}</span>
+                    <span className="col-start-2 row-start-1 self-center whitespace-nowrap text-xs tabular-nums text-zinc-600 sm:col-start-3 dark:text-zinc-400">{videos>0&&`${count(videos)} 支影片`}{e.source.id>0&&e.channelId>0&&<span className="ml-2 text-sm font-medium text-brand-700 dark:text-brand-400" aria-hidden="true">看事件</span>}</span>
+                </>;
+                const layout="grid min-h-11 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 py-2 sm:grid-cols-[minmax(9rem,24%)_minmax(0,1fr)_auto_auto] sm:gap-x-4";
+                return <li key={`${e.source.id}-${i}`}>
+                    {e.source.id>0&&e.channelId>0?
+                        <Link className={layout+" -mx-2 rounded-lg px-2 hover:bg-zinc-50 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-600 dark:hover:bg-zinc-800 dark:hover:text-brand-400"} href={href} prefetch={false}>
+                            {row}
+                            <span className="sr-only">查看頻道事件</span>
+                            <svg aria-hidden="true" className="col-start-3 row-start-1 text-brand-700 sm:col-start-4 dark:text-brand-400" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="m6 3 5 5-5 5"/></svg>
+                        </Link>:<div className={layout}>{row}</div>}
+                </li>;
+            })}
+            {topic.unresolvedReferences.map((r,i)=><li className="py-2" key={`u-${i}`}><span className="font-medium">{r.channelTitle}</span><span className="mx-1.5 text-zinc-600 dark:text-zinc-400">→</span>{r.event} <span className="text-xs text-zinc-600 dark:text-zinc-400">來源尚未核對</span></li>)}
         </ul>
         <div className="mt-4 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-950/60">
             <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-2">
@@ -101,7 +125,7 @@ export function AiDailyBoard({data,dated}:{data:AiDaysData;dated:boolean}){
             <Metric label="引用的影片" value={count(stats.videoRefs)} unit="則" detail="AI 摘要引用的來源影片"/>
             <Metric label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`共 ${count(summaryRefs)} 則影片引用`}/>
         </section>
-        {data.rows.length?<div className="space-y-4">{data.rows.map((topic,index)=><Topic key={topic.id} topic={topic} index={index}/>)}</div>
+        {data.rows.length?<div className="space-y-4">{data.rows.map((topic,index)=><Topic key={topic.id} topic={topic} index={index} condition={condition} date={data.date}/>)}</div>
             :<div className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400" role="status">
                 <p className="text-base font-medium text-zinc-900 dark:text-zinc-100">{data.date?`${data.date} `:"這一天"}{condition==="all"?"":`「${conditionLabel(condition)}」條件`}還沒有整理好的跨頻道議題</p><p className="mt-1">議題由 AI 讀過當天來源影片後整理；尚未產出不代表沒有公共討論。</p>
                 <p className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-2"><Link className={ui.link} href={dayHref(prev,condition)}>← 看 {prev}</Link>{condition!=="all"&&<Link className={ui.link} href={conditionHref("all")}>改看全部媒體</Link>}</p>

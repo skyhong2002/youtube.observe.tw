@@ -1,3 +1,4 @@
+import {personLabel} from "../../../../shared/people";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {api,rejectMalformedPayload,type AiEventPeopleFields,type Search} from "@/lib/api";
@@ -18,9 +19,9 @@ const NOTES=[
 ];
 const Chips=({items}:{items:string[]})=>items.some(Boolean)?<div className="mt-2 flex flex-wrap gap-1.5">{items.filter(Boolean).map((item,i)=><span className={ui.tag} key={i}>{item}</span>)}</div>:null;
 const Description=({text,channelOf}:{text:string;channelOf:(videoId:string)=>string|undefined})=>text?<p className="mt-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300"><DescriptionText text={text} channelOf={channelOf}/></p>:null;
-function Person({row}:{row:PersonCard}){
+function Person({row,date}:{date:string|null;row:PersonCard}){
     return <article className={ui.panel}>
-        <h4 className="text-base font-semibold leading-snug">{row.person}</h4>
+        <h4 className="text-base font-semibold leading-snug">{personLabel(row.person)?<Link href={`/people/${encodeURIComponent(row.person)}${date?"?date="+date:""}`} className={ui.link} prefetch={false}>{row.person}</Link>:row.person}</h4>
         <Chips items={[row.role,row.stance,row.strength&&`強度 ${row.strength}`]}/>
         <Description text={row.description} channelOf={citedChannels(row.videos.map(v=>({id:v.videoId,rawId:v.rawId,media:v.media})))}/>
         {row.videos.length>0&&<ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs" aria-label="引用影片">{row.videos.map((v,i)=><li className="flex min-w-0 items-center gap-1.5" key={i}>
@@ -68,7 +69,7 @@ export async function AiEventPeopleBoard({apiPath,path,search,title}:{apiPath:st
         <Tabs items={eventTabs(path,search)} active={path}/>
         <div className="space-y-8">
             {data.people
-                ?<Group title="人物" subject={data.people.mainSubject} sections={people} card={(row,i)=><Person row={row} key={i}/>}/>
+                ?<Group title="人物" subject={data.people.mainSubject} sections={people} card={(row,i)=><Person row={row} key={i} date={data.date}/>}/>
                 :<div className={emptyBox}>目前沒有這個事件的人物觀點分析。</div>}
             {data.media&&<Group title="媒體" subject={data.media.mainSubject} sections={media} card={(row,i)=><Media row={row} key={i}/>}/>}
         </div>

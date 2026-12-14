@@ -58,7 +58,7 @@ const FAMILY_ROOTS: Record<string, Crumb> = {
   mayor: { name: '地方人物觀測', path: '/mayor' },
 };
 // Section labels mirror the report tabs in report-navigation.ts.
-const CHANNEL_SECTIONS: Record<string, string> = { videos: '影片', comments: '留言', cloud: '關鍵詞', trends: '趨勢', people: '人物', ai: 'AI 議題', 'ai/days': '每日分析', prompt: '提示詞預覽' };
+const CHANNEL_SECTIONS: Record<string, string> = { insights: '報導分析', videos: '影片', comments: '留言', cloud: '關鍵詞', trends: '趨勢', people: '人物', ai: 'AI 議題', 'ai/days': '每日分析', prompt: '提示詞預覽' };
 const TAG_SECTIONS: Record<string, string> = { channels: '頻道', videos: '影片', comments: '留言', cloud: '關鍵詞', days: '逐日', trends: '趨勢', compare: '詞彙比較', 'live/videos': '直播影片' };
 const KEYWORD_SECTIONS: Record<string, string> = { videos: '影片', cloud: '關鍵詞', days: '逐日', 'groups/trends': '群組趨勢', 'live/trends': '直播趨勢' };
 const LIVE_SECTIONS: Record<string, string> = { current: '即時直播', days: '每日直播', periods: '期間', hours: '逐時', channels: '頻道', tags: '分類', continuous: '連續直播', 'trends/daily': '每日趨勢', 'walls/news': '新聞直播電視牆', 'walls/china': '中國直播電視牆', 'walls/alternate': '其他直播電視牆' };

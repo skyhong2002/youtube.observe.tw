@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {ImageConfigContext} from 'next/dist/shared/lib/image-config-context.shared-runtime';
+import {imageConfigDefault} from 'next/dist/shared/lib/image-config';
+import config from '../../next.config';
+import {ChannelEventBoard} from '../components/ai/ChannelEventBoard';
+import type {ReportMeta} from '../../../api/src/contracts';
+import type {ChannelEventDetail} from '../../../shared/channel-event-link';
+
+const meta:ReportMeta={schemaVersion:1,requestedAt:'2026-12-14T00:00:00Z',updatedAt:null,timezone:'Asia/Taipei',source:'mariadb',dataset:'live',coverage:{channelId:39},warnings:[]};
+const event:ChannelEventDetail={date:'2026-12-13',title:'頻道事件',description:'事件摘要',channelTitle:'甲台',category:'交通',angle:'通勤',camp:'無法判斷',snapshot:true,
+    keywords:['捷運'],people:['人物甲'],places:['台北'],invalidReferences:1,related:[{title:'其他事件',href:'/channels/39/ai/days?pk=1&event=other',references:4}],
+    videos:[{videoId:'AbCdEfGh123',title:'可核對影片',status:'本地同頻道影片'},{videoId:'AbCdEfGh124',title:null,status:'本地來源缺漏'}]};
+const render=(channelEvent:ChannelEventDetail,search:Record<string,string>)=>renderToStaticMarkup(
+    createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},
+        createElement(ChannelEventBoard,{meta,path:'/channels/39/ai/days',search,data:{title:'事件',columns:[],rows:[],limit:1,offset:0,total:1,channelEvent}})));
+test('channel source page offers a dated return to the originating topic and renders only verified players',()=>{
+    const html=render(event,{topic:'5581:0',condition:'green'});
+    assert.match(html,/href="\/ai\/days\/2026-12-13\/green#topic-5581:0"/);
+    assert.match(html,/href="\/channels\/39\/ai\/days\?date=2026-12-13"/);
+    assert.match(html,/頻道事件.*事件摘要.*報導角度.*通勤.*陣營描述.*無法判斷/);
+    assert.ok(html.includes('href="/people/'+encodeURIComponent('人物甲')+'?date=2026-12-13"'));
+    assert.match(html,/href="#event-videos">看 1 支影片/);
+    assert.match(html,/id="event-videos"/);
+    assert.match(html,/人物甲，查看人物動向/);
+    assert.match(html,/播放影片：可核對影片/);
+    assert.match(html,/href="\/videos\/AbCdEfGh123"/);
+    assert.doesNotMatch(html,/href="\/videos\/AbCdEfGh124"|<iframe/);
+    assert.match(html,/另有 2 則引用無法核對.*本地來源缺漏/);
+    assert.match(html,/其他事件.*4 則引用/);
+});
+test('an event with no evidence avoids fake videos and does not trust a redirect from the query',()=>{
+    const html=render({...event,videos:[],invalidReferences:0,related:[]},{topic:'#oops',condition:'//spoof.test'});
+    assert.match(html,/href="\/ai\/days\/2026-12-13"/);
+    assert.match(html,/這則事件沒有附上影片/);
+    assert.doesNotMatch(html,/spoof.test|#oops|播放影片：/);
+});
+test('only verified videos show expandable, attributed tone evidence',()=>{
+    const evidence={videoId:'AbCdEfGh123',name:'人物甲',excerpt:'人物甲完成交通改善',tone:'正面',confidence:'高',reason:'標題肯定',version:'title-tone-v1'} as const;
+    const html=render({...event,evidence:[evidence,{...evidence,videoId:'AbCdEfGh124',excerpt:'不應呈現'}]},{});
+    assert.match(html,/人物甲 · 標題語氣正面 · 信心高.*人物甲完成交通改善.*標題肯定 · title-tone-v1/);
+    assert.doesNotMatch(html,/不應呈現/);
+});

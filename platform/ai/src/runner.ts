@@ -2,10 +2,10 @@ import {aiSourceHash} from '../../shared/ai-snapshot-hash.js';
 import {workflowShutdownSignal} from '../../shared/shutdown.js';
 import { canonicalHash as hash,aiBusinessKey,laravelAiLock } from '../../shared/ai-business-key.js';
 import type { Connection,RowDataPacket,ResultSetHeader } from 'mysql2/promise';
-import { PROMPT_VERSION,validateResult,type Input,type Plan,type Video } from './contracts.js';
+import { promptVersion,validateResult,type Input,type Plan,type Video } from './contracts.js';
 import { planAi } from './planner.js';
 import { RetryableProviderError,type Provider } from './provider.js';
-export function sourceIdentity(plan:Plan,model:string,version=PROMPT_VERSION){return aiSourceHash(plan,model,version);}
+export function sourceIdentity(plan:Plan,model:string,version:string=promptVersion(plan.input.kind)){return aiSourceHash(plan,model,version);}
 const now=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace('T',' ');
 export interface RunOptions { execute:boolean; assertAuthorized:()=>void; provider:Provider; modelAlias:string; retryFailed?:boolean; scheduledRecovery?:boolean; missingOnly?:boolean; sourceCapture?:unknown; reserveCall?:()=>void }
 /** Connection-owned key covers all revisions. Legacy MyISAM writes are recoverable projections:
@@ -29,7 +29,7 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
       const [scopes]=await db.query<RowDataPacket[]>("SELECT input_json FROM ts_ai_runs WHERE workflow='ai.hourly' AND (business_key_sha256=? OR target_pk=?) AND status IN ('published','validated') ORDER BY updated_at DESC LIMIT 1",[businessKey,current[0]?.pk??null]);
       if(scopes[0]){const priorInput=JSON.parse(String(scopes[0].input_json)).plan.input;if((priorInput.condition===undefined)!==(plan.input.condition===undefined))throw new Error('hourly_scope_conflict');}
     }
-    const inputJson=JSON.stringify({version:PROMPT_VERSION,model:options.modelAlias,plan,sourceCapture:options.sourceCapture??null});
+    const inputJson=JSON.stringify({version:promptVersion(plan.input.kind),model:options.modelAlias,plan,sourceCapture:options.sourceCapture??null});
     const sourceHash=sourceIdentity(plan,options.modelAlias);runId=hash({businessKey,sourceHash});
     const [prior]=await db.query<RowDataPacket[]>('SELECT * FROM ts_ai_runs WHERE run_id=?',[runId]);
     let result:string|null=null, providerMeta:string|null=null;

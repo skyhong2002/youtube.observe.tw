@@ -1,3 +1,4 @@
+import {personLabel} from "../../../../shared/people";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {api,type AiEventData,type EventCitation,type Search} from "@/lib/api";
@@ -61,13 +62,13 @@ function Summary({s}:{s:AiEventData["presentation"]["summaries"][number]}){
         </section>}
     </article>;
 }
-function People({people}:{people:NonNullable<AiEventData["presentation"]["people"]>}){
+function People({people,date}:{date:string|null;people:NonNullable<AiEventData["presentation"]["people"]>}){
     const groups=peopleGroups(people);
     return <section className="space-y-3" aria-label="人物觀點">
         <div className="mb-3 mt-6 flex flex-wrap items-baseline gap-x-3"><h2 className="text-base font-semibold">人物觀點</h2>{people.mainSubject&&<span className="text-sm text-zinc-600 dark:text-zinc-400">主體角色：{people.mainSubject}</span>}</div>
         {groups.length?groups.map(g=><section key={g.kind}><h3 className={h3+" mb-2"}>{g.label}<span className="ml-1.5 text-xs font-normal tabular-nums text-zinc-500">{count(g.rows.length)} 人</span></h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{g.rows.map((r,i)=>{const first=r.citations[0];return <article className={ui.panel+" space-y-1.5 text-sm"} key={`${r.person}-${i}`}>
-                <h4 className="font-semibold">{r.person}</h4>
+                <h4 className="font-semibold">{personLabel(r.person)?<Link href={`/people/${encodeURIComponent(r.person)}${date?"?date="+date:""}`} className={ui.link} prefetch={false}>{r.person}</Link>:r.person}</h4>
                 {[r.role,r.stance,r.strength].some(Boolean)&&<p className="text-xs text-zinc-600 dark:text-zinc-400">{[r.role,r.stance,r.strength].filter(Boolean).join(" · ")}</p>}
                 {r.description&&<p className="leading-relaxed"><DescriptionText text={r.description} channelOf={citedChannels(r.citations)}/></p>}
                 {first&&<Byline citation={first}>{r.citations.length>1&&<span className="tabular-nums">另 {count(r.citations.length-1)} 則</span>}</Byline>}
@@ -101,7 +102,7 @@ export async function AiEventBoard({apiPath,title,description,path,search}:{apiP
             <section className="space-y-4" aria-label="事件分析"><SectionHeading title="事件分析"/>
                 {p.summaries.length?p.summaries.map((s,i)=><Summary s={s} key={`${s.analysisId}-${i}`}/>):<p className={empty}>{hasAi?"目前沒有事件摘要分析。":"這個議題還沒有 AI 事件分析。"}</p>}
             </section>
-            {p.people&&<People people={p.people}/>}
+            {p.people&&<People people={p.people} date={data.date}/>}
         </div>}
         {data.title&&<TopicRelatedVideos dailyId={data.dailyId} title={data.title} path={path} search={search}/>}
         <ReportMethod path={path} description={description} meta={meta} notes={[

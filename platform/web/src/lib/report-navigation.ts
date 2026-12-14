@@ -14,10 +14,11 @@ const scalar=(value:Search[string])=>typeof value==='string'?value:undefined;
 function scopeKeys(path:string):string[]{
  if(/^\/keywords\/[^/]+\/videos$/.test(path))return [...taxonomy,...period,'since','until','rankingPool','q','channelId','channelIds'];
  if(/^\/ai\/(days(?:\/\d{4}-\d{2}-\d{2}(?:\/[^/]+)?)?|hours|days\/prompt)$/.test(path))return ['date','condition'];
+ if(path==='/ai/aspects')return ['date'];
  if(path==='/ai/periods')return [...period,'condition'];
  if(/^\/channels\/\d+\/prompt$/.test(path))return ['date'];
  if(/^\/channels\/\d+\/ai$/.test(path))return [];
- if(/^\/channels\/\d+\/(ai\/days|people)$/.test(path))return ['date'];
+ if(/^\/channels\/\d+\/(ai\/days|people|insights)$/.test(path))return ['date'];
  if(/^\/channels\/\d+\/trends$/.test(path))return period;
  if(/^\/channels(?:\/\d+)?$/.test(path)||/^\/tags\/\d+\/channels$/.test(path))return [...taxonomy,'q'];
  if(/(?:^\/videos$|^\/channels\/\d+\/videos$|^\/(?:tags|keywords)(?:\/[^/]+)?\/videos$)/.test(path))return [...taxonomy,...period,'q','channelId','channelIds'];
@@ -44,6 +45,7 @@ function samePageKeys(path:string):string[]{
  if(path==='/live/current')return ['hours'];
  if(liveGroupHours.test(path))return ['type'];
  if(path==='/live/trends/daily')return ['days','today','type','group'];
+ if(path==='/ai/aspects')return ['days','by'];
  if(path.startsWith('/ai/'))return ['type','month','date','condition','event','pk'];
  return ['days','today','type','diff','view','tags','group','pk','sourceLimit','hours','min'];
 }
@@ -92,7 +94,7 @@ export function familyTabs(path:string,search:Search={},coverage?:ReportMeta['co
  const dated=path.match(/^\/ai\/days\/(\d{4}-\d{2}-\d{2})(?:\/([^/]+))?/);if(dated)search={...search,date:dated[1],...(dated[2]&&dated[2]!=='prompt'?{condition:decodeSegment(dated[2])}:{})};
  const liveDate=path.match(/^\/live\/days\/(\d{4}-\d{2}-\d{2})$/),channelDate=path.match(/^\/channels\/\d+\/ai\/days\/(\d{4}-\d{2}-\d{2})$/);if(liveDate)search={...search,from:liveDate[1],to:liveDate[1]};if(channelDate)search={...search,date:channelDate[1]};
  const [,family,id]=path.split('/');let base='',parts:[string,string][]=[];
- if(family==='channels'&&/^\d+$/.test(id??'')){base=`/channels/${id}`;const hideProfile=coverage?.channelId===Number(id)&&coverage.channelProfileAvailable===false;parts=[...(hideProfile?[]:[['','概覽'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','關鍵詞'],['trends','趨勢'],['people','人物'],['ai','AI 議題'],['ai/days','每日分析'],['prompt','AI 讀取資料']];}
+ if(family==='channels'&&/^\d+$/.test(id??'')){base=`/channels/${id}`;const hideProfile=coverage?.channelId===Number(id)&&coverage.channelProfileAvailable===false;parts=[...(hideProfile?[]:[['','概覽'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','關鍵詞'],['trends','趨勢'],['people','人物'],['insights','報導分析'],['ai/days','每日分析'],['prompt','AI 讀取資料']];}
  if(family==='tags'){base=/^\d+$/.test(id??'')?`/tags/${id}`:'/tags';parts=[...(base==='/tags'?[]:[['channels','頻道'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','關鍵詞'],['days','逐日'],['trends','趨勢']];}
  if(family==='keywords'&&id){base=`/keywords/${id}`;parts=[['videos','影片'],['cloud','關鍵詞'],['days','逐日'],['groups/trends','群組趨勢'],['live/trends','直播趨勢']];}
  if(family==='groups'&&id){base=`/groups/${id}`;parts=[['','群組內容'],...(Object.hasOwn(groupDefinitions,id)?[['ranking','排行'],['trends','趨勢']] as [string,string][]:[])];}

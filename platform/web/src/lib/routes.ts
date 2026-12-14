@@ -23,6 +23,7 @@ const descriptions: Record<string, string> = {
     tags: "頻道分類用於組織觀測來源，與新聞共同標籤詞彙分開維護。",
     keywords: "從關鍵字探索影片與討論；比對結果不代表事件因果或立場。",
     groups: "依既有頻道群組比較觀測結果。",
+    people: "從每日議題探索人物、相關影片與各頻道的報導語氣。",
     mayor: "比較地方公共人物的影片與議題觀測。",
     videos: "觀看數與互動數為取得當時的公開觀測值。",
     comments: "觀測範圍內的公開留言。",
@@ -62,6 +63,10 @@ export function resolveRoute(segments: string[]): ReportRoute | null {
         apiPath: path,
     });
     if (/^channels\/\d+\/prompt$/.test(full) || /^ai\/days\/(?:prompt|\d{4}-\d{2}-\d{2}\/(?:[^/]+\/)?prompt)$/.test(full)) return route("提示詞預覽", "prompt-preview");
+    if (full === "people") return route("人物動向", "people");
+    if (family === "people" && id && segments.length === 2)
+        return route(`${id}｜人物動向`, "people", id);
+    if (/^channels\/\d+\/insights$/.test(full)) return route("報導分析", "channel-insights", id);
     if (full === "channels") return route("頻道觀測", "channels");
     if (full === "videos") return route("影片觀測", "videos");
     if (full === "tags/videos") return route("分類影片", "videos");

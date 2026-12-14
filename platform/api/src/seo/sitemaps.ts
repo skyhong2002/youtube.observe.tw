@@ -13,7 +13,7 @@ const XML_TAIL = '</urlset>';
 const kinds = ['static','channels','videos','tags'] as const;
 type Kind = typeof kinds[number];
 const staticPaths = [
-    '/', '/videos', '/channels', '/tags', '/keywords', '/groups', '/mayor',
+    '/', '/people', '/videos', '/channels', '/tags', '/keywords', '/groups', '/mayor',
     '/ai/days', '/ai/hours', '/ai/periods', '/ai/aspects', '/live/current', '/live/channels',
     '/live/hours', '/live/tags', '/live/periods', '/live/trends/daily', '/compare/titles', '/about', '/observe', '/api',
 ] as const;

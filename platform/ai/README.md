@@ -38,9 +38,9 @@ Scheduled daily/hourly use the source-first pipeline adapters; direct
 `ai:daily` / `ai:hourly` are manual-only. Every invoked subworkflow rechecks its own authorization. Runtime worker/ops
 registration uses the same strict argument parser as CLI.
 
-`ai.daily` refreshes configured channels with >=10 videos. Failed channels are
-reported, while successful channels still feed each daily condition. The final
-status remains partial failure if any stage failed. Default channel input is
+`ai.daily` refreshes configured channels with >=10 videos. A failed channel blocks
+new daily synthesis and yields a partial failure. Successful channels retain
+their own projections for replay. Default channel input is
 120 videos (direct channel command can request up to 500). Daily source cap is
 1000; hourly cap is 5000 and truncation blocks inference. Default user token is
 `CLI` for channel/daily/event/period, and `cli` for hourly, matching Laravel.
@@ -74,6 +74,44 @@ valid event work. Re-running reuses completed immutable inputs. Each event has
 summary, people and media variants. Empty fact/opinion arrays are valid when
 source evidence is insufficient. Mayor/person coverage uses an intentionally different, factual-only contract: AI selects verbatim source quotations containing the named person, byte-exact video references are validated, and counts/limitations are generated deterministically. Strategy, political persuasion, risk/action advice and inferred support are absent. Defaults match the old city= taipei, yesterday in Taipei, token=CLI, target limit=10, call limit=10; comma-separated configured people are supported. At most eight videos from local title/description literal matches are shown. Initial selection uses view ranking; subsequent runs pin the journaled selection (including validated or failed attempts) unless matching video count or selected text availability changes. View/comment updates do not spend another completion, and original observed counters remain frozen with the journal. New matching-video counts are part of identity, so changed source coverage creates a new revision. Views/comments are cumulative observed snapshots, missing counts remain null, and names may have homonyms. The 2026-05-28 city/person configuration is versioned. This safe replacement intentionally omits legacy weighted category/related-keyword caches and candidate-tailored strategic output.
 
+## Person-level headline evidence
+
+The `yt-ai-v3-title-tone` channel request adds `人物評價` to the event schema in
+the same provider call. Each retained `title-tone-v1` record carries an event
+person, exact video ID, contiguous title excerpt containing that name, a server-computed SHA-256 digest of the complete title, tone,
+confidence and a reason. The channel row and immutable journal retain model
+provenance. Daily grouping and hourly contracts keep their v2 identity.
+Daily prompts omit these ratings to avoid feeding them back into event analysis.
+
+A channel window can record up to 100 distinct video/person pairs within the
+60 KB channel projection. Unmatched evidence is omitted independently of the
+event. Ambiguous attribution, questions, low confidence and conflicting
+classifications yield 無法判斷. An absent observation has no score. Only the
+publisher's headline wording is assessed. Sampling, namesakes, sarcasm and
+indirect quotations limit interpretation. Review the excerpt against the
+source before relying on an assessment.
+
+New scheduled channel generations populate evidence automatically. Existing
+valid records survive `--missing-only` and catchup. An optional historical
+rebuild replaces event groupings as well as adding evidence. Rehearse one
+closed Taipei day in isolation with verified source coverage. These commands
+preview the daily rebuild and the dependent event refresh using existing data.
+
+```sh
+npm run start -w @youtube-board/jobs -- ai:daily --from='2026-12-13 00:00:00' --to='2026-12-13 23:59:59' --channel-video-limit=120 --call-limit=46
+npm run start -w @youtube-board/jobs -- ai:days-refresh --from=2026-12-13 --to=2026-12-13 --skip-daily --skip-cache --call-limit=100
+```
+
+For an approved production backfill, verify backup and exclusive ownership
+before executing one stage at a time. The first command covers up to 40
+eligible channels and six conditions, then rebuilds the all-condition topic
+cache. Stop on partial failure or cache warnings. Inspect coverage, title
+excerpts and model usage before expanding the range. Refresh the affected
+event variants and adjacent period pairs with the same ownership and budget
+checks. A changed grouping can alter existing event links. Verify citations
+and navigation on the regenerated dates. Repeating identical successful
+inputs reuses the journal.
+
 ## Provider and recovery
 
 The provider requires `OPENAI_BASE_URL`, `OPENAI_API_KEY` and alias `sky-quality`.
@@ -85,7 +123,7 @@ model that answered and `servedAlias` the alias used. `OPENAI_FALLBACK_MODEL=` (
 turns it off.
 It uses `max_completion_tokens`, low reasoning effort and strict object schema.
 Daily minima are bounded by available source pair counts, so two sources with
-one event each do not force five invented topics. Channel output budget is 4096 tokens, daily 12288. Unsupported string schema
+one event each do not force five invented topics. The channel token budget scales from 4096 to 16000 with source size. Daily synthesis uses 12288. Unsupported string schema
 constraints are removed from the outbound schema while local validators enforce
 text length and exact IDs. A synthetic request through the actual local gateway
 passed the same channel schema and validator on 2026-10-12; no YouTube or

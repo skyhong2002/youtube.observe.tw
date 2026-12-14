@@ -1,3 +1,6 @@
+import {withObservationLinks} from "@/lib/observation-links";
+import {ChannelEventBoard} from './ai/ChannelEventBoard';
+import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
 import {ComparisonControls} from './ComparisonControls';
 import {FilterPicker} from './FilterPicker';
 import {familyTabs} from '@/lib/report-navigation';
@@ -59,16 +62,23 @@ export async function ExpandedReport({
     family: string;
     filterPath?: string;
 }) {
-    const result = await api<ReportData>(apiPath, search);
+    const historical = /^\/channels\/\d+\/ai$/.test(path);
+    const request = {...search};
+    if (historical) delete request.history;
+    const result = await api<ReportData>(apiPath, request);
     if (!result.ok) {
         if (result.status === 404) notFound();
         return <Unavailable status={result.status} title={title} />;
     }
-    const { data, meta } = result.response;
-    if (!Array.isArray(data.columns) || !Array.isArray(data.rows)) {
+    const {data: raw, meta} = result.response;
+    if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows)) {
         rejectMalformedPayload();
         return <Unavailable status={502} title={title} />;
     }
+    const data = withObservationLinks(raw, path);
+    if (/^\/channels\/\d+\/ai\/days$/.test(path) && search.event !== undefined)
+        return <ChannelEventBoard data={data} meta={meta} path={path} search={search}/>;
+    const daily = channelDailyList(path, data);
     // Keyword clouds and day rankings are precomputed only for the top of the /keywords ranking
     // (runtime/schedules.report-caches.json); say so instead of a generic "no data".
     const uncachedKeyword = /^\/keywords\/[^/]+\/(cloud|days)$/.test(path) && !data.rows.length && !data.words?.length && !data.sections?.some((section) => section.rows.length);
@@ -79,7 +89,7 @@ export async function ExpandedReport({
     return (
         <>
             <Heading
-                title={data.title || title}
+                title={historical ? "歷史分析 · "+(data.title || title) : data.title || title}
                 meta={meta}
                 // The group directory and a word group's page date the hand-maintained list, not an observation.
                 updatedLabel={/^\/groups(?:\/[^/]+)?$/.test(path) ? "名單最後編修" : undefined}
@@ -164,7 +174,7 @@ export async function ExpandedReport({
                 </form>
             )}
             {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
-            {data.metrics?.length ? (
+            {!daily && data.metrics?.length ? (
                 <div className="metrics">
                     {data.metrics.map((metric, index) => (
                         <Metric
@@ -179,7 +189,7 @@ export async function ExpandedReport({
             ) : null}
             {data.words?.length ? (
                 <>
-                    <SectionHeading title="關鍵詞分布" />
+                    <SectionHeading title={path.endsWith("/people")?"人物分布":"關鍵詞分布"} />
                     <ReportWordCloud words={data.words} />
                 </>
             ) : null}
@@ -236,7 +246,7 @@ export async function ExpandedReport({
                 </section>
             ))}
             </div>
-            {data.rows.length > 0 ? (
+            {daily ? <ChannelDailyList list={daily}/> : data.rows.length > 0 ? (
                 <>
                     <SectionHeading title="觀測資料" />
                     {/* A list of three columns or fewer (group, basis, count) keeps to a readable width;
@@ -251,7 +261,7 @@ export async function ExpandedReport({
             ) : null}
             {data.sections?.filter((section) => provenanceSection(section) && section.rows.length).map((section, index) => (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">
-                    <summary className="cursor-pointer py-2 text-base font-semibold">{section.title}<span className="ml-2 text-sm font-normal text-zinc-500">{count(section.rows.length)} 筆</span></summary>
+                    <summary className="cursor-pointer py-2 text-base font-semibold">{section.title}<span className="ml-2 text-sm font-normal text-zinc-600 dark:text-zinc-400">{count(section.rows.length)} 筆</span></summary>
                     <ReportTable columns={section.columns} rows={section.rows} label={section.title} foldUniform/>
                 </details>
             ))}
