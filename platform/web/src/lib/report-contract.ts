@@ -20,16 +20,16 @@ export function safeReportHref(value: string | undefined): string | undefined {
     }
 }
 
-/** Numeric daily-event reports require the event query. Next's optimistic tree
- * prefetch drops queries; disable background prefetch only for these links.
- * Click URLs remain unchanged and other links retain Next's automatic policy. */
+/* Event citations require their query string and person lookups can span many
+ * channels. Avoid speculative queries for both when a long list enters view. */
 export function reportLinkPrefetch(href: string): false | undefined {
     if (!href || /[\u0000-\u001f\\]/.test(href)) return undefined;
     try {
         const url = new URL(href, "https://youtube.observe.tw");
         if (url.origin !== "https://youtube.observe.tw" || url.username || url.password)
             return undefined;
-        return numericAiDailyEventId(url.pathname) !== null ? false : undefined;
+        return numericAiDailyEventId(url.pathname) !== null || url.pathname.startsWith('/people/') ||
+            (/^\/channels\/\d+\/ai\/days$/.test(url.pathname) && url.searchParams.has("event")) ? false : undefined;
     } catch {
         return undefined;
     }

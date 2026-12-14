@@ -21,6 +21,10 @@
       "sMaxAge": 60
     },
     {
+      "path": "/api/v1/ai/channel-comparison",
+      "sMaxAge": 60
+    },
+    {
       "path": "/api/v1/ai/days",
       "sMaxAge": 60
     },
@@ -57,6 +61,10 @@
       "sMaxAge": 300
     },
     {
+      "path": "/api/v1/keywords/illustrations",
+      "sMaxAge": 60
+    },
+    {
       "path": "/api/v1/live/channels",
       "sMaxAge": 30
     },
@@ -89,12 +97,24 @@
       "sMaxAge": 30
     },
     {
+      "path": "/api/v1/live/upcoming",
+      "sMaxAge": 30
+    },
+    {
       "path": "/api/v1/mayor",
       "sMaxAge": 60
     },
     {
       "path": "/api/v1/openapi.json",
       "sMaxAge": 3600
+    },
+    {
+      "path": "/api/v1/people",
+      "sMaxAge": 60
+    },
+    {
+      "path": "/api/v1/site-observation",
+      "sMaxAge": 60
     },
     {
       "path": "/api/v1/tags",
@@ -142,6 +162,7 @@
     "/api/v1/ai/days/:date/prompt",
     "/api/v1/ai/days/:id/events",
     "/api/v1/ai/days/:id/events/history",
+    "/api/v1/ai/days/:id/events/related",
     "/api/v1/ai/events/:id",
     "/api/v1/ai/events/:id/history",
     "/api/v1/ai/events/:id/people",
@@ -151,6 +172,7 @@
     "/api/v1/channels/:id/ai/days",
     "/api/v1/channels/:id/cloud",
     "/api/v1/channels/:id/comments",
+    "/api/v1/channels/:id/insights",
     "/api/v1/channels/:id/people",
     "/api/v1/channels/:id/prompt",
     "/api/v1/channels/:id/trends",
@@ -165,7 +187,9 @@
     "/api/v1/keywords/:keyword/cloud",
     "/api/v1/keywords/:keyword/days",
     "/api/v1/keywords/:keyword/groups/trends",
+    "/api/v1/keywords/:keyword/illustration",
     "/api/v1/keywords/:keyword/live/trends",
+    "/api/v1/keywords/:keyword/relations",
     "/api/v1/keywords/:keyword/videos",
     "/api/v1/live/days/:date",
     "/api/v1/live/groups/:group/hours",
@@ -174,6 +198,7 @@
     "/api/v1/mayor/cities/:city",
     "/api/v1/mayor/cities/:city/people/:person",
     "/api/v1/mayor/cities/:city/people/:person/days/:date",
+    "/api/v1/people/:name",
     "/api/v1/tags/:id/channels",
     "/api/v1/tags/:id/cloud",
     "/api/v1/tags/:id/comments",

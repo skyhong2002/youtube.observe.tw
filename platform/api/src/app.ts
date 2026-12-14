@@ -27,6 +27,7 @@ import { registerLiveExtra } from './reports/live-extra.js';
 import { upcomingLive } from './reports/live-upcoming.js';
 import { registerLegacyApi } from './legacy/index.js';
 import { registerAuthors } from './reports/author.js';
+import { peopleReport, personReport, channelInsights, channelComparison } from './reports/people.js';
 import { registerAspects } from './reports/aspects.js';
 import { registerGroups } from './reports/groups.js';
 import { registerMayor } from './reports/mayor.js';
@@ -229,6 +230,10 @@ export function buildApp(options: AppOptions = {}) {
     register('/keywords', (_p, q) => vocabulary(reader, q,rankingPools,clock()));
     registerVideoAnalytics(register, reader);
     registerAuthors(register, reader);
+    register('/people', (_p,q) => peopleReport(reader,q));
+    register('/people/:name', (p,q) => personReport(reader,p.name!,q));
+    register('/channels/:id/insights', (p,q,identity) => channelInsights(reader,positiveId(p.id),q,identity));
+    register('/ai/channel-comparison', (_p,q) => channelComparison(reader,q));
     registerAspects(register, reader);
     registerGroups(register, reader, clock);
     registerMayor(register, reader, clock);

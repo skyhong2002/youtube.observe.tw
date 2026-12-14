@@ -7,17 +7,19 @@ export default function TabRowScroll() {
     useEffect(() => {
         const row = marker.current?.parentElement;
         if (!row) return;
-        const current = row.querySelector<HTMLElement>('[aria-current="page"]');
-        if (current && row.scrollWidth > row.clientWidth) {
-            const right = current.offsetLeft - row.offsetLeft + current.offsetWidth;
-            if (right > row.clientWidth - 24) {
-                // Start the row at a whole tab, so its left edge never shows half a word.
-                const wanted = right - row.clientWidth + 48;
-                const starts = [...row.children].filter((el) => el !== marker.current).map((el) => (el as HTMLElement).offsetLeft - row.offsetLeft);
-                const start = starts.find((x) => x >= wanted) ?? wanted;
-                row.scrollLeft = Math.max(0, start);
-            }
-        }
+        // Re-check on a viewport change (including device rotation), without
+        // resetting a user's manual scroll while the row width is unchanged.
+        let lastWidth = -1;
+        const revealCurrent = () => {
+            if (lastWidth === row.clientWidth) return;
+            lastWidth = row.clientWidth;
+            const current = row.querySelector<HTMLElement>('[aria-current="page"]');
+            if (!current || row.scrollWidth <= row.clientWidth) return;
+            const start = current.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+            const end = start + current.offsetWidth;
+            if (end > row.scrollLeft + row.clientWidth - 44 || start < row.scrollLeft + 24)
+                row.scrollLeft = Math.max(0, start - (row.clientWidth - current.offsetWidth) / 2);
+        };
         const update = () => {
             const more = row.scrollWidth - row.clientWidth;
             const start = row.scrollLeft > 2, end = row.scrollLeft < more - 2;
@@ -41,10 +43,11 @@ export default function TabRowScroll() {
                 update();
             });
         };
+        revealCurrent();
         update();
         row.addEventListener('scroll', update, { passive: true });
         row.addEventListener('focusin', revealFocus);
-        const observer = new ResizeObserver(update);
+        const observer = new ResizeObserver(() => { revealCurrent(); update(); });
         observer.observe(row);
         return () => {
             row.removeEventListener('scroll', update);

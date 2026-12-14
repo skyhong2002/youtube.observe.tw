@@ -108,7 +108,8 @@ test('every generated tab is a supported public report route',async()=>{
 });
 
 test('channel overview always escapes the legacy daily alias and whitespace event follows API semantics',()=>{
- assert.equal(familyTabs('/channels/8/ai/days/2026-10-11').find(t=>t.label==='AI 議題')?.href,'/channels/8/ai');
+ assert.equal(familyTabs('/channels/8/ai/days/2026-10-11').find(t=>t.label==='報導分析')?.href,'/channels/8/insights?date=2026-10-11');
+ assert.equal(familyTabs('/ai/days/2026-10-11/blue').find(t=>t.label==='觀點比較')?.href,'/ai/aspects?date=2026-10-11');
  assert.equal(reportHref('/channels/8/ai',{to:'2026-10-11'},'/channels/8/trends'),'/channels/8/ai');
  assert.equal(reportHref('/channels/8/ai',{date:'2026-10-11',days:'7',type:'oneday'}),'/channels/8/ai');
  assert.deepEqual(eventTabs('/ai/events/45',{event:' '}),eventTabs('/ai/events/45',{}));

@@ -1,4 +1,5 @@
 import {reportStyle as ui} from '@/lib/report-styles';
+import {withObservationLinks} from '@/lib/observation-links';
 import Link from 'next/link';
 import type {ChannelData} from '@/lib/api';
 import type {ReportData,ReportCell,ReportValue} from '@/lib/report-contract';
@@ -32,16 +33,21 @@ export function ChannelInsights({data}:{data:ChannelData}){
  const id=data.channel.id,overview=data.aiSummary,people=overview.sections?.find(s=>s.key==='people'),aspect=overview.sections?.find(s=>s.key==='aspects'),source=overview.sections?.find(s=>s.key==='sources');
  const topics=(report:ReportData):Item[]=>report.rows.map(r=>({name:r.title,detail:r.description,source:r.source}));
  const cards:Card[]=[
-  {title:'最近每日重點',href:`/channels/${id}/ai/days`,label:'每日分析與引用影片',updatedAt:data.dailySummary.updatedAt,items:topics(data.dailySummary),status:unavailable(data.dailySummary)},
-  {title:'議題分析',href:`/channels/${id}/ai`,label:'全部分析',updatedAt:overview.updatedAt,items:topics(overview),status:unavailable(overview)},
+  {title:'最近每日重點',href:`/channels/${id}/ai/days`,label:'每日分析與引用影片',updatedAt:data.dailySummary.updatedAt,items:topics(withObservationLinks(data.dailySummary,`/channels/${id}/ai/days`)),status:unavailable(data.dailySummary)},
+  {title:'議題分析',href:`/channels/${id}/ai?history=1`,label:'全部分析',updatedAt:overview.updatedAt,items:topics(overview),status:unavailable(overview)},
   {title:'人物分析',href:`/channels/${id}/people`,label:'人物逐日引用',items:(people?.rows??[]).map(r=>({name:r.name,detail:r.description,tag:r.evaluation==null?undefined:{value:'模型評價：'+String(typeof r.evaluation==='object'?r.evaluation.value:r.evaluation)},source:r.source}))},
-  {title:'觀點描述',href:`/channels/${id}/ai`,label:'分析面向與來源',items:(aspect?.rows??[]).map(r=>({name:r.item,detail:r.description,source:r.source}))},
+  {title:'觀點描述',href:`/channels/${id}/ai?history=1`,label:'分析面向與來源',items:(aspect?.rows??[]).map(r=>({name:r.item,detail:r.description,source:r.source}))},
  ];
  const shown=cards.filter(c=>c.items.length),empty=cards.filter(c=>!c.items.length),status=[...new Set(cards.flatMap(c=>c.status??[]))];
- return <section><SectionHeading title="頻道分析與資料範圍" href={`/channels/${id}/ai`}/>
+ return <section><SectionHeading title="頻道分析與資料範圍" href={`/channels/${id}/insights`} label="近期報導分析 →"/>
   <p className="text-sm">{data.trendAvailable?<Link className={ui.link} href={`/channels/${id}/trends`}>已有頻道歷史觀測，查看趨勢 →</Link>:<span className="muted">尚無頻道歷史觀測。</span>}</p>
   {status.map((note,i)=><p key={i} className={ui.note}>{note}</p>)}
-  {shown.length?<div className="mt-3 grid gap-3 md:grid-cols-2">{shown.map(c=><InsightCard key={c.title} card={c}/>)}</div>:null}
+  {cards[0]!.items.length>0&&<div className="mt-3"><InsightCard card={cards[0]!}/></div>}
+  {shown.some(c=>c!==cards[0])&&<details className="mt-4">
+    <summary className="cursor-pointer py-2 text-sm font-medium">歷史 AI 分析{overview.updatedAt&&" · "+dateTime(overview.updatedAt,true)}</summary>
+    <p className={ui.note}>這些評分來自過去的模型分析。近期資料請見「報導分析」。</p>
+    <div className="mt-3 grid gap-3 md:grid-cols-2">{shown.filter(c=>c!==cards[0]).map(c=><InsightCard key={c.title} card={c}/>)}</div>
+  </details>}
   {!status.length&&(shown.length?empty.length?<p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">尚無既有分析：{empty.map(c=>c.title).join('、')}。</p>:null:<p className={ui.note}>這個頻道目前沒有可呈現的 AI 分析（每日重點、議題、人物、觀點）。</p>)}
   {source?.rows.length?<details className={ui.panel+' text-sm'} style={{padding:16,marginTop:16}}><summary>各分析的實際期間與來源</summary><ul>{source.rows.map((row,i)=><li key={i}>{cell(row.type)} · {cell(row.from)} ～ {cell(row.to)} · {cell(row.source)}</li>)}</ul></details>:null}
  </section>;

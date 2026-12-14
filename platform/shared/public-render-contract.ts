@@ -30,7 +30,7 @@ export const INTERNAL_RENDER_TARGETS = {
 } as const;
 export type InternalRenderTarget = keyof typeof INTERNAL_RENDER_TARGETS;
 /** First path segment of every resolveRoute report (web/src/lib/routes.ts). */
-export const REPORT_FAMILIES = ['channels', 'videos', 'tags', 'keywords', 'vocabulary', 'live', 'ai', 'groups', 'mayor', 'comments'] as const;
+export const REPORT_FAMILIES = ['channels', 'videos', 'tags', 'keywords', 'vocabulary', 'live', 'ai', 'groups', 'mayor', 'people', 'comments'] as const;
 /** next.config `beforeFiles` rewrites. Relative destinations stay inside one router pass
  * (no proxy re-entry); sources only cover paths the proxy matcher always handles, so a
  * client-sent header is deleted before these run. Path params are copied raw, keeping

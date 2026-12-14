@@ -42,7 +42,7 @@ export function publicMarkerMatches(marker:unknown,pathname:string):boolean {
   if(marker==='events')return pathname==='/events';
   if(marker==='event')return /^\/events\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(pathname);
   if(marker==='api')return pathname==='/api';
-  if(marker==='report')return /^\/(?:channels|videos|keywords|tags|live|ai|groups|mayor|comments)(?:\/|$)/.test(pathname);
+  if(marker==='report')return /^\/(?:channels|videos|keywords|tags|live|ai|groups|mayor|people|comments)(?:\/|$)/.test(pathname);
   return false;
 }
 /** Only canonical anonymous HTML is shareable. Query and RSC are separate variants. */
@@ -59,7 +59,7 @@ export function publicHtmlTtl(request: Pick<FastifyRequest,'url'|'method'|'heade
   if (pathname === '/') return 60;
   if (pathname === '/api') return 3600;
   if (/^\/live(?:\/|$)/.test(pathname)) return 30;
-  if (/^\/(?:channels|videos|keywords|events|tags|ai|groups|mayor|comments)(?:\/|$)/.test(pathname)) return 60;
+  if (/^\/(?:channels|videos|keywords|events|tags|ai|groups|mayor|people|comments)(?:\/|$)/.test(pathname)) return 60;
   if (/^\/(?:about|brand)\/?$/.test(pathname)) return 300;
   return null;
 }

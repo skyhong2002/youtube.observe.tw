@@ -18,6 +18,7 @@ import { CHANNEL_SORTS, type ChannelRankingScope, type ChannelSort } from '../..
 import { optionalChannelAi } from './channel-ai.js';
 import { channelNameHistory } from './channel-title-history.js';
 import { homeExploration, type KeywordWindows, type KeywordSource } from './home-exploration.js';
+import {YOUTUBE_DISPLAY_POLICY_VERSION} from '../../../shared/youtube-match-policy.js';
 import { keywordWindowCache, type KeywordWindowStore } from './home-keyword-cache.js';
 import { rankingDisplayExclusions } from './keyword-overlay.js';
 import { sql, type SQL } from 'drizzle-orm';
@@ -48,7 +49,7 @@ const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.descriptio
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
 export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource): ReportService {
-    let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>value.keywords.status==='synchronized'&&value.keywordToday.status==='synchronized',{store:keywordStore});
+    let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>[value.keywords,value.keywordToday].every(w=>w.status==='synchronized'&&w.exclusions?.youtubePolicyVersion===YOUTUBE_DISPLAY_POLICY_VERSION),{store:keywordStore});
     const cachedKeywordVideos=keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // InnoDB has no stored row count: the unfiltered archive total scans an index
     // (~0.8 s under load). It only grows with ingestion, so share it for 5 minutes.

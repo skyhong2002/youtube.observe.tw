@@ -1,3 +1,5 @@
+import {channelEventHref,type ChannelEventDetail} from '../../../shared/channel-event-link.js';
+import {channelEventSelection,channelSnapshot,channelEventTones} from './channel-event.js';
 import {readChannelIdentity,type ChannelIdentity} from './channel-identity.js';
 import {createHash} from 'node:crypto';
 import {sql} from 'drizzle-orm';
@@ -74,14 +76,38 @@ async function references(reader:Reader,id:number,topics:TopicSource[]){
  const ambiguous=new Set([...occurrences].filter(([,n])=>n>1).map(([id])=>id));
  const byId=new Map(exact.filter(v=>Number(v.u_id)===id&&!ambiguous.has(text(v.videoId))).map(v=>[text(v.videoId),v])),cross=new Set(exact.filter(v=>Number(v.u_id)!==id).map(v=>text(v.videoId)));
  const rows:Cells[]=topics.flatMap(t=>t.topic.videos.map(video=>({source:link(`#${t.source.pk}`,sourceLink(id,t.source)),topic:t.topic.title||'未命名分析項目',video:byId.has(video)?link(text(byId.get(video)?.title)||video,`/videos/${video}`):video,status:byId.has(video)?'本地同頻道影片':ambiguous.has(video)?'本地影片識別重複':cross.has(video)?'所屬頻道不符':'本地來源缺漏'})));
- return {rows,unique:ids.length,resolved:byId.size,unresolved:ids.length-byId.size,invalid:topics.reduce((n,t)=>n+t.topic.invalidReferences,0)};
+ return {rows,byId,unique:ids.length,resolved:byId.size,unresolved:ids.length-byId.size,invalid:topics.reduce((n,t)=>n+t.topic.invalidReferences,0)};
 }
 const refSection=(rows:Cells[]):Section=>({key:'references',title:'結果中的影片引用',columns:[{key:'source',label:'分析來源'},{key:'topic',label:'議題'},{key:'video',label:'引用影片'},{key:'status',label:'核對狀態'}],rows});
 function coverage(source:{rows:Row[];withheld:number;diverged:number;malformed:number;withheldDates:string[];divergedDates:string[];malformedDates:string[];newerUnavailableSources?:number;anchorSearchTruncated?:boolean},dates:string[],ref:{unique:number;resolved:number;unresolved:number;invalid:number}){return {status:'available',reason:null,sourceRows:source.rows.length,withheldSources:source.withheld,divergedSources:source.diverged,malformedSources:source.malformed,unavailableDays:new Set([...source.withheldDates,...source.divergedDates,...source.malformedDates]).size,newerUnavailableSources:source.newerUnavailableSources??0,anchorSearchTruncated:source.anchorSearchTruncated??false,requestedDays:dates.length,observedDays:new Set(source.rows.map(r=>text(r.date_from).slice(0,10))).size,referencedVideos:ref.unique,resolvedVideos:ref.resolved,unresolvedVideos:ref.unresolved,invalidReferences:ref.invalid,referenceScope:'current-local-channel-video-membership'};}
 export async function channelAiDays(reader:Reader,id:number,q:Query={},identity?:ChannelIdentity){
- const c=identity??await readChannelIdentity(reader,id),source=await selectedDaily(reader,id,q),topics=source.rows.flatMap(r=>channelTopics(r.result_json).map((topic,index)=>({source:r,topic,index}))).filter(t=>t.topic.title),refs=await references(reader,id,topics);
+ const c=identity??await readChannelIdentity(reader,id),selection=channelEventSelection(q);
+ if(selection)input(q);
+ const snapshot=selection?.snapshot?await channelSnapshot(reader,id,selection.pk,selection.snapshot):null;
+ const source=snapshot??await selectedDaily(reader,id,q);
+ const available:TopicSource[]=source.rows.flatMap((r:Row)=>channelTopics(r.result_json).map((topic,index)=>({source:r,topic,index})))
+  .filter(t=>t.topic.title&&(!snapshot||snapshot.cited.has(t.topic.title)));
+ const topics=selection?available.filter(t=>t.topic.title===selection.event&&(selection.item===undefined||selection.item===t.index)):available;
+ if(selection&&topics.length!==1)throw new NotFound();
+ const refs=await references(reader,id,topics);
+ if(selection){
+  const [{topic,source:record}]=topics;
+  const detail:ChannelEventDetail={
+   ...topic,channelTitle:snapshot?.channelTitle??c.title,date:text(record.date_from).slice(0,10),snapshot:!!snapshot,
+   videos:topic.videos.map((videoId,i)=>({videoId,title:refs.byId.has(videoId)?text(refs.byId.get(videoId)?.title)||videoId:null,status:text(refs.rows[i].status)})),
+   related:available.filter(t=>t!==topics[0]).slice(0,12).map(t=>({
+    title:t.topic.title,references:t.topic.videos.length,
+    href:channelEventHref({channelId:id,pk:selection.pk,event:t.topic.title,item:t.index,snapshot:selection.snapshot,condition:text(q.condition)})
+   }))
+  };
+  const evidence=await channelEventTones(reader,id,record,topics[0].index,detail);
+  if(evidence.length)detail.evidence=evidence;
+  return {...table(topic.title,[{key:'title',label:'事件'},{key:'description',label:'事件摘要'}],
+    [{title:topic.title,description:topic.description}],q,{updatedAt:latest(record.mtime,record.ctime)}),
+   channelEvent:detail,period:{from:source.from,to:source.to},evidenceCoverage:{...coverage(source,source.dates,refs),immutableSnapshot:!!snapshot}};
+ }
  const columns:ReportColumn[]=[{key:'date',label:'日期',kind:'date'},{key:'title',label:'議題'},{key:'description',label:'描述'},{key:'category',label:'分類'},{key:'angle',label:'角度'},{key:'camp',label:'陣營描述'},{key:'people',label:'人物'},{key:'keywords',label:'關鍵字'},{key:'places',label:'地名'},{key:'videos',label:'影片引用',kind:'number'},{key:'source',label:'來源'}];
- return {...table(text(c.title)+' AI 重點整理',columns,topics.map(t=>({date:text(t.source.date_from).slice(0,10),title:t.topic.title,description:t.topic.description,category:t.topic.category,angle:t.topic.angle,camp:t.topic.camp,people:t.topic.people.join('、'),keywords:t.topic.keywords.join('、'),places:t.topic.places.join('、'),videos:t.topic.videos.length,source:link(`#${t.source.pk}`,sourceLink(id,t.source))})),q,{updatedAt:latest(...source.rows.flatMap(r=>[r.mtime,r.ctime])),sections:[sourceSection(id,source.rows),refSection(refs.rows)],metrics:[{label:'已觀測分析日期',value:new Set(source.rows.map(r=>text(r.date_from).slice(0,10))).size,unit:'天'},{label:'來源缺漏引用',value:refs.unresolved,unit:'部'},{label:'暫不呈現分析',value:source.withheld+source.diverged+source.malformed,unit:'筆'}],notes:[...notes,'每日預設在最近 90 筆候選期間內尋找最近可呈現的分析日期，略過尚未發布或無法解析的結果；搜尋是否截斷見 coverage。oneday 與 todate 同日起點取最新紀錄；days 可展開最多 90 天。週報取最新儲存的 week 紀錄，不把日報推算成週報。']}),period:{from:source.from,to:source.to},evidenceCoverage:coverage(source,source.dates,refs)};
+ return {...table(text(c.title)+' AI 重點整理',columns,topics.map(t=>({date:text(t.source.date_from).slice(0,10),title:t.topic.title,eventHref:t.source.data_type==='week'?null:channelEventHref({channelId:id,pk:Number(t.source.pk),event:t.topic.title,item:t.index}),description:t.topic.description,category:t.topic.category,angle:t.topic.angle,camp:t.topic.camp,people:t.topic.people.join('、'),keywords:t.topic.keywords.join('、'),places:t.topic.places.join('、'),videos:t.topic.videos.length,source:link(`#${t.source.pk}`,sourceLink(id,t.source))})),q,{updatedAt:latest(...source.rows.flatMap(r=>[r.mtime,r.ctime])),sections:[sourceSection(id,source.rows),refSection(refs.rows)],metrics:[{label:'已觀測分析日期',value:new Set(source.rows.map(r=>text(r.date_from).slice(0,10))).size,unit:'天'},{label:'來源缺漏引用',value:refs.unresolved,unit:'部'},{label:'暫不呈現分析',value:source.withheld+source.diverged+source.malformed,unit:'筆'}],notes:[...notes,'每日預設在最近 90 筆候選期間內尋找最近可呈現的分析日期，略過尚未發布或無法解析的結果；搜尋是否截斷見 coverage。oneday 與 todate 同日起點取最新紀錄；days 可展開最多 90 天。週報取最新儲存的 week 紀錄，不把日報推算成週報。']}),period:{from:source.from,to:source.to},evidenceCoverage:coverage(source,source.dates,refs)};
 }
 export async function channelAiOverview(reader:Reader,id:number,q:Query={},identity?:ChannelIdentity){
  const v=input(q);if(q.date!==undefined||q.days!==undefined||q.type!==undefined)return channelAiDays(reader,id,q,identity);

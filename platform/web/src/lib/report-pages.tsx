@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import {readKeywordMetadata} from './keyword-metadata-server';
 import {filterOptionsMatch,type FilterOptions} from '../../../shared/filter-options';
 import {ChannelProfile} from '@/components/ChannelProfile';
@@ -24,6 +25,7 @@ import { AiEventBoard } from '@/components/ai/AiEventBoard';
 import { notFound, redirect } from "next/navigation";
 import {
     api,
+    rejectMalformedPayload,
     type Search,
     type Collection,
     type ChannelRow,
@@ -57,6 +59,10 @@ import {
     TagCards,
 } from "@/components/DataViews";
 import { ReportFilters } from "@/components/Filters";
+import { PeopleBoard } from '@/components/people/PeopleBoard';
+import { ChannelInsightsBoard } from '@/components/people/ChannelInsightsBoard';
+import { ChannelComparisonBoard } from '@/components/people/ChannelComparisonBoard';
+import type { ChannelInsights } from '../../../shared/people';
 import { ExpandedReport } from "@/components/ExpandedReport";
 import { VocabularyReport } from "@/components/VocabularyReport";
 import { RefreshControl } from "@/components/RefreshControl";
@@ -89,6 +95,31 @@ async function ReportBody({
     path: string;
 }) {
     search = { ...search, ...route.query };
+    if (route.kind === 'people')
+        return <PeopleBoard apiPath={route.apiPath} path={path} search={search} title={route.title} family={route.family}/>;
+    // Retain old exact citations and daily aliases. Only the bare AI overview switches to the rolling report.
+    const channelOverview = path.match(/^\/channels\/(\d+)\/ai$/);
+    if (route.kind === 'channel-insights' || (channelOverview && !['pk','date','days','type','history'].some(key => search[key] !== undefined))) {
+        const result = await api<ChannelInsights>(channelOverview ? `channels/${channelOverview[1]}/insights` : route.apiPath, search);
+        if (!result.ok && result.status === 422) return <>
+            <Heading title={route.title} method={false}/>
+            <p>這段期間的資料量過大，請縮短觀測期間。</p>
+            <Link className="inline-block py-3 underline" prefetch={false} href={path+"?days=1"}>查看最近一天 →</Link>
+        </>;
+        if (!result.ok) return <Failure status={result.status} title={route.title}/>;
+        const {data,meta} = result.response;
+        if (!data?.coverage || !data.tones || ![data.timeline,data.ranking,data.trend,data.angles,data.camps,data.categories].every(Array.isArray)) {
+            rejectMalformedPayload();
+            return <Failure status={502} title={route.title}/>;
+        }
+        return <ChannelInsightsBoard data={data} meta={meta} search={search}/>;
+    }
+    // Old dated overview links select the same daily data. Reuse its card
+    // presentation, tabs and pagination without issuing a second API request.
+    if (channelOverview && ['date','days','type'].some(key => search[key] !== undefined))
+        return <ExpandedReport apiPath={route.apiPath} path={path+'/days'} search={search} title={route.title} family={route.family}/>;
+    if (path === '/ai/aspects' && !['history','condition','tagid','or','not','offset','limit'].some(key => search[key] !== undefined))
+        return <ChannelComparisonBoard search={search}/>;
     // Until comments are published the analytics tab only repeated the video page, which now
     // carries its daily statistics; old links land there. Temporary, so launching comments can
     // bring the tab back without browsers holding a cached permanent redirect.

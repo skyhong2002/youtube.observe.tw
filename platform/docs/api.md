@@ -354,6 +354,10 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 | GET | `/api/v1/openapi.json` | OpenAPI 3.1 specification | partial |
 | GET | `/api/v1/status` | Existing read-only route inventory | detailed |
 | GET | `/api/status` | Public API availability | detailed |
+| GET | `/api/v1/people` | People ranked by published channel event mentions, with distinct video citations and headline tone counts. | envelope-only |
+| GET | `/api/v1/people/{name}` | Person timeline, source videos, attributed headline tone and channel comparison by exact observed name. | envelope-only |
+| GET | `/api/v1/channels/{id}/insights` | Channel events, people, topics and reporting angles over a rolling window. | envelope-only |
+| GET | `/api/v1/ai/channel-comparison` | Compare event-level political and geographic framing across channels. | envelope-only |
 | GET | `/api/v1/filter-options/{kind}` | Bounded channel or taxonomy selector | detailed |
 | GET | `/api/v1/home` | Home dashboard and independent today/seven-day exploration | partial |
 | GET | `/api/v1/channels` | Channel directory and observed rankings | detailed |
@@ -432,7 +436,7 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 | GET | `/api/v1/tags/{id}/comments` | tags · id · comments | envelope-only |
 | GET | `/api/v1/channels/{id}/trends` | channels · id · trends | envelope-only |
 | GET | `/api/v1/channels/{id}/ai` | channels · id · ai | envelope-only |
-| GET | `/api/v1/channels/{id}/ai/days` | channels · id · ai · days | envelope-only |
+| GET | `/api/v1/channels/{id}/ai/days` | Channel daily events, or one exact source event when pk and event are provided. Follow eventHref to preserve its original item. | envelope-only |
 | GET | `/api/v1/channels/{id}/people` | channels · id · people | envelope-only |
 | GET | `/api/v1/site-observation` | This site's own traffic (本站流量): daily GA4 views and sessions for youtube.observe.tw, top pages and content pages, channel groups, devices, custom-event counts, Search Console clicks/impressions per day and page (never search queries), Web Vitals rating counts, and GA Realtime totals for the last 30 minutes (null when older than 15 minutes). Aggregates only; refreshed hourly. | envelope-only |
 | GET | `/api/api_live_day.php` | api_live_day | legacy-wire |
@@ -475,6 +479,56 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 ## 參數
 
 All path parameters are required. Query parameters are optional unless marked otherwise. For envelope-only reports, route-specific query documentation remains incomplete. Runtime rejects out-of-range values rather than silently clamping them.
+
+### /api/v1/people
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `date` | query | {"type":"string","format":"date"} | Inclusive end date in Taipei, defaults to yesterday. |
+| `days` | query | {"type":"integer","minimum":1,"maximum":90,"default":7} | Taipei calendar days. |
+| `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Rows to skip. |
+| `limit` | query | {"type":"integer","minimum":1,"maximum":50,"default":20} | Page size. |
+| `q` | query | {"type":"string","maxLength":100} | Literal search text; runtime limit is 100 JavaScript UTF-16 code units. |
+
+### /api/v1/people/{name}
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `name` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
+| `date` | query | {"type":"string","format":"date"} | Inclusive end date in Taipei, defaults to yesterday. |
+| `days` | query | {"type":"integer","minimum":1,"maximum":90,"default":7} | Taipei calendar days. |
+| `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Rows to skip. |
+| `limit` | query | {"type":"integer","minimum":1,"maximum":50,"default":20} | Page size. |
+| `channelId` | query | {"type":"integer","minimum":1,"maximum":9007199254740991} | Timeline channel. |
+| `tone` | query | {"type":"string","enum":["正面","負面","中立","混合","無法判斷"]} | Timeline headline tone. |
+
+### /api/v1/channels/{id}/insights
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `id` (required) | path | {"type":"integer","minimum":1,"maximum":9007199254740991} | Local positive numeric record ID. |
+| `date` | query | {"type":"string","format":"date"} | Inclusive end date in Taipei, defaults to yesterday. |
+| `days` | query | {"type":"integer","minimum":1,"maximum":90,"default":7} | Taipei calendar days. |
+| `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Rows to skip. |
+| `limit` | query | {"type":"integer","minimum":1,"maximum":50,"default":20} | Page size. |
+| `camp` | query | {"type":"string"} | Exact distribution label for timeline events. |
+| `angle` | query | {"type":"string"} | Exact distribution label for timeline events. |
+| `category` | query | {"type":"string"} | Exact distribution label for timeline events. |
+
+### /api/v1/ai/channel-comparison
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `date` | query | {"type":"string","format":"date"} | Inclusive end date in Taipei, defaults to yesterday. |
+| `days` | query | {"type":"integer","minimum":1,"maximum":90,"default":7} | Taipei calendar days. |
 
 ### /api/v1/filter-options/{kind}
 
@@ -1041,6 +1095,16 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `id` (required) | path | {"type":"integer","minimum":1,"maximum":9007199254740991} | Local positive numeric record ID. |
+| `date` | query | {"type":"string","format":"date"} | End date in Taipei. Omit for the latest report. |
+| `days` | query | {"type":"integer","minimum":1,"maximum":90,"default":1} | Daily window. Omit for a source or weekly report. |
+| `type` | query | {"type":"string","enum":["oneday","week"]} | Daily by default. Weekly reports use stored periods. |
+| `pk` | query | {"type":"integer","minimum":1,"maximum":9007199254740991} | Exact source record. Do not combine with date, days or type. |
+| `event` | query | {"type":"string","minLength":1,"maxLength":4000} | Exact event title within pk. Omit pagination for a single event. |
+| `item` | query | {"type":"integer","minimum":0,"maximum":9999} | Original zero-based index, checked against the title. |
+| `daily` | query | {"type":"integer","minimum":1,"maximum":9007199254740991} | Daily report citing the event. Requires snapshot, pk and event. |
+| `snapshot` | query | {"type":"string","pattern":"^[a-f0-9]{64}$"} | Immutable daily run ID, paired with daily. |
+| `limit` | query | {"type":"integer","minimum":1,"maximum":200,"default":50} | Page size. |
+| `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Offset pagination; keep filters and ordering unchanged. |
 
 ### /api/v1/channels/{id}/people
 

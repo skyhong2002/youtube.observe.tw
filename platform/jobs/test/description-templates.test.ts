@@ -28,7 +28,7 @@ it('retains actual title subjects and offsets while suppressing description temp
 });
 it('uses exact upstream display policy without changing source terms or interpreting noEqual as matching deletion',()=>{
  for(const term of ['Facebook','YouTuber','交通','台灣','政治','新','123月','2026年','⭐'])expect(tagDisplayExclusion(term)).not.toBeNull();
- for(const term of ['AI','假新聞','人工智慧'])expect(tagDisplayExclusion(term)).toBeNull();
+ for(const term of ['AI晶片','假新聞','人工智慧'])expect(tagDisplayExclusion(term)).toBeNull();
  expect(tagDisplayGroup('ＡＩ')).not.toBe(tagDisplayGroup(' ai '));expect(tagDisplayGroup('AI')).toBe(tagDisplayGroup('ai'));expect(tagDisplayExclusion('YouTube')).toBe('youtube-platform-or-promotion');
  const profile=buildDescriptionTemplateProfile(1,[]),result=evidenceForVideo({channelId:1,pk:1,videoId:'Video123456',title:'Facebook 台灣 交通 新聞 新',description:'',observedAt:null},snapshot,profile);
  expect(result.evidence.map(e=>e.term)).toEqual(['Facebook','台灣','交通','新聞','新']);
@@ -78,7 +78,7 @@ it('excludes authorized news sources and no-equal terms while retaining named su
 it('audited display noise uses whole terms and does not delete source matching evidence',()=>{
  for(const term of ['支持','登場','粉絲','真相','曝光','未來','市場','打造','持續','公開','畫面','危機','影響','服務','感謝','攻擊','互動','投資','安全','挑戰','成功','相關','歷史','關注'])expect(tagDisplayExclusion(term)).toBe('youtube-generic-two-character');
  for(const term of ['中共','北京','烏克蘭'])expect(tagDisplayExclusion(term)).toBe('youtube-country-city-party');
- for(const term of ['沈伯洋','川普','台積電','國慶','雙十國慶','新聞直播','AI','假新聞','烏克蘭戰爭','中共軍演','市場改革','支持者'])expect(tagDisplayExclusion(term)).toBeNull();
+ for(const term of ['沈伯洋','川普','台積電','國慶','雙十國慶','新聞直播','AI晶片','假新聞','烏克蘭戰爭','中共軍演','市場改革','支持者'])expect(tagDisplayExclusion(term)).toBeNull();
  expect(tagDisplayExclusion(' 支持 ')).toBe('youtube-generic-two-character');
  const pool={...snapshot,terms:aggregateTerms([{id:'fixture',media:'fixture',publishedAt:'',tags:['支持','中共','烏克蘭','國慶']}])};
  const before=JSON.stringify(pool);const result=evidenceForVideo({channelId:1,pk:1,videoId:'Video123456',title:'支持 中共 烏克蘭 國慶',description:'',observedAt:null},pool,buildDescriptionTemplateProfile(1,[]));
@@ -89,7 +89,7 @@ it('audited display noise uses whole terms and does not delete source matching e
 it('supplements qualified pool refill with exact general context and reusable city labels',()=>{
  expect(tagDisplayExclusion('TVBS新聞')).toBe('upstream-tag-noise');
  for(const term of ['報導','回應','討論','專訪','風險','質疑','表態'])expect(tagDisplayExclusion(term)).toBe('youtube-generic-two-character');
- for(const term of ['主持人','議員','政府'])expect(tagDisplayExclusion(term)).toBe('youtube-generic-context');
+ for(const term of ['主持人','議員','政府','AI','Ai','ＡＩ'])expect(tagDisplayExclusion(term)).toBe('youtube-generic-context');
  for(const term of ['桃園','桃園市','台南','臺南市','台東','臺東縣','伊朗','民眾黨','台灣民眾黨','臺灣民眾黨'])expect(tagDisplayExclusion(term)).toBe('youtube-country-city-party');
  for(const term of ['沈伯洋','川普','台積電','國慶演說','假民主真獨裁','青年節','理財','手機殼','台北市長','桃園機場','巨大','巨大機械','聯合國','三立電視','立委選舉'])expect(tagDisplayExclusion(term)).toBeNull();
  // 2026-10-17 full-coverage audit, approved by the user: exact whole labels only.

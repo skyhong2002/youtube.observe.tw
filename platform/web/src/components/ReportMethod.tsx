@@ -7,7 +7,7 @@ import {AiMethod,ChannelMethod,CloudMethod,CommentMethod,GroupMethod,KeywordMeth
 // every report ends with 資料來源. Paths are the public, decoded-or-encoded report paths.
 function blocksFor(path:string):ReactNode{
  const p=path.replace(/\/$/,'');
- if(/^\/channels\/[^/]+\/(ai|people|prompt)(\/|$)/.test(p))return <><AiMethod/><ChannelMethod/></>;
+ if(/^\/channels\/[^/]+\/(ai|people|insights|prompt)(\/|$)/.test(p))return <><AiMethod/><ChannelMethod/></>;
  if(/^\/channels\/[^/]+\/comments$/.test(p))return <CommentMethod/>;
  if(/^\/channels\/[^/]+\/cloud$/.test(p))return <><CloudMethod/><ChannelMethod/></>;
  if(/^\/channels\/[^/]+\/videos$/.test(p))return <><VideoMethod/><ChannelMethod/></>;
@@ -17,7 +17,7 @@ function blocksFor(path:string):ReactNode{
  if(/^\/live\/tags$/.test(p))return <><LiveMethod/><TagMethod/></>;
  if(/^\/live(\/|$)/.test(p))return <LiveMethod/>;
  if(/^\/ai\/events\/[^/]+\/wall$/.test(p))return <><AiMethod/><LiveMethod/></>;
- if(/^\/ai(\/|$)/.test(p))return <AiMethod/>;
+ if(/^\/(ai|people)(\/|$)/.test(p))return <AiMethod/>;
  if(/^\/tags\/(\d+\/)?channels$/.test(p))return <><TagMethod/><ChannelMethod/></>;
  if(/^\/tags\/(\d+\/)?videos$/.test(p))return <><TagMethod/><VideoMethod/></>;
  if(/^\/tags\/(\d+\/)?cloud$/.test(p))return <><TagMethod/><CloudMethod/></>;

@@ -1,0 +1,18 @@
+import Link from "next/link";
+import {api, rejectMalformedPayload, type Search} from "@/lib/api";
+import {Unavailable} from "@/components/ReportUI";
+import type {ChannelComparison} from "../../../../shared/people";
+import {ChannelComparisonView} from "./ChannelComparisonView";
+
+export async function ChannelComparisonBoard({search}: {search: Search}) {
+    const result = await api<ChannelComparison>("ai/channel-comparison", {date: search.date, days: search.days});
+    if (!result.ok) return result.status === 422
+        ? <p>資料量超過分析上限，請縮短期間。<Link className="underline" href="/ai/aspects">查看最近七天</Link></p>
+        : <Unavailable status={result.status} title="頻道報導比較"/>;
+    const {data, meta} = result.response;
+    if (!data?.coverage || !Array.isArray(data.channels)) {
+        rejectMalformedPayload();
+        return <Unavailable status={502} title="頻道報導比較"/>;
+    }
+    return <ChannelComparisonView data={data} meta={meta} search={search}/>;
+}

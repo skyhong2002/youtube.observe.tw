@@ -5,7 +5,7 @@ const render = (value: "home" | "events" | "filtered") => [{ type: "header" as c
 const internalRenderRewrites = [
     { source: "/", has: render("home"), destination: "/render-isr/home/current" },
     { source: "/events", has: render("events"), destination: "/render-isr/events/current" },
-    { source: "/:family(channels|videos|tags|keywords|vocabulary|live|ai|groups|mayor|comments)/:rest*", has: render("filtered"), destination: "/render-filtered/report/:family/:rest*" },
+    { source: "/:family(channels|videos|tags|keywords|vocabulary|live|ai|groups|mayor|people|comments)/:rest*", has: render("filtered"), destination: "/render-filtered/report/:family/:rest*" },
 ];
 const config: NextConfig = {
     output: "standalone",

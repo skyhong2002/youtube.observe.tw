@@ -9,6 +9,7 @@ export const NAV_GROUPS: Array<{ label: string; links: NavLink[] }> = [
     { href: '/tags', label: '頻道分類', short: '分類' },
     { href: '/live/current?'+LIVE_NEWS_SCOPE, label: '即時直播', short: '直播' },
     { href: '/ai/days', label: 'AI 議題', short: '議題' },
+    { href: '/people', label: '人物動向', short: '人物' },
     { href: '/groups', label: '頻道群組', short: '群組' },
     { href: '/channels', label: '頻道來源', short: '頻道' },
     { href: '/mayor', label: '縣市長選戰聲量', short: '選戰' },

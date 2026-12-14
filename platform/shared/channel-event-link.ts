@@ -1,0 +1,41 @@
+import type {ToneEvidence} from './people.js';
+/** An event title is unique within a daily model result. Regrouped sources can
+ * repeat titles, so carry their original zero-based item as a second check. */
+export interface ChannelEventLink {
+    channelId: number;
+    pk: number | string;
+    event: string;
+    item?: number;
+    snapshot?: {dailyId: number; runId: string};
+    topic?: string;
+    condition?: string;
+}
+export function channelEventHref({channelId,pk,event,item,snapshot,topic,condition}:ChannelEventLink): string {
+    const query = new URLSearchParams({pk:String(pk),event});
+    if (item !== undefined) query.set('item',String(item));
+    if (snapshot) {
+        query.set('daily',String(snapshot.dailyId));
+        query.set('snapshot',snapshot.runId);
+    }
+    if (topic) query.set('topic',topic);
+    if (condition && condition !== 'all') query.set('condition',condition);
+    return `/channels/${channelId}/ai/days?${query}`;
+}
+export interface ChannelEventDetail {
+    date: string;
+    title: string;
+    description: string;
+    category: string;
+    angle: string;
+    camp: string;
+    people: string[];
+    keywords: string[];
+    places: string[];
+    videos: {videoId:string; title:string|null; status:string}[];
+    evidence?: ToneEvidence[];
+    invalidReferences: number;
+    snapshot: boolean;
+    /** Original snapshot channel name, or the current channel for stored reports. */
+    channelTitle: string;
+    related: {title:string; href:string; references:number}[];
+}

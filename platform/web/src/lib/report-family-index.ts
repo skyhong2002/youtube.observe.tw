@@ -9,6 +9,7 @@ const FAMILY_INDEX:Record<string,{href:string;label:string}>={
  vocabulary:{href:'/vocabulary',label:'共同標籤詞彙'},
  live:{href:'/live/current',label:'即時直播觀測'},
  ai:{href:'/ai/days',label:'每日公共議題'},
+ people:{href:'/people',label:'人物動向'},
  groups:{href:'/groups',label:'頻道群組'},
  mayor:{href:'/mayor',label:'地方人物觀測'},
 };
@@ -19,5 +20,5 @@ export function reportFamilyIndex(pathname:string|null|undefined){
 }
 /** Paths rendered by the report pages (the same families the proxy sends to /render-filtered;
  * see next.config.ts), whose layout the report skeleton imitates. */
-const REPORT_PATH=/^\/(channels|videos|tags|keywords|vocabulary|live|ai|groups|mayor|comments)(\/|$)/;
+const REPORT_PATH=/^\/(channels|videos|tags|keywords|vocabulary|live|ai|groups|mayor|people|comments)(\/|$)/;
 export function isReportPath(pathname:string|null|undefined){return REPORT_PATH.test(pathname??'');}

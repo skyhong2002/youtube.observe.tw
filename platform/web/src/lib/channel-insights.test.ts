@@ -1,0 +1,73 @@
+import {test} from "node:test";
+import {strict as assert} from "node:assert";
+import {createElement} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import type {ChannelInsights} from "../../../shared/people";
+import {ChannelInsightsBoard} from "../components/people/ChannelInsightsBoard";
+import type {Search} from "./api";
+import {channelInsightsFixture as fixture, channelInsightsMeta as meta} from "./fixtures/channel-insights";
+
+function render(patch: Partial<ChannelInsights> = {}, search: Search = {}) {
+    return renderToStaticMarkup(createElement(ChannelInsightsBoard,{data:{...fixture,...patch},meta,search}));
+}
+function links(html: string) {
+    return [...html.matchAll(/href="([^"]*)"/g)].map(match =>
+        new URL(match[1]!.replaceAll("&amp;", "&"), "https://example.com/"));
+}
+
+test("channel report cites exact channel events and keeps people, comparison and daily links in range", () => {
+    const html = render();
+    assert.match(html,/示範新聞 LIVE 報導分析/);
+    assert.match(html,/有 1 天缺少分析/);
+    assert.match(html,/無法核對 2 筆影片引用/);
+    assert.match(html,/虛線表示缺少分析/);
+    assert.match(html,/62\.0%/);
+    assert.match(html,/標題摘錄「林文平公布第一期開放日期」/);
+    const hrefs = links(html).map(url => url.pathname + url.search + url.hash);
+    assert.ok(hrefs.includes(fixture.timeline[0]!.href));
+    assert.ok(hrefs.includes("/channels/39/ai/days?date=2026-12-13"));
+    assert.ok(hrefs.includes("/channels/39/ai?history=1"));
+    assert.ok(hrefs.includes("/ai/aspects?date=2026-12-13&days=7"));
+    assert.ok(hrefs.includes("/people/"+encodeURIComponent("林文平")+"?date=2026-12-13&days=7&channelId=39#timeline"));
+});
+
+test("timeline filters compose, reset offset and keep distribution denominators fixed", () => {
+    const html = render({total:0,timeline:[]},{offset:"40",camp:"泛綠",category:"地方"});
+    assert.match(html,/沒有事件符合目前的篩選/);
+    assert.match(html,/id="channel-events"/);
+    assert.match(html,/62\.0%/);
+    assert.doesNotMatch(html,/offset=40/);
+    const targets = links(html).filter(link => link.pathname === "/channels/39/insights" && link.hash === "#channel-events");
+    assert.ok(targets.some(({searchParams: p}) => p.get("camp") === "泛綠" && p.get("angle") === "台灣" && p.get("category") === "地方"));
+    assert.ok(targets.some(({searchParams: p}) => !p.has("camp") && p.get("category") === "地方"));
+    assert.ok(targets.some(({searchParams: p}) => p.size === 2 && p.get("date") === fixture.coverage.to && p.get("days") === "7"));
+    const paged = links(render({offset:20},{offset:"20",angle:"其他描述"}));
+    const pages = paged.filter(link => link.searchParams.has("offset") && link.hash === "#channel-events");
+    assert.deepEqual(pages.map(link => link.searchParams.get("offset")), ["0","40"]);
+    assert.ok(pages.every(link => link.searchParams.get("angle") === "其他描述"));
+});
+
+test("period tone uses distinct evidence, not the daily sum; missing assessments stay unknown", () => {
+    const empty = {正面:0,負面:0,中立:0,混合:0,無法判斷:0};
+    const one = render({tones:{...empty,混合:1}});
+    assert.match(one,/1 筆人物與影片配對/);
+    assert.match(one,/100\.0%/);
+    const noTone = render({tones:empty,ranking:[],timeline:fixture.timeline.map(event => ({...event,evidence:[]})),
+        trend:fixture.trend.map(day => ({...day,tones:day.tones ? empty : null}))});
+    assert.match(noTone,/目前沒有可核對的標題語氣分析/);
+    assert.match(noTone,/沒有列出可辨識的人名/);
+    assert.match(noTone,/市府公布河岸公園改造計畫/);
+    assert.doesNotMatch(noTone,/中立 0|0 筆人物與影片配對|NaN|Infinity/);
+});
+
+test("empty dates, one-day views and filtered labels have safe, recoverable rendering", () => {
+    const missing = render({coverage:{...fixture.coverage, observedDays:0},events:0,videos:0});
+    assert.match(missing,/這段期間尚無每日分析/);
+    assert.match(missing,/歷史模型評分/);
+    assert.doesNotMatch(missing,/NaN|Infinity|人物報導語氣/);
+    assert.match(render({events:0}),/這段期間沒有列出事件/);
+    const single = render({coverage:{...fixture.coverage,from:fixture.coverage.to,days:1,observedDays:1}},{category:"<script>"});
+    assert.match(single,/查看 2026-12-13 每日分析/);
+    assert.match(single,/&lt;script&gt;/);
+    assert.doesNotMatch(single,/逐日趨勢|<script>/);
+});
