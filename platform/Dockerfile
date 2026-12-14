@@ -37,7 +37,7 @@ COPY --from=build --chown=node:node /app/web/.next/standalone ./web/.next/standa
 COPY --from=build --chown=node:node /app/web/.next/static ./web/.next/standalone/web/.next/static
 COPY --from=build --chown=node:node /app/web/public ./web/.next/standalone/web/public
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=8000 RUNTIME_ROLE=web
-RUN mkdir -p /var/lib/youtube-board/media && chown node:node /var/lib/youtube-board/media
+RUN mkdir -p /var/lib/youtube-board/media /var/lib/youtube-board/diagnostics && chown node:node /var/lib/youtube-board/media /var/lib/youtube-board/diagnostics
 USER node
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 CMD ["node", "runtime/healthcheck.mjs"]

@@ -5,6 +5,10 @@ import mysql from 'mysql2/promise';
 import { dataSourceReporter } from './diagnostics.js';
 import { readerOperation, readerPoolObservation, observationElapsed, type ReaderOperation, type ReaderFailureObservation } from './observation.js';
 export type Row = Record<string, unknown>;
+// mysql2 keeps a ColumnDefinition per placeholder for each cached statement.
+// At 200 statements on each of six connections this caps cached parameter
+// metadata at 76,800 entries, even for reports with thousands of IDs (#42).
+const MAX_CACHED_PARAMETERS = 64;
 export interface Reader {
     /** statementMs raises or lowers this query's server-side deadline within the reader bounds. */
     rows<T extends Row = Row>(query: SQL, options?: { statementMs?: number; operation?: ReaderOperation }): Promise<T[]>;
@@ -89,7 +93,9 @@ export function createReader(databaseUrl: string | undefined, limits = { acquire
                 try {
                     // Server-side cancellation bounds SQL work; socket timeout also
                     // covers transport failure. No background timed-out SELECT remains.
-                    const [rows] = await connection.execute({ sql: `SET STATEMENT max_statement_time=${statementMs / 1000} FOR ${compiled.sql}`, timeout: statementMs + 1000 }, compiled.params as ExecuteValues[]);
+                    const statement = `SET STATEMENT max_statement_time=${statementMs / 1000} FOR ${compiled.sql}`;
+                    const [rows] = await connection.execute({ sql: statement, timeout: statementMs + 1000 }, compiled.params as ExecuteValues[]);
+                    if (compiled.params.length > MAX_CACHED_PARAMETERS) connection.unprepare(statement);
                     return rows as unknown as T[];
                 } catch (error) { failure = detail(); failed = true; connection.destroy(); throw error; }
                 finally { observation.release(lease); if (!failed) connection.release(); }

@@ -92,6 +92,34 @@ async function save(db: Connection, key: string, status: string, value: unknown)
 async function checkpoint(db: Connection, value: RecentCheckpoint,key:string) {
   await save(db, key, value.completedAt ? 'completed' : 'running', value);
 }
+// Most rows already have evidence. Bound each scan even when LIMIT cannot
+// stop it early. These are Taipei wall-clock strings with no DST transitions.
+async function recentCandidates(db: Connection, state: RecentCheckpoint, take: number) {
+  const rows: RowDataPacket[] = [];
+  let until = state.windowUntil;
+  while (until > state.windowFrom && rows.length <= take) {
+    const yesterday = new Date(Date.parse(until.replace(' ', 'T') + 'Z') - DAY).toISOString().slice(0, 19).replace('T', ' ');
+    const from = yesterday < state.windowFrom ? state.windowFrom : yesterday;
+    const cursor = state.cursor;
+    if (!cursor || cursor.publishedAt >= from) {
+      // Keep the tie-breaker in the slice containing the cursor. Older slices
+      // already precede it. One extra row across all slices determines "more".
+      const resume = cursor && cursor.publishedAt < until ? cursor : null;
+      // Check newer exact-ID copies globally, even outside this day. Only
+      // unchanged markers for the same vocabulary and rule skip the budget.
+      const [batch] = await db.query<RowDataPacket[]>(`SET STATEMENT max_statement_time=5 FOR SELECT v.pk,v.u_id,v.videoId,v.title,v.description,v.mtime,v.publishedAt FROM urt_video v
+    WHERE v.publishedAt>=? AND v.publishedAt<? ${resume ? 'AND (v.publishedAt<? OR (v.publishedAt=? AND v.pk<?))' : ''}
+    AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk)
+    AND NOT EXISTS (SELECT 1 FROM ts_video_tag_matches m WHERE m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=?
+     AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY SHA2(CONCAT('[',JSON_QUOTE(COALESCE(v.title,'')),',',JSON_QUOTE(COALESCE(v.description,'')),']'),256))
+    ORDER BY v.publishedAt DESC,v.pk DESC LIMIT ?`, [from, until, ...(resume ? [resume.publishedAt, resume.publishedAt, resume.pk] : []), state.vocabularyVersion, MATCH_RULE, take + 1 - rows.length]);
+      rows.push(...batch);
+    }
+    until = from;
+  }
+  return rows;
+}
+
 /** Durable continuation lives in the existing TS journal, separate from source
  * ingestion. The first reservation fixes a day's upper budget; lowering a later
  * invocation can restrict it further but raising options cannot bypass that cap.
@@ -127,18 +155,8 @@ export async function continueRecentMatching(db: Connection, input: RecentMatchI
     if (input.execute && plan.action !== 'resume') { await ownership(); await checkpoint(db, state,checkpointKey); }
     return summary('daily-budget-exhausted');
   }
-  const take = Math.min(input.limit, available), cursor = state.cursor;
-  // Use the publication index and exact source identity. Duplicate older source
-  // rows must not overwrite evidence for a newer copy of the same video ID.
-  // Videos whose current text already has a marker under this version and rule are
-  // skipped, so a refreshed window charges only new, edited or unavailable videos.
-  // Their evidence keeps the channel template profile from when they were matched.
-  const [rows] = await db.query<RowDataPacket[]>(`SET STATEMENT max_statement_time=5 FOR SELECT v.pk,v.u_id,v.videoId,v.title,v.description,v.mtime,v.publishedAt FROM urt_video v
-    WHERE v.publishedAt>=? AND v.publishedAt<? ${cursor ? 'AND (v.publishedAt<? OR (v.publishedAt=? AND v.pk<?))' : ''}
-    AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk)
-    AND NOT EXISTS (SELECT 1 FROM ts_video_tag_matches m WHERE m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=?
-     AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY SHA2(CONCAT('[',JSON_QUOTE(COALESCE(v.title,'')),',',JSON_QUOTE(COALESCE(v.description,'')),']'),256))
-    ORDER BY v.publishedAt DESC,v.pk DESC LIMIT ?`, [state.windowFrom, state.windowUntil, ...(cursor ? [cursor.publishedAt, cursor.publishedAt, cursor.pk] : []), state.vocabularyVersion, MATCH_RULE, take + 1]);
+  const take = Math.min(input.limit, available);
+  const rows = await recentCandidates(db, state, take);
   const selected = rows.slice(0, take), more = rows.length > take;
   const profiles=await loadDescriptionTemplateProfiles(db,selected.map(row=>Number(row.u_id)).filter(id=>Number.isSafeInteger(id)&&id>0),state.windowUntil);
   if (input.execute) {
