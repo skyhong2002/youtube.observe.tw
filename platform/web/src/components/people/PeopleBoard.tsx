@@ -4,12 +4,16 @@ import type {PeopleReport, PersonReport} from "../../../../shared/people";
 import {api, rejectMalformedPayload, type Search} from "@/lib/api";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {Heading, Unavailable} from "@/components/ReportUI";
+import {rankingPictures, profilePicture} from "./people-pictures";
 import {PeopleView} from "./PeopleView";
 
 export async function PeopleBoard({apiPath, search, title, path}: {
     apiPath: string; path: string; search: Search; title: string; family: string; filterPath?: string;
 }) {
-    const result = await api<PeopleReport | PersonReport>(apiPath, search);
+    const [result, pictures] = await Promise.all([
+        api<PeopleReport | PersonReport>(apiPath, search),
+        apiPath === "people" ? rankingPictures() : undefined,
+    ]);
     if (!result.ok) {
         if (result.status === 404) notFound();
         if (result.status === 422) return <>
@@ -26,5 +30,6 @@ export async function PeopleBoard({apiPath, search, title, path}: {
         rejectMalformedPayload();
         return <Unavailable status={502} title={title}/>;
     }
-    return <PeopleView data={data} meta={meta} search={search}/>;
+    const portrait = "name" in data ? await profilePicture(data.name) : undefined;
+    return <PeopleView data={data} meta={meta} search={search} pictures={pictures} portrait={portrait}/>;
 }

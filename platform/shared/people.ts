@@ -1,3 +1,5 @@
+import type {ChannelAvatar} from './media-assets.js';
+
 /** Published oneday channel analyses. A video citation is not necessarily a direct mention. */
 export const mediaTones = ['正面','負面','中立','混合','無法判斷'] as const;
 export type MediaTone = typeof mediaTones[number];
@@ -33,6 +35,7 @@ export interface PersonRanking {
 export interface PeopleMedia {
     channelId: number;
     channelTitle: string;
+    channelAvatar?: ChannelAvatar | null;
     events: number;
     videos: number;
     tones: ToneCounts;
@@ -50,6 +53,7 @@ export interface PeopleEvent {
     date: string;
     channelId: number;
     channelTitle: string;
+    channelAvatar?: ChannelAvatar | null;
     title: string;
     description: string;
     category: string;
@@ -85,6 +89,7 @@ export interface ChannelInsights {
     tones: ToneCounts;
     channelId: number;
     channelTitle: string;
+    channelAvatar?: ChannelAvatar | null;
     coverage: PeopleCoverage;
     events: number;
     videos: number;
@@ -100,7 +105,7 @@ export interface ChannelInsights {
 }
 export interface ChannelComparison {
     coverage: PeopleCoverage;
-    channels: Pick<ChannelInsights, 'channelId' | 'channelTitle' | 'events' | 'videos' | 'camps' | 'angles'>[];
+    channels: Pick<ChannelInsights, 'channelId' | 'channelTitle' | 'channelAvatar' | 'events' | 'videos' | 'camps' | 'angles'>[];
 }
 export const mediaToneReasons = {
     標題肯定: '正面', 標題批評: '負面', 事實陳述: '中立',

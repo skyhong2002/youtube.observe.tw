@@ -53,6 +53,40 @@ describe('person and channel reports', () => {
         expect((await personReport(reader,'人物乙',{...query,tone:'正面'})).timeline).toEqual([]);
     });
 
+    it('sorts every matching person before pagination with the original rank breaking ties', async () => {
+        const {reader} = fixture([
+            source(5,[{事件:'出席',人物:['Alex','Bob'],videoId:[a]},
+                {事件:'回應',人物:['Bob'],videoId:[a]},{事件:'訪談',人物:['Bob'],videoId:[a]}]),
+            source(4,[{事件:'另一頻道',人物:['Alex'],videoId:[c]}],2),
+            source(1,[{事件:'前日報導',人物:['Andy'],videoId:[a,b]}],1,'2026-12-11')
+        ]);
+        const names = async (params:Record<string,string>) =>
+            (await peopleReport(reader,{...query,...params})).ranking.map(row=>row.name);
+        expect(await names({})).toEqual(['Bob','Alex','Andy']);
+        expect(await names({sort:'name'})).toEqual(['Alex','Andy','Bob']);
+        expect(await names({sort:'name',order:'desc'})).toEqual(['Bob','Andy','Alex']);
+        expect(await names({sort:'videos'})).toEqual(['Alex','Andy','Bob']);
+        expect(await names({sort:'channels'})).toEqual(['Alex','Bob','Andy']);
+        expect(await names({sort:'latest',order:'asc'})).toEqual(['Andy','Bob','Alex']);
+        expect(await names({sort:'events',order:'asc',limit:'1'})).toEqual(['Andy']);
+        expect(await names({q:'a',sort:'videos',limit:'1',offset:'1'})).toEqual(['Andy']);
+        expect(await names({sort:'videos',limit:'1',offset:'2'})).toEqual(['Bob']);
+    });
+
+    it('sorts analysed titles by distinct verified person-video pairs', async () => {
+        const excerpt = '人物乙出席活動';
+        const other = {...rating,人物:'人物乙',videoId:b,原文:excerpt,態度:'中立',判斷依據:'事實陳述',
+            標題雜湊:createHash('sha256').update(excerpt).digest('base64url')};
+        const {reader} = fixture([source(5,[
+            {...event,人物:['人物甲'],videoId:[a]},{...event,事件:'再報導',人物:['人物甲'],videoId:[a]},
+            {事件:'整理',人物:['人物乙','人物丙'],videoId:[a,b],人物評價:[rating,other]}
+        ])]);
+        const result = await peopleReport(reader,{...query,sort:'analysed',order:'asc'});
+        expect(result.ranking.map(row=>row.name)).toEqual(['人物丙','人物甲','人物乙']);
+        expect(result.ranking[1].tones.正面).toBe(1);
+        expect(result.ranking[2].tones.中立).toBe(1);
+    });
+
     it('removes tone after a title edit even when the excerpt still matches', async () => {
         const {reader}=fixture([source(1,[event])],undefined,[{videoId:a,u_id:1,title:'對手質疑'+title+'？'}]);
         const result=await personReport(reader,'人物甲',query);
@@ -146,7 +180,8 @@ describe('person and channel reports', () => {
     it('rejects unsafe paths, unbounded windows, oversized responses or invalid selections',async () => {
         const {reader,calls} = fixture([]);
         for (const name of ['..','a/b','a\\b','\n','?','.', '警方','\ud800']) expect(personLabel(name)).toBe(false);
-        for (const params of [{days:'91'},{limit:'51'},{q:'a'.repeat(101)},{date:'2026-12-32'}]) {
+        for (const params of [{days:'91'},{limit:'51'},{q:'a'.repeat(101)},{date:'2026-12-32'},
+            {sort:'unknown'},{sort:['events']},{order:'up'},{order:['asc']}]) {
             await expect(peopleReport(reader,params)).rejects.toBeInstanceOf(BadQuery);
         }
         await expect(personReport(reader,'人物甲',{tone:'支持'})).rejects.toBeInstanceOf(BadQuery);

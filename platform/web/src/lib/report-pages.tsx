@@ -60,6 +60,7 @@ import {
 } from "@/components/DataViews";
 import { ReportFilters } from "@/components/Filters";
 import { PeopleBoard } from '@/components/people/PeopleBoard';
+import { rankingPictures } from '@/components/people/people-pictures';
 import { ChannelInsightsBoard } from '@/components/people/ChannelInsightsBoard';
 import { ChannelComparisonBoard } from '@/components/people/ChannelComparisonBoard';
 import type { ChannelInsights } from '../../../shared/people';
@@ -112,7 +113,7 @@ async function ReportBody({
             rejectMalformedPayload();
             return <Failure status={502} title={route.title}/>;
         }
-        return <ChannelInsightsBoard data={data} meta={meta} search={search}/>;
+        return <ChannelInsightsBoard pictures={data.ranking.length ? await rankingPictures() : undefined} data={data} meta={meta} search={search}/>;
     }
     // Old dated overview links select the same daily data. Reuse its card
     // presentation, tabs and pagination without issuing a second API request.

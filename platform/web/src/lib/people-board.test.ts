@@ -76,3 +76,16 @@ test("trend drilldown selects one day and paginated timeline follows the same ob
     assert.match(justToday,/查看 2026-12-13 的相關事件/);
     assert.doesNotMatch(justToday,/type="range"/);
 });
+
+test("sorting starts on page one and keeps the range, query and page size across search and paging", () => {
+    const html = render({...peopleReport,total:200,offset:40},{days:"7",date:"2026-12-13",q:"林",offset:"40",limit:"20",sort:"videos",order:"desc"});
+    const urls = [...html.matchAll(/href="(\/people\?[^"]+)#ranking"/g)].map(m =>
+        new URL(m[1]!.replaceAll("&amp;", "&"), "https://example.org").searchParams);
+    const sort = urls.filter(p=>!p.has("offset"));
+    assert.deepEqual(sort.map(p=>p.get("sort")), ["name","latest","events","videos","channels","analysed"]);
+    assert.ok(sort.every(p=>p.get("days")==="7" && p.get("date")==="2026-12-13" && p.get("limit")==="20" && p.get("q")==="林"));
+    assert.equal(sort.find(p=>p.get("sort")==="videos")?.get("order"),"asc");
+    assert.equal(sort.find(p=>p.get("sort")==="name")?.get("order"),"asc");
+    assert.ok(urls.some(p=>p.get("offset")==="60" && p.get("sort")==="videos" && p.get("order")==="desc"));
+    assert.match(html,/type="hidden" name="sort" value="videos"/);
+});

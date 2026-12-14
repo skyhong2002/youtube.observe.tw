@@ -118,3 +118,30 @@ test('feed and saved video targets add a separate channel byline only when the s
  const none=render(createElement(TargetLink,{href:'/events/x',videoId:null,label:'事件',source:null}));
  assert.match(none,new RegExp(`^${anchor({class:'flex min-w-0 items-start gap-3 break-words font-medium hover:underline',href:'/events/x'})}<span class="min-w-0">事件</span></a>$`));assert.doesNotMatch(none,/<p /);
 });
+
+test('the person sidebar, active filter and timeline use the same cached channel logo with a glyph for missing sources',async()=>{
+ const {PeopleView}=await import('../components/people/PeopleView');
+ const {personReport,peopleMeta}=await import('./people-fixture');
+ const channelAvatar=avatar(1);
+ const data={...personReport,media:[{...personReport.media[0]!,channelAvatar},personReport.media[1]!],
+  timeline:[{...personReport.timeline[0]!,channelAvatar}]};
+ const html=render(createElement(PeopleView,{data,meta:peopleMeta,search:{channelId:'1'}}));
+ const [timeline,sidebar]=html.split('<aside id="media"');
+ const logo='src="'+channelAvatar.url+'"';
+ assert.equal(timeline!.split(logo).length-1,2);
+ assert.equal(sidebar!.split(logo).length-1,1);
+ assert.match(sidebar!,/aria-hidden="true"[^>]*>地<\/span>.*地方觀察/);
+ const link=timeline!.match(/<a [^>]*href="\/channels\/1\/insights\?[^"]+"[^>]*>.*?<\/a>/)?.[0]??'';
+ assert.ok(link.includes(logo)&&link.includes('晨光新聞'));
+});
+
+test('channel comparison keeps the local logo and channel name inside the insights link',async()=>{
+ const {ChannelComparisonView}=await import('../components/people/ChannelComparisonView');
+ const {channelInsightsFixture:channel,channelInsightsMeta:meta}=await import('./fixtures/channel-insights');
+ const channelAvatar=avatar(channel.channelId);
+ const data={coverage:channel.coverage,channels:[{...channel,channelAvatar}]};
+ const html=render(createElement(ChannelComparisonView,{data,meta,search:{}}));
+ const link=html.match(/<a [^>]*href="\/channels\/39\/insights\?[^"]+"[^>]*>.*?<\/a>/)?.[0]??'';
+ assert.ok(link.includes('src="'+channelAvatar.url+'"'));
+ assert.ok(link.includes(channel.channelTitle));
+});

@@ -66,7 +66,9 @@ function report(path:string):Endpoint{
  const schema=videoPaths.has(path)?'VideoCollection':detailed[path],partial=['Home','VideoDetail'].includes(schema??'');
  const observationWindow=[qp('date',{type:'string',format:'date'},'Inclusive end date in Taipei, defaults to yesterday.'),qp('days',integer(1,90,7),'Taipei calendar days.')];
  const observationPage=[...observationWindow,qp('offset',integer(0,100000,0),'Rows to skip.'),qp('limit',integer(1,50,20),'Page size.')];
- const parameters=path==='/people'?[...observationPage,search]
+ const parameters=path==='/people'?[...observationPage,search,
+    qp('sort',enumString('name','events','videos','channels','latest','analysed'),'Sort matching people before pagination. Defaults to events. The analysed count uses distinct videos with verified headline tone evidence for that person.'),
+    qp('order',enumString('asc','desc'),'Defaults to ascending for names and descending for other columns.')]
  :path==='/people/:name'?[...observationPage,qp('channelId',integer(1,Number.MAX_SAFE_INTEGER),'Timeline channel.'),qp('tone',enumString('正面','負面','中立','混合','無法判斷'),'Timeline headline tone.')]
  :path==='/channels/:id/insights'?[...observationPage,...['camp','angle','category'].map(key=>qp(key,str,'Exact distribution label for timeline events.'))]
  :path==='/ai/channel-comparison'?observationWindow

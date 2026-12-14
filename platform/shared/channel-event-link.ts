@@ -1,4 +1,5 @@
 import type {ToneEvidence} from './people.js';
+import type {ChannelAvatar} from './media-assets.js';
 /** An event title is unique within a daily model result. Regrouped sources can
  * repeat titles, so carry their original zero-based item as a second check. */
 export interface ChannelEventLink {
@@ -23,6 +24,8 @@ export function channelEventHref({channelId,pk,event,item,snapshot,topic,conditi
 }
 export interface ChannelEventDetail {
     date: string;
+    channelId: number;
+    channelAvatar?: ChannelAvatar | null;
     title: string;
     description: string;
     category: string;

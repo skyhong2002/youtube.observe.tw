@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {ChannelAvatar} from "../ChannelAvatar";
 import type {PeopleEvent, ToneEvidence} from "../../../../shared/people";
 import {count} from "@/lib/format";
 import {queryString} from "@/lib/query-string";
@@ -34,7 +35,10 @@ export function PeopleEventCard({event, person, days, date}: {event: PeopleEvent
     return <article className="space-y-2 py-5 [overflow-wrap:anywhere]">
         <header className={"flex flex-wrap items-center gap-x-2 gap-y-1 "+minor}>
             <time className="tabular-nums" dateTime={event.date}>{event.date}</time>
-            {person && <Link className={ui.link+" font-medium"} prefetch={false} href={`/channels/${event.channelId}/insights${range}`}>{event.channelTitle}</Link>}
+            {person && <Link className={ui.link+" inline-flex min-w-0 items-center gap-1.5 font-medium"} prefetch={false} href={`/channels/${event.channelId}/insights${range}`}>
+                <ChannelAvatar avatar={event.channelAvatar} title={event.channelTitle} size={18}/>
+                <span>{event.channelTitle}</span>
+            </Link>}
             {event.category && <span className={ui.tag}>{event.category}</span>}
         </header>
         <h3 className="text-base font-semibold leading-snug">

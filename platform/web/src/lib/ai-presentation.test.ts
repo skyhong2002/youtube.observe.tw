@@ -12,7 +12,9 @@ const topic:TopicRow={id:'t1',dailyId:5581,title:'颱風接近',channelCount:2,n
  evidence:[{channelId:1,channelTitle:'甲台',event:'颱風路徑',videoIds:['AbCdEfGh123','AbCdEfGh124'],keywords:[],people:[],source:{table:'urt_channel_ai',id:1}}],
  unresolvedReferences:[],
  summary:{keywords:[{term:'颱風',count:3}],people:[],party:{green:7,blue:0},angle:{taiwan:0,china:0},camp:{dpp:0,kmt:0},
-  videos:[{videoId:'AbCdEfGh123',channelId:1,channelTitle:'甲台',event:'颱風路徑'}]}};
+  videos:[{videoId:'AbCdEfGh123',channelId:1,
+   channelAvatar:{url:'/media/channels/1/'+'a'.repeat(64)+'.png',revision:'a'.repeat(64),width:192,height:192,cachedAt:'2026-10-20T00:00:00.000Z'},
+   channelTitle:'甲台',event:'颱風路徑'}]}};
 const render=(element:ReactElement)=>renderToStaticMarkup(createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},element));
 const day=(rows:TopicRow[],extra:Partial<AiDaysData>={}):AiDaysData=>({date:'2026-10-20',dateFrom:null,dateTo:null,dailyId:5581,dataType:'oneday',condition:'all',rows,channels:2,source:'daily-cache',updatedAt:null,rawVideoRows:null,sourceChannels:2,...extra});
 
@@ -21,6 +23,7 @@ test('daily topics keep summary rows with a nonzero side, but load no YouTube pl
  for(const label of ['媒體數','關鍵字','人物','媒體陣營'])assert.match(html,new RegExp(`>${label}<`));
  // Angle and party views are 0 on both sides here, so those rows say nothing and are left out.
  for(const label of ['報導角度','政黨觀點'])assert.doesNotMatch(html,new RegExp(`>${label}<`));
+ assert.match(html,/<figcaption[^>]*>.*src="\/media\/channels\/1\/a{64}\.png".*甲台.*<\/figcaption>/);
  assert.doesNotMatch(html,/<iframe/);
  assert.match(html,/aria-label="播放影片：甲台 - 颱風路徑"/);
  assert.match(html,/href="https:\/\/www\.youtube\.com\/watch\?v=AbCdEfGh123"/);

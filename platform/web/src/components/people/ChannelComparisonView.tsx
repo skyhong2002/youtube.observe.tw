@@ -8,6 +8,7 @@ import {DataNotice, Heading, Tabs, Empty} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import type {ChannelComparison} from "../../../../shared/people";
 import {RangePicker} from "./ObservationControls";
+import {ChannelAvatar} from "../ChannelAvatar";
 
 import {distributionColors as colors} from "./distribution-colors";
 const minor = "text-sm text-zinc-600 dark:text-zinc-400";
@@ -49,8 +50,11 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
                 const rows = [...(dimension==="camp"?channel.camps:channel.angles)]
                     .sort((a,b) => Object.keys(colors).indexOf(a.label)-Object.keys(colors).indexOf(b.label));
                 return <li key={channel.channelId} className="grid items-start gap-3 py-5 sm:grid-cols-[minmax(10rem,25%)_minmax(0,1fr)] sm:gap-6">
-                    <div className="flex flex-wrap items-baseline justify-between gap-1 sm:block">
-                        <Link href={base+queryString(range)} className="font-semibold wrap-anywhere hover:underline" prefetch={false}>{channel.channelTitle}</Link>
+                    <div className="flex flex-wrap items-center justify-between gap-1 sm:block">
+                        <Link href={base+queryString(range)} className="inline-flex min-w-0 items-center gap-2 font-semibold wrap-anywhere hover:underline" prefetch={false}>
+                            <ChannelAvatar avatar={channel.channelAvatar} title={channel.channelTitle} size={28}/>
+                            <span>{channel.channelTitle}</span>
+                        </Link>
                         <p className={minor+" tabular-nums sm:mt-1"}>{count(channel.events)} 則事件 · {count(channel.videos)} 支影片</p>
                     </div>
                     <div>

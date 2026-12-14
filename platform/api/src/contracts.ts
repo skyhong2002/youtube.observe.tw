@@ -149,7 +149,7 @@ export interface TopicSummary {
     party: { green: number; blue: number };
     angle: { taiwan: number; china: number };
     camp: { dpp: number; kmt: number };
-    videos: { videoId: string; channelId: number; channelTitle: string; event: string }[];
+    videos: { videoId: string; channelId: number; channelTitle: string; channelAvatar?: ChannelAvatar | null; event: string }[];
 }
 export interface TopicRow {
     grouping?: 'source-signals';
@@ -174,7 +174,7 @@ export interface TopicRow {
     /** Rule-matched videos of other channels on the same Taipei day (api/src/reports/topic-related.ts); home and event reads. */
     coverage?: TopicCoverage;
 }
-export interface RelatedVideo { videoId: string; channelId: number; channelTitle: string; title: string; publishedAt: string; views: number | null; score: number; matchedTerms: string[] }
+export interface RelatedVideo { videoId: string; channelId: number; channelTitle: string; channelAvatar?: ChannelAvatar | null; title: string; publishedAt: string; views: number | null; score: number; matchedTerms: string[] }
 export interface TopicCoverage {
     status: 'ready' | 'unavailable';
     ruleVersion: string;

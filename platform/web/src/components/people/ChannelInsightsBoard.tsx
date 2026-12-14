@@ -11,6 +11,8 @@ import Sparkline, {DIRECTION_TEXT, seriesDirection} from "../Sparkline";
 import {distributionColors} from "./distribution-colors";
 import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
 import {ObservationTrend} from "./ObservationTrend";
+import {ChannelAvatar} from "../ChannelAvatar";
+import {PersonAvatar} from "./PersonAvatar";
 import {PeopleEventCard} from "./PeopleEventCard";
 
 const secondary = "text-sm text-zinc-600 dark:text-zinc-400";
@@ -23,6 +25,7 @@ const notes = [
     "陣營與角度取自事件分析，整理成相同類別後按事件數計算占比。其他描述保留在事件原文中。每個類別內的影片只計一次，同一支影片可能出現在不同類別。",
     "民進黨、國民黨、民眾黨與中共分別歸入泛綠、泛藍、泛白與泛紅。報導視角僅合併台灣、中國及美國的明確標示。",
     "人物排行按事件提及數排序，最多列出 30 人。同名者可能合併，別名可能分開。事件提及某人，不表示每支引用影片都提到他。",
+    "人物頭貼取自新文易數（tag.observe.tw）的同名關鍵字，同名人物可能共用圖片。",
     "語氣分析按人物與影片配對計數，限有標題原文可核對的配對。同一支影片可分別評估多人。尚未分析的配對不列入分母，無法判斷則單獨列出。",
     "標題措辭只呈現報導語氣，不能推定整個頻道的政治傾向、當事人立場或社會民意。",
 ];
@@ -98,7 +101,7 @@ function Distribution({rows, dimension, events, path, search}: {
     </section>;
 }
 
-function PeopleRanking({data}: {data: ChannelInsights}) {
+function PeopleRanking({data, pictures}: {data: ChannelInsights; pictures?: Map<string,string>}) {
     const {coverage, ranking, channelId} = data;
     const range = {date: coverage.to, days: String(coverage.days)};
     const rows = ranking.map((person, i) => {
@@ -109,10 +112,13 @@ function PeopleRanking({data}: {data: ChannelInsights}) {
                 className="group grid min-w-0 grid-cols-[1.5rem_1fr] items-center gap-x-2 gap-y-2 rounded-lg py-3 text-sm hover:bg-zinc-50 sm:max-lg:grid-cols-[2rem_1fr_1fr] sm:max-lg:gap-4 sm:max-lg:px-2 dark:hover:bg-zinc-900">
                 <span aria-hidden="true" className={"self-start text-center tabular-nums sm:max-lg:self-center "+(i < 3 ? ui.link : secondary)}>{i+1}</span>
                 <div className="flex min-w-0 items-center justify-between gap-3 pr-2">
-                    <div className="min-w-0">
-                        <span className="block text-base font-semibold [overflow-wrap:anywhere] group-hover:text-brand-700 group-hover:underline dark:group-hover:text-brand-400">{person.name}</span>
-                        <span className="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{count(person.events)} 則事件 · {count(person.videos)} 支引用影片</span>
-                    </div>
+                    <span className="flex min-w-0 items-center gap-2">
+                        <PersonAvatar name={person.name} src={pictures?.get(person.name)} size={28}/>
+                        <span className="min-w-0">
+                            <span className="block text-base font-semibold [overflow-wrap:anywhere] group-hover:text-brand-700 group-hover:underline dark:group-hover:text-brand-400">{person.name}</span>
+                            <span className="text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{count(person.events)} 則事件 · {count(person.videos)} 支引用影片</span>
+                        </span>
+                    </span>
                     {coverage.days > 1 && <span title={"事件走勢 · "+chartLabel} aria-hidden="true" className={"shrink-0 "+DIRECTION_TEXT[seriesDirection(values)]}>
                         <Sparkline values={values} className="h-7 w-14 lg:w-24"/>
                     </span>}
@@ -170,13 +176,16 @@ function Timeline({data, path, search}: {data: ChannelInsights; path: string; se
     </section>;
 }
 
-export function ChannelInsightsBoard({data, meta, search}: {data: ChannelInsights; meta: ReportMeta; search: Search}) {
+export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?: Map<string,string>; data: ChannelInsights; meta: ReportMeta; search: Search}) {
     const {coverage: c, channelId} = data;
     const path = `/channels/${channelId}/insights`;
     const range = {date: c.to, days: String(c.days)};
     const filters = {...search, ...range};
     return <div className="min-w-0 [overflow-wrap:anywhere]">
-        <Heading title={data.channelTitle+" 報導分析"} meta={meta} lead={c.from === c.to ? c.to : c.from+" 至 "+c.to}/>
+        <Heading title={<span className="flex items-center gap-2">
+            <ChannelAvatar avatar={data.channelAvatar} title={data.channelTitle} size={28}/>
+            <span>{data.channelTitle} 報導分析</span>
+        </span>} meta={meta} lead={c.from === c.to ? c.to : c.from+" 至 "+c.to}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path, search, meta.coverage)} active={path}/>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -210,7 +219,7 @@ export function ChannelInsightsBoard({data, meta, search}: {data: ChannelInsight
                 <p className={"mt-3 "+secondary}>陣營與角度是 AI 對事件報導方式的描述，不能據此認定頻道的政治立場。</p>
             </section>
             <div className={"grid gap-7 border-t pt-5 lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] "+rule}>
-                <PeopleRanking data={data}/>
+                <PeopleRanking data={data} pictures={pictures}/>
                 <Timeline path={path} search={filters} data={data}/>
             </div>
         </div> : <Empty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}

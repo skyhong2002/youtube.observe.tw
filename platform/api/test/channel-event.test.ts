@@ -37,7 +37,7 @@ it('follows the exact immutable channel event and verifies its inputs independen
     expect(q).toEqual(selection);
     const report=await channelAiDays(reader,39,q,identity);
     expect(report).toMatchObject({channelEvent:{
-        snapshot:true,date:'2026-10-12',title:event,description:'第一手摘要',related:[],people:['人物甲'],
+        channelId:39,channelTitle:'甲台',snapshot:true,date:'2026-10-12',title:event,description:'第一手摘要',related:[],people:['人物甲'],
         videos:[{title:'來源影片'},{title:null,status:'所屬頻道不符'},{title:null,status:'本地影片識別重複'},{title:null,status:'本地來源缺漏'}]
     }});
     for(const change of [{pk:'82'},{event:'另一事件'},{item:'0'},{snapshot:'b'.repeat(64)}])
