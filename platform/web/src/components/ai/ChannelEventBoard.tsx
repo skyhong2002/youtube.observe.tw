@@ -40,6 +40,7 @@ export function ChannelEventBoard({data,meta,path,search}:{
         {label:"報導焦點",value:focus},
         {label:"報導角度",value:angle},
         {label:"陣營描述",value:camp},
+        {label:"表態標題",value:camp===event.camp && event.campEvidence},
         {label:"人物",value:people.length>0&&<Terms terms={people} date={date}/>},
         {label:"關鍵字",value:keywords.length>0&&<Terms terms={keywords}/>},
         {label:"地點",value:places.join("、")}
@@ -57,7 +58,7 @@ export function ChannelEventBoard({data,meta,path,search}:{
                 <section aria-label="頻道事件摘要" className="space-y-4">
                     {description&&<p className="border-l-[3px] border-brand-600 pl-4 text-base leading-7 wrap-anywhere">{description}</p>}
                     {derived && <details className="text-xs text-zinc-600 dark:text-zinc-400">
-                        <summary className="cursor-pointer py-2">依事件分類與摘要整理，查看原始判讀</summary>
+                        <summary className="cursor-pointer py-2">{event.campEvidence === "" ? "標題未明確表態" : "依事件分類與摘要整理"}，查看原始判讀</summary>
                         <p>報導角度 · {event.angle}　陣營描述 · {event.camp}</p>
                     </details>}
                     {fields.length>0&&<dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm leading-6">

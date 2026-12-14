@@ -53,7 +53,7 @@ export function PeopleEventCard({event, person, days, date}: {event: PeopleEvent
             {focus && <span>報導焦點 · {focus}</span>}
             {angle && <span>報導角度 · {angle}</span>}
             {camp && <span>陣營描述 · {camp}</span>}
-            {derived && <span>依事件分類與摘要整理</span>}
+            {derived && <span>查看事件可核對原始判讀</span>}
         </div>}
         {others.length > 0 && <div className="flex flex-wrap items-center gap-1.5">
             <span className={minor}>{person ? "同一事件" : "提及人物"}</span>

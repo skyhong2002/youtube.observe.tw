@@ -40,32 +40,32 @@ const subjects: [RegExp, RegExp, string][] = [
 ];
 const publicAffairs = /政黨|政治|外交|兩岸|國安|國防|選舉|選務|選戰|選將|驗票|選票|候選|黨|政見|立委|議員|政府|市府|行政院|立法院|總統|市長|縣長|議長|部長|官員|民代|罷免|公投|政策|施政|改革|藍綠|藍白|綠營|藍營|白營|朝野|修法|國會|抗議|國台辦|國務院|統戰|軍事|戰爭|軍方|青鳥|泛藍|泛綠|泛白|泛紅|問責|卸責|爭議/;
 const commentary = /專家|學者|示警|呼籲|建議|指示|下令|宣稱|表示|指出|批評|示威|遊行|集會|聲援|主張|質疑|反彈|布局|攻防|互嗆|被指|傳出|討公道|救市|評論|分析|喊話|回應|反駁|倡議|抗爭|論戰|發言|反對|支持/;
-const factualCategory = /地方|國際|社會|財經|娛樂|體育|氣象|天氣|生活|兩岸|健康|科技|文化|交通|司法|法律|災害|事故|教育|產業|金融|市場|醫療|環境|房市|股市/;
-const endorsement = /支持|力挺|背書|贊成|認同|擁護|挺|支持度/;
-type Fields = {angle:string; camp:string; title:string; description:string; category:string; focus?:string};
-export function eventPerspective({angle,camp,title,description,category,focus}:Fields) {
-    // A quoted or multi-view headline does not prove the publisher endorses
-    // the named camp. Keep the source fields intact and correct this only for
-    // distributions and presentation.
-    const attributed = commentary.test(title+' '+description);
-    const displayCamp = camp.startsWith('泛') && !endorsement.test(title+' '+description)
-        ? ((angle === '引述說法' || angle === '多方並陳') ? angle : attributed ? '引述說法' : '中立')
-        : camp;
-    const original = {angle,camp:displayCamp,focus,derived:false};
+const attribution = /呼籲|指稱|表示|強調|否認|批評|直言|喊話|抨擊|聲稱|反駁|回嗆|回應|指出|澄清|受訪|警告|示警/;
+const politicalLabels = new Set(['泛藍','泛綠','泛白','泛紅']);
+type Fields = {angle:string; camp:string; title:string; description:string; category:string; focus?:string; campEvidence?:string};
+export function eventPerspective({angle,camp,title,description,category,focus,campEvidence}:Fields) {
+    const original = {angle,camp,focus,derived:false};
+    const cited = angle === '引述說法' || angle === '多方並陳';
+    // Empty evidence means a new channel analysis failed the title check.
+    // Missing evidence on old snapshots is not a basis for relabelling them.
+    if (politicalLabels.has(perspectiveLabel(camp,'camp'))) {
+        if (!cited && campEvidence !== '') return original;
+        return {...original,camp:cited ? angle : '無法判斷',derived:true};
+    }
     const unknownAngle = angle === '無法判斷', unknownCamp = camp === '無法判斷';
     if (focus || !category || !title || !description || !(unknownAngle || unknownCamp)) return original;
+    if (unknownAngle && attribution.test(title)) {
+        const partyQuote = /黨|藍營|綠營|白營|選戰|立委/.test(category+' '+title);
+        return {angle:'引述說法',camp:unknownCamp && partyQuote ? '引述說法' : camp,focus,derived:true};
+    }
     if (!unknownCamp && camp !== '中立' && camp !== '不涉及政黨') return original;
-    const text = [category,title,description,angle,camp].join(' ');
-    if (publicAffairs.test(text)) return original;
+    const text = [category,title,description,angle].join(' ');
+    if (publicAffairs.test(text) || commentary.test(text) || /[「」『』“”"?？]|可能|推測|預估|疑慮|預測|風險|澄清|指稱|選後|提名|峰會/.test(text)) return original;
     const subject = subjects.find(([kind,detail])=>kind.test(category) && detail.test(title+' '+description));
-    const isWeatherForecast = /氣象|天氣/.test(category) && /預測/.test(title+' '+description);
-    const factCanDerive = unknownAngle && subject && factualCategory.test(category) &&
-        (!commentary.test(title+' '+description) || isWeatherForecast);
-    const campCanDerive = unknownCamp && (factualCategory.test(category) || !!subject);
-    if (!factCanDerive && !campCanDerive) return original;
+    if (!subject) return original;
     return {
-        angle:factCanDerive ? '事實報導' : angle,
-        ...(subject ? {focus:subject[2]} : {}),
+        angle:unknownAngle ? '事實報導' : angle,
+        focus:subject[2],
         camp:unknownCamp ? '不涉及政黨' : camp,
         derived:true,
     };

@@ -18,6 +18,17 @@ describe('AI contracts',()=>{
   const invalid={...result.events[0],角度:'偏向某國'};
   expect(()=>validateResult(JSON.stringify({events:[invalid]}),p)).toThrow('valid event count');
  });
+ it('preserves original claims and verifies the full title from the event source',()=>{
+  const p=plan(),row={...event(),角度:'台灣',陣營:'泛綠',陣營依據:'本台支持民進黨'};
+  const check=(title:string)=>validateResult(JSON.stringify({events:[row]}),{...p,source:[{pk:'1',u_id:1,videoId:'ABCDEFGHIJ1',title,publishedAt:p.input.from,viewCount:'1'}]})[0];
+  for (const title of ['本台沒有支持民進黨','本台支持民進黨？','本台支持民進黨，網傳不實','本台支持國民黨','來賓表示本台支持民進黨','民進黨支持度上升']) {
+   expect(check(title)).toMatchObject({陣營:'泛綠',陣營依據:''});
+  }
+  expect(check('本台支持民進黨')).toMatchObject({陣營:'泛綠',陣營依據:'本台支持民進黨'});
+  const prose={...event(),角度:'兩地災情與傷亡',陣營:'未表態'};
+  expect(validateResult(JSON.stringify({events:[prose]}),{...p,schema:eventSchema('hourly',p.bounds)})).toEqual([prose]);
+  expect(validateResult(JSON.stringify({events:[{...event(),報導焦點:'測'.repeat(81)}]}),p)).toEqual([event()]);
+ });
  it('matches six actual PHP AiBusinessKeyLock vectors including distinct event/period key shapes',()=>{const vectors=JSON.parse(readFileSync(new URL('./laravel-lock-vectors.json',import.meta.url),'utf8'));for(const v of vectors)expect(laravelAiLock(v.table,v.key)).toBe(v.lock);expect(derivedBusinessLock({table:'urt_ai_event',key:{...vectors[3].key,user_token:'CLI'}})).toBe(vectors[3].lock);expect(derivedBusinessLock({table:'urt_ai_period',key:{date_from:'2026-10-09',date_to:'2026-10-10',condition_type:'all',user_token:'CLI'}})).toBe(vectors[4].lock);expect(derivedBusinessLock({table:'urt_mayor_person_ai',key:vectors[5].key})).toBe(vectors[5].lock);});
  it('matches Laravel lowercased PAD SPACE PHP Unicode lock encoding',()=>{expect(laravelAiLock(' URT_AI_EVENT ',{prompt_type:'Summary ',event_name:'台灣 AI 😀  ',condition_type:'ALL',aipk:42})).toBe('ytb:ai:232111457167a4f5c28df4ac01ed84e223011184e174b6259734e050');});
  it('rejects invalid calendar and unbounded periods',()=>{expect(()=>normalizeInput({...plan().input,from:'2026-02-30 00:00:00'})).toThrow();expect(()=>normalizeInput({...plan().input,limit:1001})).toThrow();});

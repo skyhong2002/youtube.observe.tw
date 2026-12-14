@@ -1,10 +1,10 @@
 import {attachTitleTones,titleToneSchema,type TitleTone} from './title-tone.js';
-import {perspectiveAngles,perspectiveCamps} from '../../shared/ai-perspective.js';
+import {perspectiveAngles,perspectiveCamps,perspectiveLabel} from '../../shared/ai-perspective.js';
 export type Kind = 'channel' | 'daily' | 'hourly';
 export type Condition = 'all' | 'green' | 'blue' | 'neutral' | 'finance' | 'world' | 'news';
 export interface Input { kind: Kind; from: string; to: string; condition?: Condition; channelId?: number; limit?: number; userToken?: string; dataType?: 'oneday' | 'todate' | 'week' | 'each'; sourceChannelAiPks?: string[] }
 export interface Video { pk: string; u_id: number; videoId: string; title: string; publishedAt: string; viewCount: string }
-export interface ChannelEvent { 事件: string; 描述: string; 角度: string; 陣營: string; 分類: string; 關鍵字: string[]; 人物: string[]; 地名: string[]; 類型: string[]; videoId: string[]; 報導焦點?: string; 人物評價?: TitleTone[] }
+export interface ChannelEvent { 事件: string; 描述: string; 角度: string; 陣營: string; 分類: string; 關鍵字: string[]; 人物: string[]; 地名: string[]; 類型: string[]; videoId: string[]; 報導焦點?: string; 陣營依據?: string; 人物評價?: TitleTone[] }
 export interface ChannelSource { pk: string; u_id: number; title: string; events: ChannelEvent[] }
 export interface DailyEvent { 標題: string; 媒體事件: Record<string, string[]> }
 export interface Plan { input: Required<Omit<Input, 'channelId'|'condition'|'sourceChannelAiPks'>> & Pick<Input,'channelId'|'condition'|'sourceChannelAiPks'>; table: 'urt_channel_ai'|'urt_ai_date'|'urt_ai_hour'; key: Record<string,string|number>; source: Video[]|ChannelSource[]; sourceCount: number; omitted: number; bounds: { min: number; max: number }; prompt: string; schema: Record<string,unknown>; blocked: string|null }
@@ -46,6 +46,16 @@ export function eventSchema(kind:Kind,bounds:Plan['bounds']): Record<string,unkn
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('AI object expected');return value as Record<string,unknown>;}
 function text(value:unknown,max=2000):string{if(typeof value!=='string'||!value.trim()||value.length>max||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value))throw new Error('Invalid AI text');return value;}
 function strings(value:unknown,min=0,max=30):string[]{if(!Array.isArray(value)||value.length<min||value.length>max)throw new Error('Invalid AI list');const list=value.map(v=>text(v));if(new Set(list).size!==list.length)throw new Error('Duplicate AI list value');return list;}
+// Evaluate the complete cited title, never a model-selected substring. Only a
+// publisher's explicit endorsement counts. Polls, denials and quotes are excluded.
+function campEvidence(camp:string,ids:string[],videos:Video[],channelId:number) {
+  for(const {title,videoId,u_id} of videos) {
+    if(u_id!==channelId || !ids.includes(videoId) || title.length>200) continue;
+    const match=title.match(/^(?:本台|本報|本刊|我們|社論[：:])(?:明確|公開|堅定|全力)?(?:支持|力挺|背書|擁護)(泛藍|泛綠|泛白|泛紅|國民黨|民進黨|民眾黨|中共)(?:$|[，。！! ])/u);
+    if(match && perspectiveLabel(match[1]!,'camp')===camp && !/[？?「」『』“”"]|澄清|否認|反諷|謠言|不實|假消息|闢謠|撤回|收回|支持度/.test(title)) return title;
+  }
+  return '';
+}
 export function validateResult(content:string,plan:Plan):ChannelEvent[]|DailyEvent[]{
   // Channel responses can include optional evidence. Bound the wire response,
   // then attach only what fits the 60 KB projection after validating the events.
@@ -79,6 +89,7 @@ export function validateResult(content:string,plan:Plan):ChannelEvent[]|DailyEve
           try { focus=text(row.報導焦點,80).trim(); } catch { /* Keep a grounded event without an invalid focus. */ }
         }
         valid.push({事件:title,描述:text(row.描述),角度:angle,陣營:rawCamp,
+          ...(classified && rawCamp.startsWith('泛') ? {陣營依據:campEvidence(rawCamp,ids,plan.source as Video[],plan.input.channelId!)} : {}),
           ...(focus && focus!=='無法判斷'?{報導焦點:focus}:{}),分類:text(row.分類),關鍵字:strings(row.關鍵字),人物:strings(row.人物),地名:strings(row.地名),類型:strings(row.類型,0,20),videoId:ids});
         if(plan.input.kind==='channel')toneInputs.push(row.人物評價);
       }

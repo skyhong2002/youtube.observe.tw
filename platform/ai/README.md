@@ -74,6 +74,17 @@ valid event work. Re-running reuses completed immutable inputs. Each event has
 summary, people and media variants. Empty fact/opinion arrays are valid when
 source evidence is insufficient. Mayor/person coverage uses an intentionally different, factual-only contract: AI selects verbatim source quotations containing the named person, byte-exact video references are validated, and counts/limitations are generated deterministically. Strategy, political persuasion, risk/action advice and inferred support are absent. Defaults match the old city= taipei, yesterday in Taipei, token=CLI, target limit=10, call limit=10; comma-separated configured people are supported. At most eight videos from local title/description literal matches are shown. Initial selection uses view ranking; subsequent runs pin the journaled selection (including validated or failed attempts) unless matching video count or selected text availability changes. View/comment updates do not spend another completion, and original observed counters remain frozen with the journal. New matching-video counts are part of identity, so changed source coverage creates a new revision. Views/comments are cumulative observed snapshots, missing counts remain null, and names may have homonyms. The 2026-05-28 city/person configuration is versioned. This safe replacement intentionally omits legacy weighted category/related-keyword caches and candidate-tailored strategic output.
 
+## Channel perspectives
+
+Channel reports separate the story focus, reporting angle and party framing.
+The journal keeps the original labels. For a named camp the validator saves
+the full matching title in `陣營依據`, or an empty string if no cited title
+explicitly endorses that camp. The display excludes unsupported endorsements
+and separates attributed speech from multi-sided reporting. The evidence
+field is absent on older snapshots, which retain their original contract.
+A narrow display rule can identify concrete nonpolitical topics in older
+summaries. Event details disclose the source values whenever labels change.
+
 ## Person-level headline evidence
 
 The `yt-ai-v4-perspective-title-tone` channel request adds closed `角度` and `陣營`

@@ -27,8 +27,7 @@ test("daily rows keep full title, source, exact citations, people links and prov
     assert.match(html,/href="\/channels\/39\/ai\/days\?pk=31"/);
     assert.match(html,/引用 2 支影片/);
     assert.match(html,/林文平談園區規劃和未來展望/);
-    assert.match(html,/公共建設.*不涉及政黨.*工期、步道.*台北/);
-    assert.match(html,/依事件分類與摘要整理/);
+    assert.match(html,/公共建設.*無法判斷.*工期、步道.*台北/);
     assert.ok(html.includes("/people/"+encodeURIComponent("林文平")+"?date=2026-12-13&amp;days=1&amp;channelId=39#timeline"));
     assert.ok(!html.includes("/people/"+encodeURIComponent("未知")));
     assert.doesNotMatch(html,/來源缺漏引用|暫不呈現分析|truncate|line-clamp|<table/);
@@ -50,4 +49,12 @@ test("weekly, empty, mismatched, unsafe or partially upgraded reports use the ex
     assert.equal(list({...report,rows:[]}),null);
     assert.equal(list(report,"/channels/39/ai"),null);
     assert.equal(list(report,"/ai/days"),null);
+});
+
+test('daily list preserves the model focus and marks adjusted attributions',()=>{
+    const data=list({...report,rows:[{...row,focus:'各方對選務的說明',angle:'多方並陳',camp:'泛綠',campEvidence:''}]});
+    assert.ok(data);
+    const html=renderToStaticMarkup(createElement(ChannelDailyList,{list:data}));
+    assert.match(html,/報導焦點.*各方對選務的說明.*報導角度.*多方並陳.*陣營描述.*多方並陳.*核對原始判讀/);
+    assert.doesNotMatch(html,/泛綠/);
 });

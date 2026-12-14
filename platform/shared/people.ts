@@ -59,6 +59,7 @@ export interface PeopleEvent {
     category: string;
     camp: string;
     focus?: string;
+    campEvidence?: string;
     angle: string;
     people: string[];
     href: string;

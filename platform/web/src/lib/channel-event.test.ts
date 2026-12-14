@@ -20,8 +20,7 @@ test('channel source page offers a dated return to the originating topic and ren
     const html=render(event,{topic:'5581:0',condition:'green'});
     assert.match(html,/href="\/ai\/days\/2026-12-13\/green#topic-5581:0"/);
     assert.match(html,/href="\/channels\/39\/ai\/days\?date=2026-12-13"/);
-    assert.match(html,/頻道事件.*事件摘要.*報導角度.*通勤.*陣營描述.*不涉及政黨/);
-    assert.match(html,/依事件分類與摘要整理/);
+    assert.match(html,/頻道事件.*事件摘要.*報導角度.*通勤.*陣營描述.*無法判斷/);
     assert.ok(html.includes('href="/people/'+encodeURIComponent('人物甲')+'?date=2026-12-13"'));
     assert.match(html,/href="#event-videos">看 1 支影片/);
     assert.match(html,/id="event-videos"/);
@@ -50,4 +49,11 @@ test('only verified videos show expandable, attributed tone evidence',()=>{
     const html=render({...event,evidence:[evidence,{...evidence,videoId:'AbCdEfGh124',excerpt:'不應呈現'}]},{});
     assert.match(html,/人物甲 · 標題語氣正面 · 信心高.*人物甲完成交通改善.*標題肯定 · title-tone-v1/);
     assert.doesNotMatch(html,/不應呈現/);
+});
+
+test('discloses original labels and separates the reported focus from the camp',()=>{
+    const html=render({...event,title:'甘肅地震',category:'災害',description:'多棟房屋倒塌',angle:'無法判斷'},{});
+    assert.match(html,/查看原始判讀.*報導角度 · 無法判斷.*陣營描述 · 無法判斷.*報導焦點.*地震災情.*事實報導.*不涉及政黨/);
+    const quoted=render({...event,focus:'轉述提名疑慮',angle:'引述說法',camp:'泛藍',campEvidence:''},{});
+    assert.match(quoted,/標題未明確表態.*陣營描述 · 泛藍.*轉述提名疑慮.*陣營描述<.*引述說法/);
 });

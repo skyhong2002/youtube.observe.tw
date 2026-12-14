@@ -26,7 +26,8 @@ export function channelDailyList(path: string, data: ReportData & {period?: {to?
         const sourceHref = base+"?pk="+query.get("pk");
         const perspective = eventPerspective({
             title:text(cell.value), category:text(row.category), description:text(row.description),
-            angle:text(row.angle), camp:text(row.camp), focus:text(row.focus)
+            angle:text(row.angle), camp:text(row.camp), focus:text(row.focus),
+            campEvidence:typeof row.campEvidence === "string" ? row.campEvidence : undefined
         });
         const displayRow: Row = {...row, angle: perspective.angle, camp: perspective.camp,
             ...(perspective.focus ? {focus: perspective.focus} : {})};
@@ -91,7 +92,7 @@ export function ChannelDailyList({list}: {list: NonNullable<ReturnType<typeof ch
                             <dt className="whitespace-nowrap text-zinc-600 dark:text-zinc-400">{label}</dt>
                             <dd>{text(row[key])}</dd>
                         </div>)}
-                    {derived && <div className="col-span-2 text-xs text-zinc-600 dark:text-zinc-400"><span className="sr-only">判讀依據 </span>依事件分類與摘要整理</div>}
+                    {derived && <div className="col-span-2 text-xs text-zinc-600 dark:text-zinc-400"><dt className="sr-only">判讀依據</dt><dd>查看事件可核對原始判讀</dd></div>}
                 </dl>
             </article>)}
         </div>

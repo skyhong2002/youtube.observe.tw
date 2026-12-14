@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {runEvent,planEvent,validateEventDetail} from '../src/event.js';
 import {runPeriod,planPeriod,validatePeriod} from '../src/period.js';
 import {refreshDays} from '../src/days-refresh.js';
-import {buildTopicCache} from '../src/topic-cache.js';
+import {buildTopicCache,projectTopics} from '../src/topic-cache.js';
 import {loadDailySource} from '../src/daily-source.js';
 import type {ProviderRequest} from '../src/provider.js';
 import {canonicalHash,aiBusinessKey} from '../../shared/ai-business-key.js';
@@ -33,6 +33,17 @@ describe.skipIf(process.env.AI_DB_TEST!=='1')('derived AI local MariaDB',()=>{
  });
  it('MyISAM projection recovery uses journal without inference',async()=>{await db.query('DELETE FROM urt_ai_event WHERE user_token=?',[userToken]);expect(await runEvent(db,input,{...opts,provider:{complete:async()=>{throw Error('must not call');}}})).toMatchObject({status:'published'});});
  it('period accepts empty mapping and rejects invented topic',async()=>{const p=await planPeriod(db,{from:date,to:next,userToken});expect(validatePeriod('{"matches":[]}',p)).toEqual([]);expect(()=>validatePeriod(JSON.stringify({matches:[{[date]:['不存在'],[next]:[input.event]}]}),p)).toThrow('Unknown');const options={...opts,provider:{complete:async()=>({requestedModel:'sky-quality',model:'fake',usage:null,content:JSON.stringify({matches:[{[date]:[input.event],[next]:[input.event]}]})})}};expect(await runPeriod(db,{from:date,to:next,userToken},options)).toMatchObject({status:'published'});expect(await runPeriod(db,{from:date,to:next,userToken},options)).toMatchObject({status:'unchanged'});const [r]=await db.query<RowDataPacket[]>('SELECT date_from,date_to,result_json FROM urt_ai_period WHERE user_token=?',[userToken]);expect(r[0]!.date_from).toBe(date);expect(JSON.parse(r[0]!.result_json)[0][date]).toEqual([input.event]);});
+ it('projects only explicit perspectives and preserves original media details',async()=>{
+  const source=await loadDailySource(db,date,'all',userToken);
+  const [a,b]=source.topics[0]!.media;
+  Object.assign(a!.event,{角度:'中國使館回應台灣',陣營:'民進黨和國民黨交鋒'});
+  Object.assign(b!.event,{角度:'偏臺灣',陣營:'泛藍'});
+  const read=async()=>JSON.parse((await projectTopics(db,source)).dataJson)[input.event];
+  expect(await read()).toMatchObject({角度:{台灣:2},陣營:{國民黨:2}});
+  Object.assign(b!.event,{陣營依據:''});
+  expect((await read()).陣營).toEqual({});
+  expect((await read()).媒體明細[1].陣營).toBe('泛藍');
+ });
  it('cache derives actual-video and channel-taxonomy legacy JSON',async()=>{expect(await buildTopicCache(db,{date,userToken},opts)).toMatchObject({status:'published',topics:1,videos:4});expect(await buildTopicCache(db,{date,userToken},opts)).toMatchObject({status:'unchanged'});const [r]=await db.query<RowDataPacket[]>('SELECT data_json,video_json FROM urt_ai_date WHERE user_token=? AND date_from=?',[userToken,date+' 00:00:00']);const topic=JSON.parse(r[0]!.data_json)[input.event];expect(topic.媒體數).toBe(2);expect(topic.標籤['102']).toBe(4);expect(topic.影片數).toBe(4);expect(Object.keys(JSON.parse(r[0]!.video_json))).toHaveLength(4);});
  it('uncertain attempts require retry; budget deferral writes no attempt',async()=>{const media={...input,promptType:'media' as const};await expect(runEvent(db,media,{...opts,reserveCall:()=>{throw Error('budget');}})).rejects.toThrow('budget');await expect(runEvent(db,media,{...opts,provider:{complete:async()=>{throw Error('unknown outcome');}}})).rejects.toThrow('unknown outcome');await expect(runEvent(db,media,opts)).rejects.toThrow('retryFailed');const result={main_subject:input.event,supporting_medias:[],opposing_medias:[],other_opinions_medias:['媒體甲','媒體乙'].map(media=>({media,support_or_opposition:'其他',strength:'低',description:'不足以判斷立場'})),all_medias:['媒體甲','媒體乙']};expect(await runEvent(db,media,{...opts,retryFailed:true,provider:{complete:async()=>({requestedModel:'sky-quality',model:'fake',usage:null,content:JSON.stringify(result)})}})).toMatchObject({status:'published'});});
  it('refresh checks every nested gate and respects one completion budget',async()=>{
