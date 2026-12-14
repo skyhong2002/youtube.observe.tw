@@ -53,20 +53,23 @@ export class GatewayProvider implements Provider {
     }
     for(const alias of aliases){
       let last:Error|undefined;
-      let canSwitch=true;
+      let canSwitch=true,reached=false;
       for(const base of this.bases){
         try{return {...await this.completeWith(base,plan,alias),requestedModel,gateway:base.host,servedAlias:alias};}
         catch(error){
           if(!(error instanceof GatewayUnreachable||error instanceof RetryableProviderError||error instanceof GatewayIncomplete))throw error;
+          // An unreachable gateway never saw the request, so it neither blocks nor justifies switching aliases.
+          if(error instanceof GatewayUnreachable){if(!last)last=error;continue;}
+          reached=true;
           const status=error instanceof RetryableProviderError?error.status:undefined;
           const fastLimited=mayor&&alias===FAST_ALIAS&&status===429;
           if(!(error instanceof GatewayIncomplete)&&!fastLimited&&(!status||!CAPACITY_STATUSES.has(status)))canSwitch=false;
-          if(!(error instanceof GatewayUnreachable&&(last instanceof RetryableProviderError||last instanceof GatewayIncomplete)))last=error;
+          last=error;
         }
       }
-      // A paid attempt requires two full passes that ended only in capacity statuses or unfinished answers.
-      // A rejected fast quote request can fall back to the subscription on 429 as well.
-      if(!canSwitch||alias===aliases.at(-1)){
+      // A paid attempt requires two passes in which every reachable gateway ended in a capacity status or an
+      // unfinished answer. A rejected fast quote request can fall back to the subscription on 429 as well.
+      if(!reached||!canSwitch||alias===aliases.at(-1)){
         throw last instanceof GatewayUnreachable?new RetryableProviderError('AI gateways unreachable'):last!;
       }
     }

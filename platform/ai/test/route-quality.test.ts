@@ -49,6 +49,23 @@ describe('per-workflow gateway routes',()=>{
   expect(sent.at(-1)).not.toHaveProperty('max_completion_tokens');
   expect(sent.at(-1)!.messages[1].content).toBe('fixture');
  });
+ it('switches aliases when the reachable gateway is overloaded and the others cannot be reached',async()=>{
+  const sent:string[]=[];
+  const unreachable=()=>{throw Object.assign(new TypeError('fetch failed'),{cause:{code:'UND_ERR_CONNECT_TIMEOUT'}});};
+  const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1,http://c.test/v1'},
+   async(url,options)=>{const model=JSON.parse(String(options!.body)).model;const host=new URL(String(url)).host;sent.push(`${model}@${host}`);
+    if(host!=='a.test')return unreachable();
+    return model==='sky-fast'?Response.json({model:'gpt-6-luna',choices:[{finish_reason:'stop',message:{content:'{}'}}]}):new Response('',{status:503});},async()=>{});
+  expect(await provider.complete(request('daily'))).toMatchObject({requestedModel:'sky-quality',servedAlias:'sky-fast'});
+  expect(sent.filter(s=>s.endsWith('@a.test'))).toEqual([...Array(3).fill('sky-quality@a.test'),...Array(3).fill('sky-quality-fallback@a.test'),'sky-fast@a.test']);
+ });
+ it('does not switch aliases when no gateway can be reached',async()=>{
+  const sent:string[]=[];
+  const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1'},
+   async(_url,options)=>{sent.push(JSON.parse(String(options!.body)).model);throw Object.assign(new TypeError('fetch failed'),{cause:{code:'ECONNREFUSED'}});},async()=>{});
+  await expect(provider.complete(request('daily'))).rejects.toThrow('unreachable');
+  expect(sent).toEqual(['sky-quality','sky-quality']);
+ });
  it('treats an unfinished 200 answer like capacity and moves on',async()=>{
   const sent:string[]=[];
   const provider=new GatewayProvider({OPENAI_API_KEY:'test',OPENAI_BASE_URL:'http://a.test/v1',OPENAI_GATEWAY_FALLBACK_BASE_URLS:'http://b.test/v1'},
