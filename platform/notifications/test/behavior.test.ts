@@ -2,7 +2,7 @@ import {legacyEventTitle,md5} from '../src/contracts.js';
 import {legacyScheduleSlot} from '../src/legacy-dedup.js';
 import {it,expect} from 'vitest';
 import {config,type Event,type Context,type Decision} from '../src/contracts.js';
-import {normalizeEvent} from '../src/source.js';
+import {normalizeEvent,enrichEvent} from '../src/source.js';
 import {decide,fingerprint,matches,normalize} from '../src/stories.js';
 import {fallbackBrief,formatPost,recommend,visibleLength,writeBriefs} from '../src/render.js';
 import {NotificationProvider,TelegramClient} from '../src/clients.js';
@@ -46,4 +46,15 @@ it('notification gateway ends on sky-fast without a token cap once both subscrip
  expect(bodies.map(b=>b.model)).toEqual([...Array(6).fill('sky-quality'),'sky-quality-fallback','sky-quality-fallback','sky-fast']);
  expect(bodies.at(-1)).not.toHaveProperty('max_completion_tokens');expect(bodies.at(-1)).toMatchObject({reasoning_effort:'low',response_format:{type:'json_object'}});
  const refused:string[]=[];await expect(new NotificationProvider(env,async(_u,init)=>{refused.push(JSON.parse(String(init?.body)).model);return new Response(JSON.stringify({model:'m',choices:[{message:{content:'',refusal:'no'}}]}));},async()=>{}).complete(plan)).rejects.toThrow();expect(refused).toEqual(['sky-quality']);
+});
+
+it('uses the videoId index for digest lookups and discards non-exact IDs',async()=>{
+ const statements:string[]=[];
+ const db={query:async(sql:string)=>{
+  statements.push(sql);
+  return [sql.includes('urt_video')?[{videoId:'videoAAAAA1',u_id:1},{videoId:'VideoAAAAA1',u_id:2,viewCount:10}]:[]];
+ }};
+ const result=await enrichEvent(db as never,{...event,videoIds:['VideoAAAAA1'],mediaReports:[]},cfg);
+ expect(statements[0]).toContain('WHERE v.videoId IN (?)');
+ expect(result.videos.map(v=>v.uId)).toEqual([2]);
 });

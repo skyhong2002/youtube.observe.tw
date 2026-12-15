@@ -7,6 +7,8 @@ initial submission small as the statistics worker refreshes more videos. Revisit
 it after Search Console reads the smaller sitemap and reports indexing of core
 pages. Keyword and event detail inventories remain withheld.
 
+The gateway uses a dedicated single-connection reader. It ranks candidates from the 10,000 most recently updated video rows (mtime, then primary key, both descending). This bounds log probes even when the archive grows by millions of rows.
+
 Video candidates need a recorded `viewCount` and at least two daily view points in
 `urt_video_log`. Prefer more daily observations, then higher total views, then
 lower primary key for stable ties. Keep only the best 2,000 after each batch and

@@ -65,13 +65,14 @@ export function hydrateDaily(event:Event,stats:TopicStats|Record<string,unknown>
  return {...event,mediaReports:reports,videoIds,videoCount:videoIds.length,mediaCount:Math.max(new Set(reports.map(r=>r.channel).filter(Boolean)).size,Math.trunc(Number(s.媒體數))||0),keywords:countedKeys(s.關鍵字),people:countedKeys(s.人物),places:countedKeys(s.地名),angle:countedKeys(s.角度,2).join('、'),camp:countedKeys(s.陣營,4).join('、'),category:mostCommon(reports.map(r=>r.category))};
 }
 function cachedTopics(row:RowDataPacket):unknown{const parse=(v:unknown)=>{if(typeof v!=='string'||!v.trim())return null;try{const d=json(v);return record(d)||Array.isArray(d)&&d.length?d:null;}catch{return null;}};const topic=parse(row.data_json),video=parse(row.video_json);return topic&&video?topic:null;}
+// Use the videoId index for both lookups. Exact JS membership also filters case and padding variants.
 /** Laravel AiTopicProjector drops a topic whose videos are not all present in urt_video, and caps the projection. */
 async function projectedStats(db:Connection,byTitle:Map<string,TopicEntry[]>){
  const stats=new Map<string,TopicStats>();for(const[title,entries]of byTitle)if(entries.length&&!stats.has(title))stats.set(title,topicStats(entries));
  if(!stats.size)throw new Error('notification_daily_projection_empty');
  const ids=unique([...stats.values()].flatMap(s=>[...(s.videos as Map<number,string[]>).values()].flat()));if(ids.length>5000)throw new Error('notification_daily_projection_video_cap');
  if(ids.some(id=>!/^[A-Za-z0-9_-]{11}$/.test(id)))throw new Error('notification_video_identity_invalid');
- const[rows]=ids.length?await db.query<RowDataPacket[]>(`SELECT videoId FROM urt_video WHERE BINARY videoId IN (${ids.map(()=>'?').join(',')})`,ids):[[]];const present=new Set(rows.map(r=>String(r.videoId)));
+ const[rows]=ids.length?await db.query<RowDataPacket[]>(`SELECT videoId FROM urt_video WHERE videoId IN (${ids.map(()=>'?').join(',')})`,ids):[[]];const present=new Set(rows.map(r=>String(r.videoId)));
  for(const[title,s]of[...stats])if([...(s.videos as Map<number,string[]>).values()].flat().some(id=>!present.has(id)))stats.delete(title);
  if(!stats.size)throw new Error('notification_daily_projection_videos_missing');
  return stats;
@@ -108,7 +109,7 @@ const tagPriority=(name:string)=>groups.slice(0,4).includes(name)?1:groups.inclu
 const byteOrder=(a:string,b:string)=>a<b?-1:a>b?1:0;
 export async function enrichEvent(db:Connection,event:Event,cfg:Config):Promise<Event> {
  if(!event.videoIds.length)return event;
- const [rows]=await db.query<RowDataPacket[]>(`SELECT v.videoId,v.title,v.u_id,v.channelTitle,v.viewCount,v.publishedAt,c.title channel_name,n.tags FROM urt_video v LEFT JOIN urt_channel c ON c.u_id=v.u_id LEFT JOIN urt_count n ON n.u_id=v.u_id WHERE BINARY v.videoId IN (${event.videoIds.map(()=>'?').join(',')}) ORDER BY v.pk`,event.videoIds);
+ const [rows]=await db.query<RowDataPacket[]>(`SELECT v.videoId,v.title,v.u_id,v.channelTitle,v.viewCount,v.publishedAt,c.title channel_name,n.tags FROM urt_video v LEFT JOIN urt_channel c ON c.u_id=v.u_id LEFT JOIN urt_count n ON n.u_id=v.u_id WHERE v.videoId IN (${event.videoIds.map(()=>'?').join(',')}) ORDER BY v.pk`,event.videoIds);
  if(new Set(rows.map(r=>r.videoId)).size!==rows.length)throw new Error('notification_source_duplicate_video');
  const [tags]=await db.query<RowDataPacket[]>('SELECT tag_id,tag_name FROM urt_tag');const tagNames=new Map(tags.map(t=>[String(t.tag_id),text(t.tag_name)]));
  const videos:Video[]=event.videoIds.flatMap((id,position)=>{const row=rows.find(r=>r.videoId===id);if(!row)return [];const names=unique([...String(row.tags??'').matchAll(/\[(\d+)\]/g)].map(m=>tagNames.get(String(Number(m[1])))??'').filter(v=>v&&!['排除','未分類'].includes(v))).sort((a,b)=>tagPriority(a)-tagPriority(b)||byteOrder(a,b)).slice(0,cfg.tagLimit);const views=row.viewCount===null?null:Number(row.viewCount);if(views!==null&&(!Number.isSafeInteger(views)||views<0))throw new Error('notification_counter_out_of_range');return [{videoId:id,title:text(row.title),uId:Number(row.u_id),channel:text(row.channelTitle)||text(row.channel_name),tags:names,group:groups.find(g=>names.includes(g))??'其他',views,publishedAt:String(row.publishedAt??''),url:'https://www.youtube.com/watch?v='+encodeURIComponent(id),position}];});

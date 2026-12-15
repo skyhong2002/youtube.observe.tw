@@ -3,9 +3,37 @@ import { cap, isRunStoppingYoutubeError } from './channel-jobs.js';
 import { clearItemBackoff, recordItemBackoff } from './backoff.js';
 import { taipeiSql, upsert, update, selectOne } from './legacy-db.js';
 import type { SourceJobContext } from './video-statistics.js';
-export async function videoDurationsJob(ctx: SourceJobContext, input: { videoId?: string; limit: number; enqueueMissing: boolean }) {
+type DurationInput = { videoId?: string; limit: number; enqueueMissing: boolean };
+
+async function durationRows(ctx: SourceJobContext, input: DurationInput, job: string, at: string) {
+  const columns = 'SELECT v.pk, v.videoId, v.u_id, v.publishedAt, d.pk_video';
+  const match = 'd.videoId = v.videoId AND BINARY d.videoId = BINARY v.videoId';
+  const videos = `FROM urt_video v LEFT JOIN urt_video_duration d ON ${match}`;
+  if (input.videoId) {
+    // An explicit retry bypasses both cooldowns, but still respects queue-only mode.
+    const [rows] = await ctx.db.query<RowDataPacket[]>(`${columns} ${videos}
+      WHERE v.videoId = BINARY ? AND d.duration IS NULL AND d.mtime IS NULL
+      ${input.enqueueMissing ? '' : 'AND d.pk_video IS NOT NULL'} ORDER BY d.pk_video LIMIT ?`, [input.videoId, input.limit]);
+    return rows;
+  }
+  // Convert the lookup value, not the ASCII index column, so both parts of the backoff PK are used.
+  const backoff = `LEFT JOIN ts_youtube_item_backoff b ON b.workflow = ?
+    AND b.video_id = CONVERT(v.videoId USING ascii) COLLATE ascii_bin AND BINARY b.video_id = BINARY v.videoId`;
+  // Start at the small queue in primary key order. Sorting both populations together scans every video.
+  const [ready] = await ctx.db.query<RowDataPacket[]>(`${columns}
+    FROM urt_video_duration d STRAIGHT_JOIN urt_video v ON ${match} ${backoff}
+    WHERE d.duration IS NULL AND d.mtime IS NULL AND (d.stime IS NULL OR d.stime <= ?)
+      AND (b.retry_after IS NULL OR b.retry_after <= ?) ORDER BY d.pk_video LIMIT ?`, [job, at, at, input.limit]);
+  if (!input.enqueueMissing || ready.length >= input.limit) return ready;
+  const [missing] = await ctx.db.query<RowDataPacket[]>(`${columns} ${videos} ${backoff}
+    WHERE d.pk_video IS NULL AND (b.retry_after IS NULL OR b.retry_after <= ?)
+    ORDER BY v.publishedAt DESC, v.pk DESC LIMIT ?`, [job, at, input.limit - ready.length]);
+  return ready.concat(missing);
+}
+
+export async function videoDurationsJob(ctx: SourceJobContext, input: DurationInput) {
   cap(input.limit, 50); const job = 'youtube.videos.duration', at = taipeiSql(ctx.now);
-  const [rows] = await ctx.db.query<RowDataPacket[]>(`SELECT v.pk, v.videoId, v.u_id, v.publishedAt, d.pk_video FROM urt_video v LEFT JOIN urt_video_duration d ON d.videoId = v.videoId AND BINARY d.videoId = BINARY v.videoId LEFT JOIN ts_youtube_item_backoff b ON b.workflow = ? AND b.video_id = v.videoId AND BINARY b.video_id = BINARY v.videoId WHERE d.duration IS NULL AND d.mtime IS NULL AND ${input.videoId ? 'v.videoId = BINARY ?' : 'd.duration IS NULL AND (d.stime IS NULL OR d.stime <= ?) AND (b.retry_after IS NULL OR b.retry_after <= ?)'} ${input.enqueueMissing ? '' : 'AND d.pk_video IS NOT NULL'} ORDER BY (d.pk_video IS NULL), d.pk_video, v.publishedAt DESC, v.pk DESC LIMIT ?`, [job, ...(input.videoId ? [input.videoId] : [at, at]), input.limit]);
+  const rows = await durationRows(ctx, input, job, at);
   const enqueued:string[]=[], applied: string[] = [], skipped: { videoId: string; reason: string }[] = [];
   // Laravel VideoDurationsPreview: an explicit video, or more ready queue rows than 20% of the batch (counted after enqueueing).
   const wouldCallApi = rows.length > 0 && (!!input.videoId || rows.length > Math.floor(input.limit * 0.2));

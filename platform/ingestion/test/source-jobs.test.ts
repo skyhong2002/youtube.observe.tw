@@ -82,6 +82,25 @@ it.skipIf(!enabled)('uploads discovery publishes a bounded sample and optional s
     const [live]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video_live WHERE u_id=?',[uId]);expect(live).toHaveLength(2);
   }finally{await clean(db,uId,[vid,other]);await db.end();}
 });
+it.skipIf(!enabled)('scheduled durations prioritize ready rows, respect exact cooldowns and fill only free slots', async () => {
+  const db = await connect(), ready = uid(), waiting = uid(), blocked = uid(), fill = blocked.toLowerCase();
+  try {
+    for (const table of ['urt_video','urt_video_duration','ts_youtube_item_backoff']) {
+      const [schema] = await db.query<RowDataPacket[]>('SHOW CREATE TABLE ' + table);
+      await db.query(String(schema[0]!['Create Table']).replace(/^CREATE TABLE/, 'CREATE TEMPORARY TABLE'));
+    }
+    for (const id of [ready,waiting,uid(),fill,blocked]) await video(db,id,1,'test');
+    for (const id of [waiting,ready])
+      await db.execute('INSERT INTO urt_video_duration (videoId,ctime,u_id,publishedAt,stime) VALUES (?,?,?,?,?)',
+        [id,'2026-10-11 10:00:00',1,'2026-10-11 11:00:00',id===waiting?'2026-10-13 00:00:00':null]);
+    await db.execute("INSERT INTO ts_youtube_item_backoff (workflow,video_id,failures,retry_after,reason,updated_at) VALUES ('youtube.videos.duration',?,1,'2026-10-13 00:00:00','test','2026-10-12 10:00:00')",[blocked]);
+    const ctx = context(db, () => ({items:[ready,fill].map(id=>({id,contentDetails:{duration:'PT10S',caption:'false'}}))}));
+    expect((await videoDurationsJob({...ctx,execute:false},{limit:2,enqueueMissing:false})).selected).toBe(1);
+    const result = await videoDurationsJob(ctx,{limit:2,enqueueMissing:true});
+    expect(result.enqueued).toEqual([fill]);
+    expect(result.applied).toEqual([ready,fill]);
+  } finally { await db.end(); }
+});
 it.skipIf(!enabled)('durations enqueue missing videos, persist >32-bit seconds and backoff invalid details without fabricated freshness',async()=>{
   const db=await connect(),id=uid(),uId=await channel(db,id),vid=uid();
   try{

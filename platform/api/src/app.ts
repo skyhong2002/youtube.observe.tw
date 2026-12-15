@@ -103,7 +103,10 @@ export function buildApp(options: AppOptions = {}) {
         catch{return reply.code(404).send();}
     });
     const keywordRelations=createKeywordRelationsReport({...options.tagRelations,clock:options.clock??options.tagRelations?.clock});
-    const sitemaps=registerSitemaps(app,reader,{staticLastModified:'2026-10-12T14:00:00.000Z',now:()=>+clock()});
+    // Sitemap preparation is sequential and must not compete for request pool slots.
+    const sitemapReader=options.reader ? undefined : createReader(options.databaseUrl ?? process.env.DATABASE_URL,
+        {acquireMs:3000,statementMs:5000},{connectionLimit:1});
+    const sitemaps=registerSitemaps(app,sitemapReader ?? reader,{staticLastModified:'2026-10-12T14:00:00.000Z',now:()=>+clock()});
     const sitemapWarmupMs=options.sitemapWarmupMs??30_000;let sitemapWarmupUntil=Infinity;
     if(options.sitemapWarmup)app.addHook('onReady',async()=>{sitemapWarmupUntil=performance.now()+sitemapWarmupMs;sitemaps.start();});
     if(options.homeWarmup)app.addHook('onReady',async()=>{service.home().catch(()=>{});});
@@ -272,7 +275,7 @@ export function buildApp(options: AppOptions = {}) {
             process.stderr.write(`youtube-board-api: internal request error${error instanceof DataQueryFailed ? ' [' + error.driverCode + ']' : ''}\n`);
         reply.code(code).header('Cache-Control', 'no-store').send(_request.url.startsWith('/api/v1/') ? { error: message, code: key } : { error: { code: key, message } });
     });
-    app.addHook('onClose', async () => {await keywordStore?.close().catch(()=>{});await keywordReader?.close();await reader.close();});
+    app.addHook('onClose', async () => {await keywordStore?.close().catch(()=>{});await keywordReader?.close();await sitemapReader?.close();await reader.close();});
     return app;
 }
 /** Freshness is derived only from source timestamps carried by report rows. */

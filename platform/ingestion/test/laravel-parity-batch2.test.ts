@@ -227,6 +227,20 @@ describe('live polling (youtube.live.poll / youtube.tvbs.live.poll)', () => {
 });
 
 describe('durations and cleanup', () => {
+  it('drains ready duration rows first, looking up only the unfilled slots by recency', async () => {
+    const f = fakeDb(sql => sql.includes('STRAIGHT_JOIN') ? [{pk_video: 3}] : [{pk_video:null}]);
+    const preview = await videoDurationsJob(ctx(f.db,noApi,false), {limit:2,enqueueMissing:true});
+    expect(preview.selected).toBe(2);
+    expect(f.calls[0]!.sql).toContain('ORDER BY d.pk_video LIMIT ?');
+    expect(f.calls[0]!.params).toEqual(['youtube.videos.duration',at,at,2]);
+    expect(f.calls[1]!.sql).toContain('WHERE d.pk_video IS NULL');
+    expect(f.calls[1]!.sql).toContain('ORDER BY v.publishedAt DESC, v.pk DESC');
+    expect(f.calls[1]!.params).toEqual(['youtube.videos.duration',at,1]);
+    const full = fakeDb(() => [{pk_video:3}]);
+    await videoDurationsJob(ctx(full.db,noApi,false), {limit:1,enqueueMissing:true});
+    expect(full.calls).toHaveLength(1);
+  });
+
   it('youtube.videos.duration calls YouTube only above 20% of the batch (VideoDurationsPreview)', async () => {
     const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ pk: i, videoId: 'Dur' + String(i).padStart(8, '0'), pk_video: i + 1 }));
     expect((await videoDurationsJob(ctx(fakeDb(() => rows(5)).db), { limit: 25, enqueueMissing: false })).wouldCallApi).toBe(false);
