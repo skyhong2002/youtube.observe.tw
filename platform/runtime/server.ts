@@ -5,6 +5,8 @@ import {registerReaderAccounts} from '../api/src/reader/routes.js';
 import {registerManage} from '../api/src/manage/routes.js';
 import {registerChannelAdmin} from '../api/src/channel-admin.js';
 import {mysqlVideoRefreshStore,registerVideoRefresh} from '../api/src/video-refresh.js';
+import { createRequire } from 'node:module';
+import { trackResponses } from './inflight.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildApp } from '../api/src/app.js';
 import { registerOps } from '../api/src/ops/index.js';
@@ -30,13 +32,13 @@ await registerManage(app,auth,{stateUrl:databases.state,reportsUrl:databases.rep
 await registerChannelAdmin(app,auth,{stateUrl:databases.state});
 await registerVideoRefresh(app,auth,process.env.TS_VIDEO_REFRESH_ENABLED==='true'&&auth.enabled&&databases.state&&databases.reports?mysqlVideoRefreshStore(databases.state,databases.reports):null);
 let stopping = false;
-const active = new Set<string>();
+const active = trackResponses(app);
+const { monitorMemory } = createRequire(import.meta.url)('./memory.cjs');
+const stopMonitoring = monitorMemory('gateway', () => ({ activeResponses: active.size }));
+app.addHook('onClose', async () => { stopMonitoring(); });
 app.addHook('onRequest', async (request, reply) => {
   if (stopping && request.url !== '/up' && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress ?? '')) return reply.code(503).send({ status: 'draining' });
-  active.add(request.id);
 });
-app.addHook('onResponse', async request => { active.delete(request.id); });
-app.addHook('onRequestAbort', async request => { active.delete(request.id); });
 await registerOps(app,{auth,onRankingDisplayChanged:()=>app.keywordRankingChanged()});
 await registerWebsub(app,{databaseUrl:databases.state});
 const uiOrigin = process.env.UI_ORIGIN ?? 'http://127.0.0.1:3100';
