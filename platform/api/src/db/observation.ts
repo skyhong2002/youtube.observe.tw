@@ -41,8 +41,8 @@ export interface ReaderFailureObservation {
 /** Tracks the existing lifecycle; never authorizes admission or cancels work.
  * queued = unresolved driver getConnection calls, including connection establishment
  * and calls whose caller timed out. It is NOT mysql2's internal FIFO length.
- * active = leases handed to rows(), until release/destroy. At most 24 + 6 entries. */
-export function readerPoolObservation(now = () => performance.now()) {
+ * active = leases handed to rows(), until release/destroy. At most queueLimit + connectionLimit entries. */
+export function readerPoolObservation(now = () => performance.now(), connectionLimit = 6, queueLimit = 24) {
   const queued = new Set<Lease>(), active = new Set<Lease>();
   const groups = (leases: Set<Lease>, at: number, phase: 'queued' | 'active') => {
     const rows = new Map<ReaderOperation, {operation: ReaderOperation; count: number; oldestMs: number}>();
@@ -59,7 +59,7 @@ export function readerPoolObservation(now = () => performance.now()) {
     acquired(lease: Lease) { queued.delete(lease); lease.activeAt = now(); active.add(lease); },
     abandon(lease: Lease) { queued.delete(lease); },
     release(lease: Lease) { active.delete(lease); },
-    snapshot(): PoolObservation { const at = now(); return {active: active.size, queued: queued.size, expiredQueued: [...queued].filter(x => x.expired).length, connectionLimit: 6, queueLimit: 24, activeOperations: groups(active, at, 'active'), queuedOperations: groups(queued, at, 'queued')}; },
+    snapshot(): PoolObservation { const at = now(); return {active: active.size, queued: queued.size, expiredQueued: [...queued].filter(x => x.expired).length, connectionLimit, queueLimit, activeOperations: groups(active, at, 'active'), queuedOperations: groups(queued, at, 'queued')}; },
   };
 }
 export const observationElapsed = elapsed;
@@ -70,7 +70,7 @@ export function safeFailureObservation(detail: ReaderFailureObservation): Reader
   const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(2147483647, Math.floor(value))) : 0;
   const groups = (value: PoolObservation['activeOperations']) => Array.isArray(value) ? value.slice(0, READER_OPERATIONS.length).map(row => ({operation: safeOperation(row?.operation), count: number(row?.count), oldestMs: number(row?.oldestMs)})) : [];
   return {operation: safeOperation(detail.operation), phase: ['compile','admission','acquire','statement'].includes(detail.phase) ? detail.phase : 'compile', durationMs: number(detail.durationMs), acquireMs: number(detail.acquireMs), statementMs: number(detail.statementMs), pool: {
-    active: number(detail.pool?.active), queued: number(detail.pool?.queued), expiredQueued: number(detail.pool?.expiredQueued), connectionLimit: 6, queueLimit: 24,
+    active: number(detail.pool?.active), queued: number(detail.pool?.queued), expiredQueued: number(detail.pool?.expiredQueued), connectionLimit: Math.min(6,number(detail.pool?.connectionLimit)), queueLimit: Math.min(96,number(detail.pool?.queueLimit)),
     activeOperations: groups(detail.pool?.activeOperations), queuedOperations: groups(detail.pool?.queuedOperations),
   }};
 }

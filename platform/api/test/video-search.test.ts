@@ -48,3 +48,17 @@ it('the unfiltered archive total is shared across requests; filtered and failed 
  for(const query of [{channelId:'12'},{channelIds:'3'},{from:'2026-10-01'},{to:'2026-10-01'},{hours:'24'},{min:'100'},{since:'2026-10-01T00:00:00.000Z',until:'2026-10-02T00:00:00.000Z'},{tagid:'3'}])await service.videos(query);
  expect(counts).toHaveLength(10);
 });
+it('shares one exact archive count between the homepage and the video directory',async()=>{
+ let counts=0;
+ const reader:Reader={rows:async query=>{
+  const q=dialect.sqlToQuery(query).sql;
+  if(q.startsWith('SELECT COUNT(*) AS total FROM urt_video v')){counts++;return [{total:12345}] as any;}
+  if(q.includes('MIN(boundary.'))return [{selected:0,nulls:0,cutoff:null}] as any;
+  if(q.includes('AS weeklyViews'))expect(q).not.toContain('FROM urt_video)');
+  return [];
+ },close:async()=>{}};
+ const service=reports(reader);
+ expect((await service.home()).summary.videos).toBe(12345);
+ expect((await service.videos({})).total).toBe(12345);
+ expect(counts).toBe(1);
+});

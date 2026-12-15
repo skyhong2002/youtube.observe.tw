@@ -38,6 +38,21 @@ describe('fixed reader operations and lease observations',()=>{
   expect(output[1]?.pool.activeOperations).toEqual([{operation:'derived-taxonomy-source',count:1,oldestMs:0}]);
   expect(JSON.stringify(output)).not.toMatch(/private|secret|SELECT/);
  });
+ it('absorbs a burst of short public reads while retaining bounded admission and six connections',async()=>{
+  const output=logs(),gate=deferred<any>(),release=vi.fn();
+  const getConnection=vi.fn(()=>gate.promise);
+  mocks.createPool.mockReturnValue({getConnection,end:vi.fn()});
+  const reader=createReader('mysql://fixture',undefined,{queueLimit:96});
+  expect(mocks.createPool).toHaveBeenCalledWith(expect.objectContaining({connectionLimit:6,queueLimit:96}));
+  const batch=Array.from({length:96},()=>reader.rows(sql`SELECT 1`));
+  await expect(reader.rows(sql`SELECT 2`)).rejects.toMatchObject({category:'pool-admission'});
+  expect(output[0].pool).toMatchObject({queued:96,queueLimit:96,connectionLimit:6});
+  gate.resolve({execute:async()=>[[],[]],release});
+  await Promise.all(batch);
+  expect(release).toHaveBeenCalledTimes(96);
+  expect(()=>createReader('mysql://fixture',undefined,{queueLimit:97})).toThrow();
+  await reader.close();
+ });
  it('identifies the six active holders when admission/acquisition fails and drains late leases',async()=>{
   vi.useFakeTimers();const output=logs(),busy=Array.from({length:6},()=>deferred<any>()),waiting=Array.from({length:24},()=>deferred<any>());
   const connections=busy.map(d=>({execute:vi.fn(()=>d.promise),release:vi.fn(),destroy:vi.fn()}));

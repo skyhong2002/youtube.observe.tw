@@ -48,21 +48,22 @@ function driverCode(error: unknown): string {
 }
 /** Request readers keep the 15-second statement ceiling. A background reader (the homepage keyword refresh,
  * which no request waits for) may raise it to at most 60 seconds on its own small pool. */
-export function createReader(databaseUrl: string | undefined, limits = { acquireMs: 3000, statementMs: 5000 }, { maxStatementMs = 15000, connectionLimit = 6 }: { maxStatementMs?: number; connectionLimit?: number } = {}): Reader {
+export function createReader(databaseUrl: string | undefined, limits = { acquireMs: 3000, statementMs: 5000 }, { maxStatementMs = 15000, connectionLimit = 6, queueLimit = 24 }: { maxStatementMs?: number; connectionLimit?: number; queueLimit?: number } = {}): Reader {
+    if (!Number.isSafeInteger(queueLimit) || queueLimit<1 || queueLimit>96) throw new Error('Invalid queue limit');
     if (!Number.isSafeInteger(maxStatementMs) || maxStatementMs < 10 || maxStatementMs > 60000 || !Number.isSafeInteger(connectionLimit) || connectionLimit < 1 || connectionLimit > 6) throw new Error("Invalid query deadline");
     if (![limits.acquireMs, limits.statementMs].every(n => Number.isSafeInteger(n) && n >= 10 && n <= maxStatementMs) || limits.acquireMs > 15000) throw new Error("Invalid query deadline");
     // Report before callers translate source errors into section-level failures.
     const reportFailure = dataSourceReporter();
     if (!databaseUrl)
         return { rows: async () => { const error = new DataSourceUnavailable(undefined, 'configuration'); reportFailure(error, 'reader'); throw error; }, close: async () => { } };
-    const pool = mysql.createPool({ uri: databaseUrl, connectionLimit, connectTimeout: 5000, queueLimit: 24, maxPreparedStatements: 200,
+    const pool = mysql.createPool({ uri: databaseUrl, connectionLimit, connectTimeout: 5000, queueLimit, maxPreparedStatements: 200,
         dateStrings: true, supportBigNumbers: true, bigNumberStrings: true, timezone: '+08:00',
         multipleStatements: false });
     const dialect = new MySqlDialect();
     let pending = 0;
-    const observation = readerPoolObservation();
+    const observation = readerPoolObservation(undefined,connectionLimit,queueLimit);
     async function acquire(operation: ReaderOperation) {
-        if (pending >= 24) throw new DataSourceUnavailable(undefined, 'pool-admission');
+        if (pending >= queueLimit) throw new DataSourceUnavailable(undefined, 'pool-admission');
         pending++;
         const lease = observation.queue(operation);
         return await new Promise<{connection: mysql.PoolConnection; lease: ReturnType<typeof observation.queue>}>((resolve, reject) => {
@@ -86,7 +87,7 @@ export function createReader(databaseUrl: string | undefined, limits = { acquire
                 const compiled = dialect.sqlToQuery(query);
                 operation = readerOperation(compiled.sql, options?.operation);
                 acquireStarted = performance.now();
-                phase = pending >= 24 ? 'admission' : 'acquire';
+                phase = pending >= queueLimit ? 'admission' : 'acquire';
                 const {connection, lease} = await acquire(operation);
                 acquiredAt = performance.now(); phase = 'statement';
                 let failed = false;

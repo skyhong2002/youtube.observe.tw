@@ -44,8 +44,9 @@ it('a keyword outside the maintained vocabulary is no-source before any video or
 });
 it('ASCII-case aliases recorded on one span count once while every evidence row is still verified',async()=>{
  const evidence=[{term:'AI',start_offset:0,end_offset:2},{term:'ai',start_offset:0,end_offset:2},{term:'Ai',start_offset:0,end_offset:2},{term:'AI',start_offset:5,end_offset:7},{term:'AI',field_name:'description',start_offset:0,end_offset:2},{term:'交通',start_offset:2,end_offset:4}];
- const {reader}=scriptedReader({aliases:[{term:'AI'},{term:'ai'},{term:'Ai'}],evidence});
+ const {reader,statements}=scriptedReader({aliases:[{term:'AI'},{term:'ai'},{term:'Ai'}],evidence});
  const source=await loadDerivedSource(reader,{},'2036-10-10','2036-10-12',unitNow,'ai');
+ expect(statements.find(q=>q.includes('AS bytes FROM urt_video v'))).toContain('ORDER BY v.publishedAt, v.pk LIMIT');
  expect(source.coverage).toMatchObject({status:'ready',freshVideos:1});
  expect(source.videos[0]!.matches).toEqual([{term:'AI',field:'title'},{term:'AI',field:'title'},{term:'AI',field:'description'},{term:'交通',field:'title'}]);
  expect(derivedRow(source,'2036-10-10','2036-10-12',unitNow,'ai').reason).toBe('ready');

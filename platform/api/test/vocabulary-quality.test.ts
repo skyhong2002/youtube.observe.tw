@@ -9,6 +9,7 @@ function reader(sourceQuality: unknown): Reader {
     const snapshot = { coverage: 'observed-article-window', window: { since: '2026-10-10T00:00:00Z', until: '2026-10-11T00:00:00Z' }, terms: [], publishedAt: '2026-10-11T00:00:00Z', ...(sourceQuality === undefined ? {} : { sourceQuality }) };
     return { rows: async <T extends Row>(query: Parameters<Reader['rows']>[0]) => {
         const sql = dialect.sqlToQuery(query).sql;
+        if (sql.includes('COUNT(*) AS total FROM urt_video v')) return [{total:0}] as unknown as T[];
         if (sql.includes('AS source_meta')) {
             expect(sql).toContain('$.sourceQuality');
             return [{ id: 'published-quality', source_meta: JSON.stringify(snapshot) }] as unknown as T[];

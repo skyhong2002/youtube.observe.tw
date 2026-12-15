@@ -5,7 +5,11 @@ import {buildApp} from '../src/app.js';
 import {reports} from '../src/reports/service.js';
 import type {Reader,Row} from '../src/db/client.js';
 const counts=[{tags:'[1][1]',view_week:10},{tags:'[1][2]',view_week:20},{tags:'[1]',view_week:30},{tags:'[2]',view_week:200},{tags:'[3]',view_week:150}];
-function reader(rows:Row[]):Reader{return {rows:async<T extends Row>(q:SQL)=> (new MySqlDialect().sqlToQuery(q).sql.includes('SELECT tags,view_week FROM urt_count')?rows:[]) as T[],close:async()=>{}};}
+function reader(rows:Row[]):Reader{return {rows:async<T extends Row>(q:SQL)=>{
+ const query=new MySqlDialect().sqlToQuery(q).sql;
+ if(query.includes('COUNT(*) AS total FROM urt_video v'))return [{total:0}] as unknown as T[];
+ return (query.includes('SELECT tags,view_week FROM urt_count')?rows:[]) as T[];
+},close:async()=>{}};}
 it('category legacy sorts rank before pagination and deduplicate channel membership',async()=>{
  const service=reports(reader(counts));
  for(const [sort,ids]of [['num',[1,2,3]],['total',[2,3,1]],['ave',[3,2,1]],['median',[3,2,1]]]as const){const data=await service.tags({sort,limit:'2',offset:'1'});expect(data.total).toBe(3);expect(data.rows.map(r=>r.id)).toEqual(ids.slice(1));}

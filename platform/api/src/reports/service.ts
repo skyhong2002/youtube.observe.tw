@@ -54,6 +54,12 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
     // InnoDB has no stored row count: the unfiltered archive total scans an index
     // (~0.8 s under load). It only grows with ingestion, so share it for 5 minutes.
     const cachedArchiveTotal=keywordVideoCache<number>({ttlMs:300_000,maxKeys:1,maxPending:1,maxBytes:4096,maxResultBytes:64});
+    const archiveTotal = () => cachedArchiveTotal({},undefined,async () => {
+        const [row] = await reader.rows(sql`SELECT COUNT(*) AS total FROM urt_video v WHERE 1=1`,{statementMs:10000});
+        const total = integer(row?.total);
+        if (total===null || total<0) throw new DataQueryFailed('INVALID_VIDEO_COUNT');
+        return total;
+    });
     const names = async () => new Map((await reader.rows(sql `SELECT tag_id,tag_name FROM urt_tag ORDER BY tag_id`)).map(r => [integer(r.tag_id) ?? 0, text(r.tag_name)]));
     const channelWhere = (query: Query): SQL => {
         const term = search(query.q);
@@ -171,7 +177,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const countSource=keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
             const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`))[0]?.total)??0;
-            try{return {total:unfiltered?await cachedArchiveTotal({},undefined,total):await total(),totalStatus:'exact'};}
+            try{return {total:unfiltered?await archiveTotal():await total(),totalStatus:'exact'};}
             catch(error){if(error instanceof DataSourceUnavailable)return {total:null,totalStatus:'unavailable'};throw error;}
         };
         // The unbounded historical coverage scan is independent of the indexed
@@ -279,9 +285,9 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         /** After an administrator ranking decision: the next home read recomputes keywords. */
         invalidateKeywordRanking(){cachedKeywordWindows.invalidate();cachedHome=homeResultCache();},
         home: () => cachedHome(async () => {
-            const [channels, tags, live, days, exploration, totals] = await Promise.all([channelsRows({ limit: '12' }), tagRows({ limit: '20' }).then(v => ({rows:v.rows,status:'available' as const})).catch(error => {if(error?.statusCode===422)return {rows:[],status:'bounded' as const};throw error;}), liveRows({ limit: '20' }), aiDays(), homeExploration(reader, clock(), diagnostic,rankingPools,cachedKeywordWindows,keywordSource), reader.rows(sql `SELECT (SELECT COUNT(*) FROM urt_channel WHERE flag_del IS NULL OR flag_del<1) AS channels,(SELECT COUNT(*) FROM urt_video) AS videos,(SELECT COALESCE(SUM(view_week),0) FROM urt_count) AS weeklyViews,(SELECT COUNT(DISTINCT u_id) FROM urt_video_live WHERE actualEndTime IS NULL AND concurrentViewers>0 AND mtime>=${taipeiSql(new Date(clock().getTime() - 3600000))}) AS liveChannels,(SELECT COALESCE(SUM(concurrentViewers),0) FROM urt_video_live WHERE actualEndTime IS NULL AND concurrentViewers>0 AND mtime>=${taipeiSql(new Date(clock().getTime() - 3600000))}) AS liveViewers`,{operation:'home-summary'})]);
+            const [channels, tags, live, days, exploration, totals, videoCount] = await Promise.all([channelsRows({ limit: '12' }), tagRows({ limit: '20' }).then(v => ({rows:v.rows,status:'available' as const})).catch(error => {if(error?.statusCode===422)return {rows:[],status:'bounded' as const};throw error;}), liveRows({ limit: '20' }), aiDays(), homeExploration(reader, clock(), diagnostic,rankingPools,cachedKeywordWindows,keywordSource), reader.rows(sql `SELECT (SELECT COUNT(*) FROM urt_channel WHERE flag_del IS NULL OR flag_del<1) AS channels,(SELECT COALESCE(SUM(view_week),0) FROM urt_count) AS weeklyViews,(SELECT COUNT(DISTINCT u_id) FROM urt_video_live WHERE actualEndTime IS NULL AND concurrentViewers>0 AND mtime>=${taipeiSql(new Date(clock().getTime() - 3600000))}) AS liveChannels,(SELECT COALESCE(SUM(concurrentViewers),0) FROM urt_video_live WHERE actualEndTime IS NULL AND concurrentViewers>0 AND mtime>=${taipeiSql(new Date(clock().getTime() - 3600000))}) AS liveViewers`,{operation:'home-summary'}), archiveTotal()]);
             const t = totals[0] ?? {};
-            return { exploration, summary: { channels: integer(t.channels) ?? 0, videos: integer(t.videos) ?? 0, weeklyViews: integer(t.weeklyViews) ?? 0, liveChannels: integer(t.liveChannels) ?? 0, liveViewers: integer(t.liveViewers) ?? 0 }, channels: channels.rows, tags: tags.rows, tagsStatus:tags.status, live: live.rows, events: await withTopicCoverage(relatedDay, days.rows, days.date), aiDate: days.date };
+            return { exploration, summary: { channels: integer(t.channels) ?? 0, videos: videoCount, weeklyViews: integer(t.weeklyViews) ?? 0, liveChannels: integer(t.liveChannels) ?? 0, liveViewers: integer(t.liveViewers) ?? 0 }, channels: channels.rows, tags: tags.rows, tagsStatus:tags.status, live: live.rows, events: await withTopicCoverage(relatedDay, days.rows, days.date), aiDate: days.date };
         }),
     };
     return api;
