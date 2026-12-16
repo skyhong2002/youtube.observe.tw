@@ -5,7 +5,7 @@ const role = process.argv[2] ?? 'web';
 if (!['web', 'worker', 'scheduler'].includes(role)) throw new Error('Runtime role must be web, worker or scheduler');
 // Test-only overrides; production uses the defaults below.
 const gatewayEntry = process.env.RUNTIME_GATEWAY_ENTRY ? [process.env.RUNTIME_GATEWAY_ENTRY] : ['--import', 'tsx', 'runtime/server.ts'];
-const uiEntry = process.env.RUNTIME_UI_ENTRY ? [process.env.RUNTIME_UI_ENTRY] : ['web/.next/standalone/web/server.js'];
+const uiEntry = process.env.RUNTIME_UI_ENTRY ? [process.env.RUNTIME_UI_ENTRY] : ['runtime/next-cache-guard.cjs'];
 // A crashed gateway (e.g. V8 heap limit, #42) is respawned alone so Next keeps
 // serving and the task is not replaced. Repeated crashes still stop the task.
 const GATEWAY_RESTART_LIMIT = Number(process.env.RUNTIME_GATEWAY_RESTART_LIMIT ?? 5);
@@ -14,10 +14,13 @@ const GATEWAY_RESTART_BASE_MS = Number(process.env.RUNTIME_GATEWAY_RESTART_BASE_
 // Heap snapshots can be hundreds of MB. Write them only to a dedicated writable
 // directory (a host volume in production); never to /tmp, which is a small tmpfs.
 const diagnosticDir = process.env.RUNTIME_DIAGNOSTIC_DIR ?? '/var/lib/youtube-board/diagnostics';
+// Leave room for both old generations and native allocations in one cgroup.
+// Bound V8's young generation and glibc arenas only in the two web children.
+const webMemory = { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' };
 function writableDirectory(path) {
   try { if (!statSync(path).isDirectory()) return false; accessSync(path, constants.W_OK); return true; } catch { return false; }
 }
-const gatewayNodeOptions = ['--max-old-space-size=512', ...(writableDirectory(diagnosticDir) ? ['--heapsnapshot-near-heap-limit=1', `--diagnostic-dir=${diagnosticDir}`] : [])].join(' ');
+const gatewayNodeOptions = ['--max-old-space-size=512', '--max-semi-space-size=16', ...(writableDirectory(diagnosticDir) ? ['--heapsnapshot-near-heap-limit=1', `--diagnostic-dir=${diagnosticDir}`] : [])].join(' ');
 const children = new Set();
 const termSent = new Set();
 function terminate(child) { termSent.add(child); child.kill('SIGTERM'); }
@@ -52,7 +55,7 @@ function stop(code) {
   finish();
 }
 function startGateway() {
-  gateway = child(gatewayEntry, { NODE_OPTIONS: gatewayNodeOptions, UI_ORIGIN: 'http://127.0.0.1:3100' }, respawnGateway);
+  gateway = child(gatewayEntry, { ...webMemory, NODE_OPTIONS: gatewayNodeOptions, UI_ORIGIN: 'http://127.0.0.1:3100' }, respawnGateway);
 }
 function respawnGateway(crashed) {
   const at = Date.now();
@@ -70,6 +73,6 @@ process.once('SIGINT', () => stop(0));
 if (role === 'worker') child(['--import', 'tsx', 'runtime/worker.ts'], { NODE_OPTIONS: '--max-old-space-size=384' });
 else if (role === 'scheduler') child(['--import', 'tsx', 'runtime/scheduler.ts'], { NODE_OPTIONS: '--max-old-space-size=128' });
 else {
-  ui = child(uiEntry, { HOSTNAME: '127.0.0.1', PORT: '3100', NODE_OPTIONS: '--max-old-space-size=384', YOUTUBE_API_BASE_URL: `http://127.0.0.1:${process.env.PORT ?? 8000}/api/v1` });
+  ui = child(uiEntry, { ...webMemory, HOSTNAME: '127.0.0.1', PORT: '3100', NODE_OPTIONS: '--max-old-space-size=384 --max-semi-space-size=16', YOUTUBE_API_BASE_URL: `http://127.0.0.1:${process.env.PORT ?? 8000}/api/v1` });
   startGateway();
 }

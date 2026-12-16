@@ -86,8 +86,8 @@ Guardrails:
 ## User Operating Preferences
 
 - Releases are manual: pushing to `main` does not deploy. Build the TS image and swap it
-  in the Dokploy compose (see `platform/docs/` release records and
-  `platform/.local/dokploy/release-all.py`) only with the user's approval.
+  in the Dokploy compose through the reviewed release tooling (see `platform/docs/`
+  release records and `platform/.local/dokploy/release-all.py`).
 - Other sessions edit this worktree concurrently: stage exact files, never a directory.
 - Confirm with the user before hard-to-reverse actions such as deleting services,
   routers, data or code.

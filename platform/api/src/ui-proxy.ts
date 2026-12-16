@@ -63,7 +63,7 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
       done();
     },
     replyOptions: {
-      ...(options.htmlSecurity?{retryDelay:()=>null,onError(reply){if(!reply.sent&&!reply.request.raw.aborted)unavailable.send(reply);}}:{}),
+      ...(options.htmlSecurity?{retryDelay:()=>null,onError(reply){if(!reply.sent&&!reply.raw.destroyed&&!reply.request.raw.aborted)unavailable.send(reply);}}:{}),
       // Forward a repeated Location as the single value it is.
       rewriteHeaders: headers => { const location = headers.location as unknown; if (Array.isArray(location)) headers.location = String(location[0]); return headers; },
       rewriteRequestHeaders: (request, headers) => {
@@ -84,9 +84,9 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
         const fail=()=>{
           upstream.stream.once('error',()=>{});
           upstream.stream.destroy();
-          if(!reply.sent&&!request.raw.aborted)unavailable.send(reply);
+          if(!reply.sent&&!reply.raw.destroyed&&!request.raw.aborted)unavailable.send(reply);
         };
-        if(reply.statusCode>=500){fail();return;}
+        if(reply.raw.destroyed||request.raw.aborted||reply.statusCode>=500){fail();return;}
         const marker=reply.getHeader(PUBLIC_RENDER_HEADER);
         reply.removeHeader(PUBLIC_RENDER_HEADER);
         const type=String(reply.getHeader('content-type')??'');
@@ -111,6 +111,7 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
         const timeout=setTimeout(()=>upstream.stream.destroy(new Error('HTML response deadline')),15000).unref();
         const aborted=()=>{waiting.abort();upstream.stream.destroy(new Error('Client disconnected'));};
         request.raw.once('aborted',aborted);
+        reply.raw.once('close',aborted);
         void (async()=>{
           let release:(()=>void)|null=null;
           try {
@@ -119,6 +120,7 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
               fail();
               return;
             }
+            if(waiting.signal.aborted)return;
             const chunks:Buffer[]=[];let size=0;
             for await(const chunk of upstream.stream) {
               const buffer=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
@@ -145,13 +147,15 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
             // Compress asynchronously while retaining the existing bounded render
             // lease. Low Brotli quality avoids expensive per-request optimization.
             const encoded=encoding==='br'?await brotliAsync(result.body,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:4,[zlibConstants.BROTLI_PARAM_MODE]:zlibConstants.BROTLI_MODE_TEXT}}):encoding==='gzip'?await gzipAsync(result.body,{level:4}):null;
+            if(waiting.signal.aborted)return;
             if(encoded)reply.header('Content-Encoding',encoding);
             reply.send(encoded??result.body);
           } catch {
+            if(waiting.signal.aborted)return;
             // Do not log HTML, URLs, cookies or parsing details: pages can contain user data.
             request.log.warn({code:'PUBLIC_HTML_REJECTED'},'HTML integrity validation failed');
             if(!reply.sent&&!request.raw.aborted) fail();
-          } finally {clearTimeout(timeout);request.raw.off('aborted',aborted);release?.();}
+          } finally {clearTimeout(timeout);request.raw.off('aborted',aborted);reply.raw.off('close',aborted);release?.();}
         })();
       }} : {}),
     },

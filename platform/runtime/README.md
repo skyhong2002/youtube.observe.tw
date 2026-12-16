@@ -1,6 +1,6 @@
 # TypeScript runtime and operator handoff
 
-This is an isolated candidate runtime, not the active deployment. Build context is the repository root; the existing root Dockerfile and production Laravel services are unchanged.
+Build the TypeScript runtime from the repository root. Use the isolated Compose overlay for local checks.
 
 ```
 cd platform
@@ -8,7 +8,15 @@ docker compose -f compose.yml -f compose.runtime.yml build web
 docker compose -f compose.yml -f compose.runtime.yml up -d --wait web
 ```
 
-The single web image runs Fastify on 8000 and Next standalone on loopback 3100. Fastify owns `/api/v1`, authenticated `/api/ops`, and the signed deployment relay; other presentation routes go to Next. API URLs therefore work on the public origin. The local overlay exposes 38000 on loopback. Use a reviewed Tailscale binding or forwarding arrangement for shared previews. The image has no application secret files, runs as `node` with `tini`, and constrains web heaps to 384 MB Next + 256 MB API inside the 1 GB container. Actual peak RSS still needs workload measurement.
+The single web image runs Fastify on 8000 and Next standalone on loopback 3100. Fastify owns `/api/v1`, authenticated `/api/ops`, and the signed deployment relay; other presentation routes go to Next. API URLs therefore work on the public origin. The local overlay exposes 38000 on loopback. Use a reviewed Tailscale binding or forwarding arrangement for shared previews. The image has no application secret files, runs as `node` with `tini`, and sets V8 old-space limits of 384 MiB for Next and 512 MiB for the gateway. Both web processes use 16 MiB V8 semi-spaces, two glibc arenas and a 128 KiB trim threshold. These settings leave room for native allocations. They do not cap RSS.
+
+### Web memory checks
+
+Next 16.3.8 stores ISR lifetimes separately from cached responses. The standalone entry point in `next-cache-guard.cjs` deletes each lifetime when its response leaves the memory-only LRU. Recheck the internal modules, storage keys and eviction behavior on Next upgrades. Run `node --test tools/next-cache-guard.test.mjs` and smoke-test the standalone build with a public report twice (second render hits ISR), a private query and a missing page. A custom cache handler or disk-backed ISR requires a different retention policy.
+
+Every minute each web process emits a `runtime-memory` aggregate with uptime in seconds and memory in bytes. Compare RSS, physical V8 heap, external memory and the lowest sample taken shortly after a natural major GC (`postMajorLow`, null if none was observed). Array buffers are included in external memory. Next reports cache entries, estimated cache size and lifetime count. The gateway reports unfinished responses. Logs skip intervals under backpressure. No collection is forced.
+
+Compare the same task under sustained HTML traffic for longer than the previous 11-hour failure window. Check both processes, cgroup memory and swap, new limit hits, OOM events, child exits and diagnostics volume snapshots. A lower RSS after a restart alone cannot establish recovery.
 
 `/up` is process liveness. `/runtime/ready` checks database readiness and the internal Next page. The web container healthcheck calls `/runtime/live`, which requires the Next page and CSP, and the database check only until it has passed once since boot; afterwards a database failure reports `api: degraded` without failing the healthcheck (replacing the only web task cannot fix the data source). Alert on `/runtime/ready` and `data-source-failure` logs for data-source health. The worker uses this same immutable image with `node runtime/launcher.mjs worker`, health-checking its actual BullMQ Redis connection and active processor on loopback 8001. A child failure shuts down its peers. SIGTERM drains the API with 35-second container grace. The worker requests cooperative cancellation of source/AI calls and drains journal cleanup for up to 240 seconds; its launcher allows 250 seconds and the container requires at least 5 minutes. Worker is an opt-in Compose profile and intentionally fails closed with the default disabled ingestion gates. Do not interpret a running web container as a running scheduler.
 
