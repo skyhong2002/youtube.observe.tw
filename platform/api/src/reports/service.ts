@@ -140,6 +140,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
         const source=keyword ? keywordCandidateSource(version!, keywordKey!, keyword,identities) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
+        // Positive membership excludes channels without a count row. Start on this
+        // small table so an empty intersection never walks the publication index.
+        const positiveTags=idList(query.tagid).length>0||idList(query.or).length>0;
+        const taggedScope=requestedScope==='taxonomy'||positiveTags||idList(query.not).length>0;
+        const byChannel=sql`FROM urt_count n STRAIGHT_JOIN urt_video v ON v.u_id=n.u_id`;
+        const indexedTags=!keyword && positiveTags && column==='publishedAt' && !term && min===null;
+        let pageTotal:number|undefined;
         const selection=async():Promise<{rows:Row[];hasNext:boolean}>=>{
             // Keyset continuation: DESC publishedAt then pk, NULL publication last.
             // It takes the same boundary path as offset pages: on its own the
@@ -147,6 +154,24 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // order then filesorts every full-width row (~2 s in Production).
             const after=!cursor?null:cursor.publishedAt===null?sql`v.publishedAt IS NULL AND v.pk<${cursor.pk}`:sql`(v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}) OR v.publishedAt IS NULL)`;
             const filter=after?sql`${where} AND (${after})`:where;
+            // Materialize only page keys, then hydrate within the same statement.
+            // Count keyword matches before cursor filtering (as for the separate count).
+            if(indexedTags || keyword){
+                const together=keyword && !cursor && !term;
+                const page=sql`SELECT v.pk ${together?sql`,COUNT(*) OVER() AS matched_total`:sql``}
+                    ${indexedTags?byChannel:source} WHERE ${filter}
+                    ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}`;
+                const rows=await reader.rows(sql`SELECT ${fields} ${together?sql`,page_keys.matched_total`:sql``}
+                    FROM (${page}) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
+                    LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,
+                    {operation:keyword?'keyword-video-page':'taxonomy-video-page',statementMs:keyword?10000:5000});
+                if(together && rows.length){
+                    const n=integer(rows[0]!.matched_total);
+                    if(n===null || n<offset+rows.length)throw new DataQueryFailed('INVALID_VIDEO_COUNT');
+                    pageTotal=n;
+                }else if(together && !offset)pageTotal=0;
+                return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
+            }
             // The single-column metric index can stop at the requested boundary.
             // Include every tie at that boundary before applying the original pk
             // tie-break; sorting only the first N metric rows would lose ties.
@@ -168,13 +193,14 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const count=async():Promise<{total:number|null;totalStatus:VideoCollection['totalStatus']}>=>{
             // Exact substring counts require scanning the full text table and can
             // exceed the production deadline. Never invent a total from page size.
+            if(pageTotal!==undefined)return {total:pageTotal,totalStatus:'exact'};
             if(term)return {total:null,totalStatus:'not-computed'};
             // urt_count.u_id is unique, so the LEFT JOIN cannot change the count
             // unless the predicate reads n.*. MariaDB eliminates the join but then
             // scans every urt_video index entry (~1.2 s). Without it the unfiltered
             // total is still an index scan on InnoDB, so it comes from cachedArchiveTotal.
-            const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
-            const countSource=keyword||tagScoped?source:sql`FROM urt_video v`;
+            const tagScoped=taggedScope;
+            const countSource=indexedTags?byChannel:keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
             const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`))[0]?.total)??0;
             try{return {total:unfiltered?await archiveTotal():await total(),totalStatus:'exact'};}
@@ -190,7 +216,11 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             try{return await reader.rows(sql `SELECT COUNT(*) AS sourceVideos,COALESCE(SUM(m.video_id IS NULL),0) AS unprocessedVideos,COALESCE(SUM(m.video_id IS NOT NULL AND (${fresh})),0) AS freshVideos,COALESCE(SUM(m.video_id IS NOT NULL AND NOT(${fresh})),0) AS staleVideos FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version} WHERE ${scope} AND ${latestKeywordVideo()}`);}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
-        const [selected, counted, coverageRows] = await Promise.all([selection(),count(),coverage()]);
+        // An empty offset page has no window row to carry the total. Only then
+        // issue the separate count. Cursor counts retain their original scope.
+        const selectedPage=selection();
+        const [selected, counted, coverageRows] = await Promise.all([selectedPage,
+            keyword && !cursor && !term ? selectedPage.then(count) : count(),coverage()]);
         const {rows,hasNext}=selected,{total,totalStatus}=counted;
         let nextCursor:string|null=null;
         if(column==='publishedAt'&&hasNext&&rows.length){

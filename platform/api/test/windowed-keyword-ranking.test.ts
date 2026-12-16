@@ -59,8 +59,8 @@ it('ranked evidence retains only qualified exact aliases while raw evidence keep
  }};
  const service=reports(data,()=>now,undefined,client(['OPENAI'],['OpenAI']));
  await service.videos({keyword:'OPENAI',...windows.today,rankingPool:'early'});
- const qualified=queries.find(q=>q.sql.includes('AS selected'))!;expect(qualified.params).toContain('OPENAI');expect(qualified.params).not.toContain('OpenAI');
- queries.length=0;await service.videos({keyword:'OPENAI',...windows.today});expect(queries.find(q=>q.sql.includes('AS selected'))!.params).toContain('OpenAI');
+ const qualified=queries.find(q=>q.sql.includes('matched_total'))!;expect(qualified.params).toContain('OPENAI');expect(qualified.params).not.toContain('OpenAI');
+ queries.length=0;await service.videos({keyword:'OPENAI',...windows.today});expect(queries.find(q=>q.sql.includes('matched_total'))!.params).toContain('OpenAI');
  expect(keywordVideoCacheKey({keyword:'OPENAI',...windows.today,rankingPool:'early'})).not.toBe(keywordVideoCacheKey({keyword:'OPENAI',...windows.today}));
  await expect(reports(data,()=>now).videos({keyword:'OPENAI',...windows.today,rankingPool:'early'})).rejects.toThrow('unavailable');
 });

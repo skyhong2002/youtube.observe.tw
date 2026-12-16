@@ -13,6 +13,17 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
  });
  afterAll(async()=>{await app.close();if(db){await db.execute('DELETE FROM urt_video WHERE u_id=?',[uid]);await db.execute('DELETE FROM urt_count WHERE u_id=?',[uid]);await db.end();}});
  const get=async(query:Record<string,string>)=>{const response=await app.inject('/api/v1/videos?'+new URLSearchParams({q:term,...query}));expect(response.statusCode,response.body).toBe(200);return response.json().data;};
+ it('retains exact counts and tied rows on deep and empty intersection pages',async()=>{
+  for(const offset of [0,999,100000]){
+   const url='/api/v1/tags/1/videos?'+new URLSearchParams({channelIds:String(uid),tagid:'999',limit:'20',offset:String(offset)});
+   const r=await app.inject(url);expect(r.statusCode,r.body).toBe(200);
+   const [expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY publishedAt DESC,pk DESC LIMIT 20 OFFSET ?',[uid,offset]);
+   expect(r.json().data).toMatchObject({total:1010,totalStatus:'exact',hasNext:offset+20<1010});
+   expect(r.json().data.rows.map((row:any)=>row.id)).toEqual(expected.map(row=>row.videoId));
+  }
+  const empty=await app.inject('/api/v1/tags/1/videos?tagid=777&channelIds='+uid);
+  expect(empty.json().data).toMatchObject({total:0,rows:[],totalStatus:'exact'});
+ });
  it('preserves 1000-row pages, all four sort metrics, null ordering and primary-key tie breaks',async()=>{
   for(const column of ['publishedAt','viewCount','likeCount','commentCount']){const data=await get({column,limit:'1000'}),[expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY `'+column+'` DESC,pk DESC LIMIT 1000',[uid]);expect(data).toMatchObject({total:null,totalStatus:'not-computed',hasNext:true});expect(data.rows.map((row:any)=>row.id)).toEqual(expected.map(row=>row.videoId));}
  });

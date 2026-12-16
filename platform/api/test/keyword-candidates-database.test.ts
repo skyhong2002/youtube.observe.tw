@@ -60,6 +60,7 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
  });
  it('preserves ties, offset/limits, metric order and scope filters',async()=>{
   const service=reports(reader,clock);
+  expect(await service.videos({keyword:term,offset:'100000'})).toMatchObject({total:4,totalStatus:'exact',rows:[],hasNext:false});
   const page=await service.videos({keyword:term,limit:'1',offset:'1'});expect(page.rows.map(r=>r.id)).toEqual([ids[1]]);expect(page.hasNext).toBe(true);expect(page.total).toBe(4);
   expect((await service.videos({keyword:term,column:'viewCount',limit:'2'})).rows.map(r=>r.id)).toEqual([ids[2],ids[6]]);
   expect((await service.videos({keyword:term,channelId:'2'})).rows.map(r=>r.id)).toEqual([ids[2]]);
@@ -73,7 +74,7 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   for(const query of relevant){
    const[plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(query.sql),query.params);
    const candidate=plan.find(row=>row.table==='e'&&row.key==='version_term');expect(candidate,JSON.stringify(plan)).toBeDefined();expect(['ref','range']).toContain(candidate!.type);
-   const video=plan.find(row=>row.table==='v');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
+   const video=plan.find(row=>row.table==='v'&&row.key==='videoId');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
    const newer=plan.find(row=>row.table==='newer');expect(newer,JSON.stringify(plan)).toBeDefined();expect(newer!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(newer!.type);
   }
  });

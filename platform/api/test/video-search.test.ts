@@ -36,7 +36,7 @@ it('unfiltered and channel totals skip the urt_count join, tag-scoped totals kee
  await reports(reader).videos({tagid:'3'});
  expect(counts[0]).toMatch(/^SELECT COUNT\(\*\) AS total FROM urt_video v WHERE /);expect(counts[0]).not.toContain('urt_count');
  expect(counts[1]).not.toContain('urt_count');
- expect(counts[2]).toContain('LEFT JOIN urt_count n ON n.u_id=v.u_id');
+ expect(counts[2]).toContain('FROM urt_count n STRAIGHT_JOIN urt_video v ON v.u_id=n.u_id');
 });
 it('the unfiltered archive total is shared across requests; filtered and failed totals are not',async()=>{
  const counts:string[]=[];let fail=true;const reader:Reader={rows:async query=>{const q=dialect.sqlToQuery(query);if(q.sql.startsWith('SELECT COUNT(*) AS total')){counts.push(q.sql);if(fail){fail=false;throw new DataSourceUnavailable();}return [{total:counts.length}] as any;}return(q.sql.includes('MIN(boundary.')?[{selected:0,nulls:0,cutoff:null}]:[])as any;},close:async()=>{}};
