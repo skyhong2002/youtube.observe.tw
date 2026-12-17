@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {StatsTable} from '../components/VideoStatsTable';
+import {videoReportTabs} from './video-navigation';
 
 const day = (n: number) => ({date: `2026-12-${String(n).padStart(2, '0')}`, views: n * 100, likes: n, comments: null, measured: true as const});
 
@@ -22,4 +23,11 @@ test('one stored day is still listed with its date', () => {
   const html = renderToStaticMarkup(createElement(StatsTable, {rows: [day(11)]}));
   assert.match(html, /2026-12-11/);
   assert.doesNotMatch(html, /<details/);
+});
+
+test('video overview links to its dedicated historical analysis report', () => {
+  assert.deepEqual(videoReportTabs('A/B', '/videos/A%2FB'), [
+    {href:'/videos/A%2FB', label:'影片概覽'},
+    {href:'/videos/A%2FB/analytics', label:'觀測分析'},
+  ]);
 });

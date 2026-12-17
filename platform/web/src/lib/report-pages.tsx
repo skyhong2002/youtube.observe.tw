@@ -22,7 +22,7 @@ import { AiEventPeopleBoard } from '@/components/ai/AiEventPeopleBoard';
 import { AiDayPromptBoard } from '@/components/ai/AiDayPromptBoard';
 import { AiEventWallBoard } from '@/components/ai/AiEventWallBoard';
 import { AiEventBoard } from '@/components/ai/AiEventBoard';
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import {
     api,
     rejectMalformedPayload,
@@ -121,11 +121,9 @@ async function ReportBody({
         return <ExpandedReport apiPath={route.apiPath} path={path+'/days'} search={search} title={route.title} family={route.family}/>;
     if (path === '/ai/aspects' && !['history','condition','tagid','or','not','offset','limit'].some(key => search[key] !== undefined))
         return <ChannelComparisonBoard search={search}/>;
-    // Until comments are published the analytics tab only repeated the video page, which now
-    // carries its daily statistics; old links land there. Temporary, so launching comments can
-    // bring the tab back without browsers holding a cached permanent redirect.
+    // Keep the dedicated analytics report available even while comment collection is offline.
+    // The report's historical statistics and live observations are independent of comments.
     if (route.kind === "video-analytics") {
-        if (!COMMENTS_PUBLISHED) redirect(`/videos/${encodeURIComponent(route.id!)}`);
         return <VideoAnalytics apiPath={route.apiPath} search={search} path={path} />;
     }
     if (route.kind === "prompt-preview") return path.startsWith("/ai/days")?<AiDayPromptBoard apiPath={route.apiPath} search={search} path={path} />:<PromptPreview apiPath={route.apiPath} search={search} path={path} />;

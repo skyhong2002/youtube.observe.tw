@@ -3,7 +3,7 @@ import type {ReportMeta as Meta,VideoData} from '@/lib/api';
 import {compact,count,dateTime,youtubeUrl} from '@/lib/format';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {COMMENTS_PUBLISHED} from '@/lib/comments-launch';
-import {Heading,DataNotice,SectionHeading} from './ReportUI';
+import {Heading,DataNotice,SectionHeading,Tabs} from './ReportUI';
 import {VideoThumbnail} from './VideoThumbnail';
 import {ObservationChart,observedPoints,SINGLE_OBSERVATION_NOTE} from './ObservationChart';
 import {StatsTable} from './VideoStatsTable';
@@ -14,6 +14,7 @@ import {VideoRefreshControl} from './admin/VideoRefreshControl';
 import {VideoCommentSummary} from './VideoCommentSummary';
 import {VideoTagEvidence} from './VocabularyReport';
 import {ReportMethod} from './ReportMethod';
+import {videoReportTabs} from '@/lib/video-navigation';
 
 /** Lines of 影片說明 shown before 展開全文. */
 const DESCRIPTION_LINES=12;
@@ -50,6 +51,7 @@ export function VideoOverview({data,meta,path,description}:{data:VideoData;meta:
   <Heading title={v.title||'影片標題尚未取得'} meta={meta}
    lead={<>{hasSource(source)?<ChannelSourceLabel source={source} size={20}/>:'頻道名稱尚未取得'} · 發布於 {dateTime(v.publishedAt)}{v.updatedAt&&recorded!==updated&&<> · 資料最後記錄 {recorded}</>}</>}/>
   <DataNotice meta={meta}/>
+  <Tabs active={path} items={videoReportTabs(v.id,path)}/>
   <div className="mb-2 mt-5 grid gap-5 sm:grid-cols-[minmax(0,320px)_minmax(0,1fr)] sm:items-center">
    <a className="block aspect-video w-full overflow-hidden rounded-lg" href={youtubeUrl(v.youtubeUrl)} target="_blank" rel="noopener noreferrer" aria-label="在 YouTube 開啟原始影片"><VideoThumbnail videoId={v.id} fill priority sizes="(max-width: 640px) 100vw, 320px"/></a>
    <div className="flex min-w-0 flex-col gap-4">
