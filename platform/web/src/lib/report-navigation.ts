@@ -41,7 +41,7 @@ function samePageKeys(path:string):string[]{
  if(/^\/channels\/\d+\/ai$/.test(path))return []; // This tab always returns to the overview, not its legacy daily alias.
  if(/\/videos$/.test(path)||path==='/videos')return ['column','hours','days','min'];
  if(path==='/channels'||/\/channels$/.test(path))return ['column','min'];
- if(/^\/channels\/\d+\/trends$/.test(path))return ['mode','orig','each','videos','days'];
+ if(/^\/channels\/\d+\/trends$/.test(path))return ['mode','orig','each','videos','days','all'];
  if(path==='/live/current')return ['hours'];
  if(liveGroupHours.test(path))return ['type'];
  if(path==='/live/trends/daily')return ['days','today','type','group'];

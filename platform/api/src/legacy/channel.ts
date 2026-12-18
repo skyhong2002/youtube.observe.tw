@@ -13,7 +13,10 @@ export async function channelReport(db: Reader, q: Q, now: Date, prediction = fa
     channel?: Row;
     yearWeekKeys?: boolean;
 }) {
-    const uid = bound(q, 'u_id', 2, Number.MAX_SAFE_INTEGER), limit = bound(q, 'limit', prediction ? 60 : 365, prediction ? 365 : 1095), today = date(now);
+    // Historical channel reports may legitimately cover many years. Keep a
+    // generous, explicit ceiling so an all-time request remains bounded while
+    // avoiding the old one-year truncation.
+    const uid = bound(q, 'u_id', 2, Number.MAX_SAFE_INTEGER), limit = bound(q, 'limit', prediction ? 60 : 365, prediction ? 365 : 10000), today = date(now);
     const rows = prefetched?.logs ?? await db.rows(sql `SELECT * FROM urt_log WHERE u_id=${uid} ${prediction ? sql `ORDER BY pk DESC LIMIT 4` : sql `ORDER BY themonth`}`);
     const dates = dict<{
         view: number | null;

@@ -46,6 +46,18 @@ it('legacy metric aliases fall back consistently after malformed primary values'
  // The table shows one daily column; the selected mode is the chart, not a repeated column.
  expect(data.columns.map((c:{key:string})=>c.key)).toEqual(['date','dailyViews','movingEstimate','movingDays','views','videos','videoChange']);await app.close();
 });
+it('all time reads the complete available history and exposes an explicit period selector',async()=>{
+ const app=buildApp({reader,clock:()=>new Date('2032-01-15T02:00:00Z')});
+ const response=await app.inject('/api/v1/channels/1/trends?all=1&mode=orig');
+ expect(response.statusCode).toBe(200);
+ const d=response.json().data;
+ expect(d.rows[0].date).toBe('2031-12-01');
+ expect(d.rows.at(-1).date).toBe('2032-01-15');
+ expect(d.rows.length).toBe(46);
+ expect(d.filters.find((f:{key:string})=>f.key==='all')).toMatchObject({value:'1',options:[{value:'0',label:'自訂日期'},{value:'1',label:'All time'}]});
+ expect(d.filters.some((f:{key:string})=>f.key==='from')).toBe(false);
+ await app.close();
+});
 it('fills a missing measured difference with the projection, marked as an estimate',async()=>{
  const days=JSON.parse(logs[0]!.thedata);delete days['2032-01-14'];
  const app=buildApp({reader:fixture([{...logs[0]!,thedata:JSON.stringify(days)}]),clock:()=>new Date('2032-01-15T02:00:00Z')});
