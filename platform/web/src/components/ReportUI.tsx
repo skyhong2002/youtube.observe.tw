@@ -21,15 +21,15 @@ export function Heading({title,eyebrow,meta,method=true,lead,updatedLabel='更�
 export function DataNotice({meta}:{meta:ReportMeta}){
  return <><ChannelArchiveNotice coverage={meta.coverage}/>{meta.dataset==='fixture'&&<aside className="my-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">這是開發驗證資料，僅供確認頁面與計算流程，並非目前的 YouTube 觀測結果。</aside>}</>;
 }
-export function Unavailable({status,title}:{status:number;title:string}){
- const pending=status===501,invalid=status===400||status===422,conflict=status===409;
+export function Unavailable({status,title,capacity,rangeHref}:{status:number;title:string;capacity?:boolean;rangeHref?:string}){
+ const pending=status===501,invalid=!capacity&&(status===400||status===422),conflict=status===409;
  // Only a read failure gets the retry and the other-pages shortcuts; a bad filter or a source
  // conflict will not recover by reloading.
- const failure=!invalid&&!conflict&&!pending;
+ const failure=!capacity&&!invalid&&!conflict&&!pending;
  return <><Heading title={title} method={false}/><StatusCard role="status" eyebrow={failure?'暫時無法連線到資料':undefined} shortcuts={failure}
-  title={invalid?'篩選條件無效':conflict?'來源資料無法唯一對應':pending?'這份報表正在移轉':'資料暫時無法讀取'}
-  actions={failure?<><a className={ui.primary} href="">重新讀取這一頁</a><Link className={statusSecondary} href="/">回到總覽</Link></>:<Link className={statusSecondary} href="/">回到總覽</Link>}>
-  <p className="m-0">{invalid?'請檢查日期、頻道與篩選條件後重新查詢。':conflict?'來源名稱對應多筆紀錄，或來源版本已變動。請回到原始來源重新選擇。':pending?'這個新版頁面尚未完成資料與行為驗證；目前不顯示未經驗證的統計。':'這一頁需要的觀測資料目前讀不到，通常幾秒到幾分鐘內就會恢復。無法讀取不代表影片、頻道或觀看數為零。'}</p>
+  title={capacity?'All time 範圍超過安全上限':invalid?'篩選條件無效':conflict?'來源資料無法唯一對應':pending?'這份報表正在移轉':'資料暫時無法讀取'}
+  actions={capacity&&rangeHref?<><Link className={ui.primary} href={rangeHref}>改用最近 366 天</Link><Link className={statusSecondary} href="/">回到總覽</Link></>:failure?<><a className={ui.primary} href="">重新讀取這一頁</a><Link className={statusSecondary} href="/">回到總覽</Link></>:<Link className={statusSecondary} href="/">回到總覽</Link>}>
+  <p className="m-0">{capacity?'All time 的歷史資料量超過目前安全讀取上限。為避免截斷資料，這次沒有顯示不完整的趨勢。請改用自訂日期範圍；自訂日期最多 366 天。':invalid?'請檢查日期、頻道與篩選條件後重新查詢。':conflict?'來源名稱對應多筆紀錄，或來源版本已變動。請回到原始來源重新選擇。':pending?'這個新版頁面尚未完成資料與行為驗證；目前不顯示未經驗證的統計。':'這一頁需要的觀測資料目前讀不到，通常幾秒到幾分鐘內就會恢復。無法讀取不代表影片、頻道或觀看數為零。'}</p>
  </StatusCard></>;
 }
 export function Empty({title='這個範圍尚無資料',description='請調整日期或篩選條件。未收錄不代表來源沒有發布內容。'}:{title?:string;description?:string}){return <section className="my-4 rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"><h2 className="text-base font-medium text-zinc-800 dark:text-zinc-200">{title}</h2><p className="mt-2">{description}</p></section>;}

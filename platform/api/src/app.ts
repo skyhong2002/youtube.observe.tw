@@ -48,7 +48,7 @@ import {registerApiMetadata} from './public-api/metadata.js';
 import {createApiStatus,statusRepresentation} from './public-api/status.js';
 import { addVocabularyQualityNotice } from './reports/vocabulary-quality.js';
 import { vocabulary, videoTagEvidence } from './reports/vocabulary.js';
-import { BadQuery, NotFound, mergeTagId, positiveId, videoId, type Query } from './reports/query.js';
+import { BadQuery, NotFound, ReportCapacityExceeded, mergeTagId, positiveId, videoId, type Query } from './reports/query.js';
 import { latest, integer, text, object } from './reports/normalize.js';
 import type { ReportMeta } from './contracts.js';
 import { sqlKeywordWindowStore } from './reports/home-keyword-store.js';
@@ -265,7 +265,7 @@ export function buildApp(options: AppOptions = {}) {
             statusCode?: number;
         }).statusCode;
         const code = error instanceof BadQuery ? 400 : error instanceof NotFound ? 404 : error instanceof DataSourceUnavailable ? 503 : status && status >= 400 && status < 500 ? status : 500;
-        const key = code === 400 ? 'INVALID_QUERY' : code === 404 ? 'NOT_FOUND' : code === 503 ? 'DATA_SOURCE_UNAVAILABLE' : code < 500 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR';
+        const key = error instanceof ReportCapacityExceeded ? 'REPORT_CAPACITY_EXCEEDED' : code === 400 ? 'INVALID_QUERY' : code === 404 ? 'NOT_FOUND' : code === 503 ? 'DATA_SOURCE_UNAVAILABLE' : code < 500 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR';
         const message = error instanceof BadQuery || error instanceof NotFound ? error.message : code === 503 ? 'Dashboard data source is unavailable. Check the database connection and access permissions.' : 'The request could not be completed.';
         if (error instanceof DataSourceUnavailable) reportDataSourceFailure(error, 'request');
         if (code === 500)

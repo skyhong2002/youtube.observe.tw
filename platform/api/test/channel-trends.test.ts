@@ -24,7 +24,7 @@ it('missing observations remain null and never claim an unobserved zero estimate
 });
 it('a malformed or oversized monthly payload cannot generate unbounded derived reports',async()=>{
  const app=buildApp({reader:fixture([{thedata:'x'.repeat(8*1024*1024+1)}])});
- expect((await app.inject('/api/v1/channels/1/trends')).statusCode).toBe(422);await app.close();
+ const response=await app.inject('/api/v1/channels/1/trends');expect(response.statusCode).toBe(422);expect(response.json()).toMatchObject({code:'REPORT_CAPACITY_EXCEEDED'});await app.close();
 });
 
 it('keeps ISO years separate and never converts stalled cumulative counts or partial weeks into estimates',async()=>{

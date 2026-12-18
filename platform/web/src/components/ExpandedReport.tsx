@@ -13,7 +13,7 @@ import {ReportMethod} from './ReportMethod';
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { api, rejectMalformedPayload, type Search } from "@/lib/api";
-import { count, share } from "@/lib/format";
+import { count, first, share } from "@/lib/format";
 import {
     type ReportData,
     safeReportHref,
@@ -36,6 +36,7 @@ import { Suspense } from "react";
 import { MayorShare, MayorShareLive, MayorSwitcher, MayorSwitcherLive } from "./MayorShare";
 import { searchView } from "@/lib/mayor-view";
 import { cities } from "../../../shared/city-definitions";
+import { queryString } from "@/lib/query-string";
 // Sections with this many columns or fewer are term/value lists: bounded width and a row preview.
 const NARROW_SECTION_COLUMNS = 3, SECTION_PREVIEW_ROWS = 30;
 // Rows past the preview (n+31 = SECTION_PREVIEW_ROWS + 1) are hidden until the toggle after the table opens; important beats the
@@ -68,7 +69,9 @@ export async function ExpandedReport({
     const result = await api<ReportData>(apiPath, request);
     if (!result.ok) {
         if (result.status === 404) notFound();
-        return <Unavailable status={result.status} title={title} />;
+        const allTimeCapacity = /^\/channels\/\d+\/trends$/.test(path) && first(search.all) === '1' && result.status === 422;
+        const rangeHref = allTimeCapacity ? path + queryString({ mode: first(search.mode) ?? 'moving', all: '0', days: '366' }) : undefined;
+        return <Unavailable status={result.status} title={title} capacity={allTimeCapacity} rangeHref={rangeHref} />;
     }
     const {data: raw, meta} = result.response;
     if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows)) {

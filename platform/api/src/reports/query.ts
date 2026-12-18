@@ -4,6 +4,13 @@ export type Query = Record<string, unknown>;
 export class BadQuery extends Error {
     constructor(message = 'Invalid report query.') { super(message); }
 }
+/** A report refused a request because producing the complete result would exceed its
+ * bounded read envelope. Keep this distinct from malformed filters so clients can
+ * offer a useful smaller-range path without exposing implementation details. */
+export class ReportCapacityExceeded extends Error {
+    readonly statusCode = 422;
+    constructor(message = 'Report exceeds the safe read capacity.') { super(message); }
+}
 export class NotFound extends Error {
     constructor() { super('Requested record was not found.'); }
 }

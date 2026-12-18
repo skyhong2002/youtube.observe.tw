@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Reader } from '../db/client.js';
 import { channelReport, channelMetric } from '../legacy/channel.js';
-import { BadQuery, dateFilter, type Query } from './query.js';
+import { BadQuery, dateFilter, ReportCapacityExceeded, type Query } from './query.js';
 import { object, integer, latest, taipeiDate } from './normalize.js';
 import { range, table } from './table.js';
 const modes = { observed: '相鄰日實測觀看差', orig: '原始觀看差', pred: '估計每日觀看', moving: '七日移動估計', videos: '相鄰日影片差' } as const;
@@ -19,7 +19,7 @@ export async function channelTrends(reader:Reader,id:number,q:Query,clock:()=>Da
  const logs=allTime
   ? await reader.rows(sql`SELECT ctime,mtime,CASE WHEN OCTET_LENGTH(thedata)<=262144 THEN thedata ELSE NULL END AS thedata,OCTET_LENGTH(thedata) AS sourceBytes FROM urt_log WHERE u_id=${id} ORDER BY themonth,pk LIMIT 2049`)
   : await reader.rows(sql`SELECT ctime,mtime,CASE WHEN OCTET_LENGTH(thedata)<=262144 THEN thedata ELSE NULL END AS thedata,OCTET_LENGTH(thedata) AS sourceBytes FROM urt_log WHERE u_id=${id} AND themonth>=${start} AND themonth<=${to} ORDER BY themonth,pk LIMIT 32`);
- if((allTime?logs.length===2049:logs.length===32)||logs.some(row=>(integer(row.sourceBytes)??(Buffer.isBuffer(row.thedata)?row.thedata.length:Buffer.byteLength(typeof row.thedata==='string'?row.thedata:JSON.stringify(row.thedata??''))))>262144))throw Object.assign(new Error('Channel history exceeds bounded report capacity.'),{statusCode:422});
+ if((allTime?logs.length===2049:logs.length===32)||logs.some(row=>(integer(row.sourceBytes)??(Buffer.isBuffer(row.thedata)?row.thedata.length:Buffer.byteLength(typeof row.thedata==='string'?row.thedata:JSON.stringify(row.thedata??''))))>262144))throw new ReportCapacityExceeded('Channel history exceeds bounded report capacity.');
  const points=new Map<string,{views:number|null;videos:number|null}>();
  for(const log of logs)for(const [date,value]of Object.entries(typeof log.thedata==='string'?object(log.thedata):{})) {
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||(!allTime&&date<start)||date>to)continue;
@@ -30,7 +30,7 @@ export async function channelTrends(reader:Reader,id:number,q:Query,clock:()=>Da
  const earliest=allTime?[...points.keys()].sort()[0]??to:null;
  const period=allTime?{from:earliest??to,to,dates:datesBetween(earliest??to,to)}:range(q,clock,30);
  const projectionDays=Math.max(300,period.dates.length+5);
- if(projectionDays>10000)throw Object.assign(new Error('Channel history exceeds bounded report capacity.'),{statusCode:422});
+ if(projectionDays>10000)throw new ReportCapacityExceeded('Channel history exceeds bounded report capacity.');
  const legacy=await channelReport(reader,{u_id:String(id),limit:projectionDays},new Date(period.to+'T12:00:00+08:00'),false,{logs,yearWeekKeys:true});
  const rows=period.dates.map(date=>{
   const point=points.get(date),prior=points.get(previous(date,1));

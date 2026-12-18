@@ -196,6 +196,14 @@ test('an unavailable read renders the shared unavailable state, not zeros',()=>{
  assert.match(markup,/<h1[^>]*>熱門標籤排行<\/h1>/);assert.match(markup,/role="status"/);assert.match(markup,/資料暫時無法讀取/);assert.match(markup,/>重新讀取這一頁</);assert.match(markup,/不代表影片、頻道或觀看數為零/);
  assert.doesNotMatch(markup,/>0</);assert.match(markup,/href="\/"/);
 });
+test('an all-time capacity refusal explains the bound and offers a bounded range',()=>{
+ const markup=html(createElement(Unavailable,{status:422,title:'頻道分析',capacity:true,rangeHref:'/channels/1/trends?mode=moving&all=0&days=366'}));
+ assert.match(markup,/All time 範圍超過安全上限/);
+ assert.match(markup,/歷史資料量超過目前安全讀取上限/);
+ assert.match(markup,/自訂日期最多 366 天/);
+ assert.match(markup,/href="\/channels\/1\/trends\?mode=moving&amp;all=0&amp;days=366">改用最近 366 天/);
+ assert.doesNotMatch(markup,/請檢查日期、頻道與篩選條件後重新查詢/);
+});
 
 /* Loading placement guard. Per the installed Next docs (loading.md "Status Codes"), a loading.js
  * Suspense fallback starts streaming with 200 before the page's server read finishes, after which a
