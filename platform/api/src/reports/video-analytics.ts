@@ -1,8 +1,11 @@
+import {loadVideoLaunch} from './video-launch.js';
+import {keywordVideoCache} from './keyword-video-cache.js';
+import type {VideoLaunchData} from '../video-launch-contracts.js';
 import {sql} from 'drizzle-orm';
 import type {Reader,Row} from '../db/client.js';
 import type {VideoAnalyticsData,AnalyticsAuthor,AnalyticsComment,AnalyticsHistory,AnalyticsPoint,VideoCommentSummary} from '../video-analytics-contracts.js';
-import {bounded,videoId,dateFilter,NotFound,type Query} from './query.js';
-import {integer,latest,text,object,timestamp,taipeiSql} from './normalize.js';
+import {bounded,videoId,dateFilter,BadQuery,NotFound,type Query} from './query.js';
+import {integer,latest,text,object,timestamp,taipeiSql,taipeiDate} from './normalize.js';
 import type {Register} from './table.js';
 export const ANALYTICS_LIMITS={liveRows:366,historyRows:120,commentBytes:8*1024*1024,authorBytes:2*1024*1024,logBytes:4*1024*1024,logRowBytes:65536,comments:20000};
 /** A non-negative stored count (number or digit string); booleans and other shapes are not counts. */
@@ -71,7 +74,18 @@ export function summarizeVideoComments(comment:Row|undefined):VideoCommentSummar
 }
 /** Excludes unfinished and over-budget payloads in SQL; indexed lookup is additionally byte-exact. */
 export async function loadVideoComments(reader:Reader,id:string):Promise<Row[]>{return reader.rows(sql`SELECT pk,pageToken,comments_count,authors_count,latest_time,ctime,mtime,OCTET_LENGTH(comments_json) AS comments_bytes,OCTET_LENGTH(authors_json) AS authors_bytes,(COALESCE(OCTET_LENGTH(comments_json),0)+COALESCE(OCTET_LENGTH(authors_json),0)>GREATEST(0,@@max_allowed_packet-65536)) AS payload_oversized,CASE WHEN COALESCE(pageToken,'')='' AND COALESCE(OCTET_LENGTH(comments_json),0)+COALESCE(OCTET_LENGTH(authors_json),0)<=GREATEST(0,@@max_allowed_packet-65536) AND OCTET_LENGTH(comments_json)<=${ANALYTICS_LIMITS.commentBytes} AND COALESCE(OCTET_LENGTH(authors_json),0)<=${ANALYTICS_LIMITS.authorBytes} THEN comments_json ELSE NULL END AS comments_json,CASE WHEN COALESCE(pageToken,'')='' AND COALESCE(OCTET_LENGTH(comments_json),0)+COALESCE(OCTET_LENGTH(authors_json),0)<=GREATEST(0,@@max_allowed_packet-65536) AND COALESCE(OCTET_LENGTH(comments_json),0)<=${ANALYTICS_LIMITS.commentBytes} AND OCTET_LENGTH(authors_json)<=${ANALYTICS_LIMITS.authorBytes} THEN authors_json ELSE NULL END AS authors_json FROM urt_comment WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY pk DESC LIMIT 1`);}
-export function registerVideoAnalytics(register:Register,reader:Reader){register('/videos/:id/analytics',async(p,q:Query)=>{
+export function registerVideoAnalytics(register:Register,reader:Reader,clock:()=>Date=()=>new Date()){
+    // Keep this optional comparison independent of analytics, its comments and its display limit.
+    const launchCache = keywordVideoCache<VideoLaunchData>({
+        ttlMs: 60_000, maxKeys: 64, maxPending: 3, maxBytes: 8 * 1024 * 1024, maxResultBytes: 768 * 1024,
+    });
+    register('/videos/:id/launch', (params, query) => {
+        const id = videoId(params.id), now = clock();
+        if (Object.keys(query).length) throw new BadQuery('Video launch takes no query parameters.');
+        // The cache's q field preserves case. A Taipei date boundary closes a new day.
+        return launchCache({ q: id, from: taipeiDate(now) }, undefined, () => loadVideoLaunch(reader, id, now));
+    });
+ register('/videos/:id/analytics',async(p,q:Query)=>{
  const id=videoId(p.id),limit=bounded(q.limit,50,1,200);
  const [video,live,history,comment]=await Promise.all([
   reader.rows(sql`SELECT videoId,u_id,channelId,title,channelTitle,mtime,ctime FROM urt_video WHERE videoId=${id} AND BINARY videoId=BINARY ${id} ORDER BY pk DESC LIMIT 1`),

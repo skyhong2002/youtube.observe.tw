@@ -37,7 +37,22 @@ Object.assign(keywordRow,{
  knownViews:{...count,description:'Subtotal of measured cumulative views only, not the full total when views is null.'},measuredViewVideos:count,
  representativeVideoId:nullableString,thumbnail:nullableString,channel:{anyOf:[object({id:count,name:str,thumbnail:nullableString}),{type:'null'}]},
 });
+const launchSample=object({
+ id:str,title:str,start:time,date:{type:'string',format:'date',description:'Taipei snapshot date.'},
+ minAgeSeconds:{...count,description:'Inclusive lower age bound at local midnight.'},
+ maxAgeSeconds:{...count,description:'Exclusive upper age bound at the next midnight.'},views:count,
+});
 export const SCHEMAS:Record<string,Schema>={
+ VideoLaunch:object({
+  id:str,kind:enumString('short','long','broadcast','unknown'),start:nullableTime,minimum:count,scanned:count,
+  eligible:count,truncated:bool,reason:{enum:['deleted','unknown','missing-start','upcoming',null]},
+  points:array(object({
+   days:{enum:[1,2,3,7]},closed:bool,toleranceHours:count,
+   target:{anyOf:[launchSample,{type:'null'}]},peers:array(launchSample),
+   q1:nullableNumber,median:nullableNumber,q3:nullableNumber,
+   percentile:{...nullableNumber,minimum:0,maximum:100,description:'Percentage below the target plus half of ties. Null without a target or enough samples.'},
+  })),
+ }),
  ReportMeta:object({schemaVersion:{const:1},requestedAt:time,updatedAt:nullableTime,timezone:{const:'Asia/Taipei'},source:enumString('mariadb','tag.observe.tw'),dataset:enumString('fixture','live','unknown'),coverage,warnings:array(str)}),
  ApiError:object({error:str,code:str},['error']),
  KeywordIllustration:object({keyword:str,source:{const:'https://tag.observe.tw'},status:enumString('available','disabled','unavailable'),illustration:{anyOf:[{type:'null'},object({kind:enumString('avatar','place','flag','logo','emoji'),label:str,image:nullableString,emoji:nullableString,attribution:{anyOf:[{type:'null'},object({pageUrl:str,license:nullableString,licenseUrl:nullableString,artist:nullableString})]}})]}}),

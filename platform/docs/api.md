@@ -354,6 +354,7 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 | GET | `/api/v1/openapi.json` | OpenAPI 3.1 specification | partial |
 | GET | `/api/v1/status` | Existing read-only route inventory | detailed |
 | GET | `/api/status` | Public API availability | detailed |
+| GET | `/api/v1/videos/{id}/launch` | Cumulative views on closed Taipei calendar days +1, +2, +3 and +7. Compare earlier videos of the same channel and duration group, or broadcasts from actual start. Daily snapshots have no exact capture time. | detailed |
 | GET | `/api/v1/people` | People ranked by published channel event mentions, with distinct video citations and headline tone counts. | envelope-only |
 | GET | `/api/v1/people/{name}` | Person timeline, source videos, attributed headline tone and channel comparison by exact observed name. | envelope-only |
 | GET | `/api/v1/channels/{id}/insights` | Channel events, people, topics and reporting angles over a rolling window. | envelope-only |
@@ -479,6 +480,14 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 ## 參數
 
 All path parameters are required. Query parameters are optional unless marked otherwise. For envelope-only reports, route-specific query documentation remains incomplete. Runtime rejects out-of-range values rather than silently clamping them.
+
+### /api/v1/videos/{id}/launch
+
+Typed report response; additive response fields are permitted.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `id` (required) | path | {"type":"string"} | Byte-exact YouTube video ID. |
 
 ### /api/v1/people
 

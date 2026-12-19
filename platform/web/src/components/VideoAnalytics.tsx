@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {LaunchComparison} from './LaunchComparison';
 import {notFound} from 'next/navigation';
 import {api,type Search} from '@/lib/api';
 import {count,dateTime} from '@/lib/format';
@@ -30,6 +31,9 @@ export async function VideoAnalytics({apiPath,search,path}:{apiPath:string;searc
    {/* The limit only matters once a series or ranking reaches it. */}
    {(limited||COMMENTS_PUBLISHED)&&<form key={data.limit} action={path} className="flex items-end gap-2 sm:ml-auto"><label className={ui.label}>每組顯示筆數<input className={ui.input+' w-24'} name="limit" type="number" min="1" max="200" defaultValue={data.limit}/></label><button className={ui.button}>套用</button></form>}
   </div>
+  <section id="launch" aria-label="影片起跑速度" className="scroll-mt-24">
+   <LaunchComparison key={data.id} id={data.id}/>
+  </section>
   {COMMENTS_PUBLISHED&&<div className="metrics"><Metric label="已解析留言與回覆" value={c.status==='pending'||c.status==='missing'||c.status==='malformed'||c.status==='oversized'?'—':count(c.decodedCount)} unit="則" detail={`來源批次記錄 ${count(c.recordedCount)} 則`}/><Metric label="已解析留言帳號" value={c.status==='complete'||c.status==='truncated'?count(c.decodedAuthors):'—'} unit="個" detail={`來源批次記錄 ${count(c.recordedAuthors)} 個`}/><Metric label="留言資料狀態" value={statuses[c.status]} detail={c.latestAt?`來源最新留言 ${dateTime(c.latestAt)}`:'尚無最新留言時間'}/></div>}
   {COMMENTS_PUBLISHED&&(Number(data.evidenceCoverage.invalidComments)>0||Number(data.evidenceCoverage.invalidCommentTimes)>0||data.evidenceCoverage.commentCountMismatch===true||data.evidenceCoverage.malformedAuthorMetadata===true||c.status==='truncated')&&<p className={ui.note}>留言解析範圍不完整，時間分布與排名只涵蓋可解析項目。</p>}
   {/* A video that was never live has no live section; the zero counts stay in the method block's coverage. */}
