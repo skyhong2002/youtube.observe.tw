@@ -25,3 +25,10 @@ Both readers use the same `loadVideoComments` bounded byte-exact SQL and `parseV
 The summary still decodes the bounded archive to preserve accurate deduplicated counts, but its parser mode retains no comment result rows, builds no chart arrays and performs no ranking sorts. Payloads over the comment-byte cap suppress both comment and author text at SQL level. The video overview's preexisting video/duration/history/live queries now also use indexed-plus-byte-exact identity predicates, matching analytics for IDs differing only by case.
 
 Focused validation: 22 tests passed (13 parser/API, 9 real MariaDB), API/web typechecks passed, and 23 web tests passed. Tests compare summary versus actual analytics across all six statuses, separate provider count from archive count, verify SQL excludes oversized author transfer, preserve latest-comment/observation timestamps, and check case-colliding video IDs. Native browser inspection at390px confirmed the new summary, fixture warning and analytics link without horizontal page overflow. Three actual Opus reviews completed; the final two returned no blockers. Findings were addressed: null coverage counts, no summary ranking work, SQL author exclusion and failure-safe fixture restoration. Review packets/results live in `.local/reviews/video-comment-summary{,-followup,-final}.json`. No production access or data handoff occurred.
+
+## Same-channel launch comparison
+
+The optional [launch comparison](video-launch-method.md) reads a separate public
+`GET /api/v1/videos/{id}/launch` after hydration. It uses completed Taipei
+calendar days and reports possible age intervals. The daily source cannot establish
+a precise 24-hour count. See the [query bounds and MariaDB plans](video-launch-sql.md).

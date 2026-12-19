@@ -43,6 +43,7 @@ const config: NextConfig = {
             beforeFiles: internalRenderRewrites,
             afterFiles: process.env.NODE_ENV === "development"
                 ? [
+                    { source: "/api/v1/videos/:id/launch", destination: "http://127.0.0.1:4100/api/v1/videos/:id/launch" },
                     // Dev only: forward cached avatar PNGs (/:id/:rev.png) and their WebP derivatives
                     // (/:id/:rev/:width.webp) to the local API; production routes /media at the gateway.
                     { source: "/media/channels/:id/:revision", destination: "http://127.0.0.1:4100/media/channels/:id/:revision" },

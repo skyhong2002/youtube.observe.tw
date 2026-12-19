@@ -65,6 +65,7 @@ export function VideoOverview({data,meta,path,description}:{data:VideoData;meta:
     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
      <a className={pill+' '+pillOff+' max-sm:px-2.5'} href={youtubeUrl(v.youtubeUrl)} target="_blank" rel="noopener noreferrer">YouTube 原始影片 ↗</a>
      <Link className={pill+' '+pillOff+' max-sm:px-2.5'} href={`/compare/titles?left=${encodeURIComponent(v.id)}`}>比較影片標題用語</Link>
+     <Link prefetch={false} className={pill+' '+pillOff+' max-sm:px-2.5'} href={`/videos/${encodeURIComponent(v.id)}/analytics#launch`}>比較同頻道起跑速度</Link>
      <SaveButton kind="video" target={v.id}/>
     </div>
    </div>
