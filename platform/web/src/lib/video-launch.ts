@@ -6,13 +6,16 @@ export const launchLink = (id: string, days: number) =>
 export const dayLabel = (days: number) => days === 1 ? '隔日' : '+' + days + ' 天';
 
 const two = (n: number) => String(n).padStart(2, '0');
-function elapsed(seconds: number) {
-    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(two).join(':');
+function elapsed(seconds: number, showDays = false) {
+    const days = showDays ? Math.floor(seconds / 86400) : 0;
+    const prefix = days ? days + ' 天 ' : '';
+    return prefix + [Math.floor((seconds - days * 86400) / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(two).join(':');
 }
 
 /** These are bounds from the local calendar day, never a measured hour or a rounded age. */
 export function possibleAge(sample: LaunchSample) {
-    return elapsed(sample.minAgeSeconds) + ' 至未滿 ' + elapsed(sample.maxAgeSeconds);
+    const showDays = sample.minAgeSeconds >= 86400;
+    return elapsed(sample.minAgeSeconds, showDays) + ' 至未滿 ' + elapsed(sample.maxAgeSeconds, showDays);
 }
 
 /** All launch starts are UTC instants. Keep seconds for the start-time filter and age bounds. */
@@ -23,13 +26,13 @@ export function taipeiStart(instant: string) {
 
 export const launchReasons = {
     deleted: '本站將這支影片的紀錄標記為停用或移除，暫不比較。',
-    unknown: '無法確認頻道或影片類型，僅列出這支影片的觀測。',
+    unknown: '無法確認頻道或影片類型，可能缺少片長紀錄。僅列出這支影片的觀測。',
     'missing-start': '缺少可靠的上架或實際開播時間，無法對齊日期。',
     upcoming: '尚未到上架時間，暫無法比較。',
 };
 
 export function verdict(data: VideoLaunchData, point: LaunchPoint) {
-    if (data.reason) return launchReasons[data.reason];
+    if (data.reason) return launchReasons[data.reason] ?? '暫無法建立同頻道比較，請參考原始觀測。';
     if (!point.closed) return '這個觀測日還沒結束，暫不比較。';
     if (!point.target) return '這支影片當天沒有觀看紀錄，無法排名。';
     if (point.q1 == null || point.q3 == null) return '對照影片不足 ' + data.minimum + ' 支，僅列出實際觀測。';

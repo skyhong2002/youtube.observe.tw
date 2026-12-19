@@ -43,7 +43,6 @@ function Summary({ data, point }: { data: VideoLaunchData; point: LaunchPoint })
     const { target, peers } = point;
     return <div className="min-w-0 space-y-2 tabular-nums" aria-live="polite" aria-atomic="true">
         <p className="text-sm text-(--muted)">{dayLabel(point.days)} · 累計觀看</p>
-        {!target && data.start && data.reason && <p className="text-sm text-(--muted)">{point.closed ? '當天沒有可用觀測' : '觀測日尚未結束'}</p>}
         {target && <p className="text-3xl font-semibold text-(--accent) wrap-anywhere">{count(target.views)}
             <span className="ml-1 text-sm font-normal">次</span></p>}
         {!target && data.reason && <p className="text-sm">{point.closed ? '當天沒有觀看紀錄。' : '觀測日尚未結束。'}</p>}
@@ -63,6 +62,8 @@ function Summary({ data, point }: { data: VideoLaunchData; point: LaunchPoint })
                 <dt className="text-(--muted)">{name}</dt><dd className="font-medium wrap-anywhere">{value}</dd>
             </div>)}
         </dl>}
+        {[point.q1, point.median, point.q3].some(n => n != null && !Number.isInteger(n)) &&
+            <p className="text-xs text-(--muted)">區間或中位數的小數來自線性內插。</p>}
     </div>;
 }
 
@@ -70,7 +71,7 @@ function PeerList({ point }: { point: LaunchPoint }) {
     if (!point.peers.length) return null;
     return <details>
         <summary className={disclosure}>查看{dayLabel(point.days)}對照影片（{point.peers.length} 支）</summary>
-        <p className="mb-2 text-xs text-(--muted)">依發布時間由新到舊。點選片名可查看同一時點的分析。片齡以時、分、秒表示。</p>
+        <p className="mb-2 text-xs text-(--muted)">依發布時間由新到舊，時間均為台北時間。點選片名可查看同一時點的分析。</p>
         <ol className="divide-y divide-(--line)">
             {point.peers.map(peer => <li key={peer.id} className="grid gap-x-4 gap-y-1 py-3 text-sm tabular-nums md:grid-cols-[minmax(0,1fr)_auto_auto]">
                 <div className="min-w-0">
@@ -121,11 +122,11 @@ function Method({ data, point }: { data: VideoLaunchData; point: LaunchPoint }) 
     return <details>
         <summary className={disclosure}>如何選片和計算？</summary>
         <ul className="mb-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-(--muted)">
-            <li>一般影片依本站記錄的發布時間起算，可能是加入上傳清單的時間。依片長分為 3 分鐘以內和超過 3 分鐘，無法判定是否為 Shorts。可辨識的直播和首播合為一組，依實際開播時間起算。</li>
+            <li>一般影片依本站記錄的發布時間起算，可能是加入上傳清單的時間。依片長分為 3 分鐘以內和超過 3 分鐘，無法判定是否為 Shorts。可辨識的直播和首播合為一組，只依實際開播時間起算，發布時間與預定開播時間都不代替實際開播。</li>
             <li>按本站收錄順序，在本片前後各取同頻道最多 128 支。僅選較早發布且較早起算的同類影片，起算鐘點相差不超過 {point.toleranceHours} 小時，不跨午夜。依發布時間保留最近 60 支。</li>
-            <li>本次檢視 {data.scanned} 支，保留 {data.eligible} 支。各日只計入當天有觀測的影片，樣本可能不同。延遲收錄、移除或較少採集的影片可能未納入。</li>
-            <li>每個台北曆日只保留當日最後記錄的累計觀看數。片齡範圍由當日凌晨至隔日凌晨推得，實際採集時刻不明。缺值不補零，跨日虛線僅連接已有的觀測。</li>
-            <li>至少 {data.minimum} 支才計算常態區間（第 25 至 75 百分位，線性內插）。百分等級為觀看數低於本片的比例加上同值比例的一半，再乘以 100。</li>
+            <li>本次檢視 {data.scanned} 支，保留 {data.eligible} 支。各日只計入當天有觀測的影片，樣本可能不同。延遲收錄或已移除的影片可能未納入。觀看成長慢的影片較少被採到，常態區間可能偏高。</li>
+            <li>每個台北曆日只保留當日最後記錄的累計觀看數。片齡範圍按批次開始日推算，實際採集時刻不明，跨午夜的批次可能稍晚才取得數字。缺值不補零，跨日虛線僅連接已有的觀測。</li>
+            <li>至少 {data.minimum} 支才計算常態區間（第 25 至 75 百分位，線性內插）。區間與中位數的小數來自內插。百分等級為觀看數低於本片的比例加上同值比例的一半，再乘以 100。</li>
         </ul>
     </details>;
 }

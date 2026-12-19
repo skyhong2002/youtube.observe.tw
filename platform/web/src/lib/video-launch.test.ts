@@ -57,7 +57,7 @@ test('quartile endpoints are typical, both tails are distinguished and time boun
     for (const views of [20, 40]) assert.equal(verdict(data, {...point, target: {...target, views}}), '落在頻道常態區間');
     assert.equal(verdict(data, {...point, target: {...target, views: 41}}), '高於頻道常態');
     assert.equal(verdict(data, {...point, target: {...target, views: 19}}), '低於頻道常態');
-    assert.equal(possibleAge({...target, minAgeSeconds: 144003, maxAgeSeconds: 230403}), '40:00:03 至未滿 64:00:03');
+    assert.equal(possibleAge({...target, minAgeSeconds: 144003, maxAgeSeconds: 230403}), '1 天 16:00:03 至未滿 2 天 16:00:03');
     assert.equal(taipeiStart('2026-12-31T16:00:00.000Z'), '2027-01-01 00:00:00');
     assert.equal(launchLink('aBc_De-Fgh1', 7), '/videos/aBc_De-Fgh1/analytics#launch-7');
 });
@@ -97,4 +97,16 @@ test('incomplete comparison and mismatched cache responses are not rendered', ()
         const points = [{...point, ...patch} as LaunchPoint, ...data.points.slice(1)];
         assert.ok(!validLaunch({...data, points}, target.id));
     }
+});
+
+test('calendar estimates and sample bias remain clear for sparse or fractional results', () => {
+    const html = render({...data, points: [{...point, q1: 20.25}]});
+    assert.match(html, /成長慢的影片較少被採到，常態區間可能偏高/);
+    assert.match(html, /小數來自線性內插/);
+    assert.match(html, /跨午夜的批次/);
+    assert.match(html, /時間均為台北時間/);
+    const unknown = render({...data, reason: 'unknown', points: [missing]});
+    assert.equal(unknown.match(/當天沒有/g)?.length, 1);
+    assert.match(verdict({...data, reason:'future-reason' as VideoLaunchData['reason']}, missing), /暫無法/);
+    assert.equal(possibleAge({...target, minAgeSeconds:540000, maxAgeSeconds:626400}), '6 天 06:00:00 至未滿 7 天 06:00:00');
 });
