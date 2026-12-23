@@ -11,7 +11,7 @@ import {AiDateHint} from '../components/ai/AiDateControls';
 import {channelDailyList} from '../components/ai/ChannelDailyList';
 import {ChannelEventBoard} from '../components/ai/ChannelEventBoard';
 import {EventSources} from '../components/ai/EventSources';
-import {findAiDate,type AiDateQuery} from './ai-date-evidence';
+import {findAiDate,findAiDates,type AiDateQuery} from './ai-date-evidence';
 import type {ReadApi} from '../components/people/observation-recovery';
 import type {Search} from './api';
 import type {ReportData} from './report-contract';
@@ -38,6 +38,7 @@ const render=(element:ReactElement)=>renderToStaticMarkup(wrap(element));
 /** Waits for the looked-up date, unlike renderToStaticMarkup, which keeps the pending text. */
 async function settled(element:ReactElement){const stream=await renderToReadableStream(wrap(element));await stream.allReady;return (await new Response(stream).text()).replaceAll('<!-- -->','');}
 const hrefs=(html:string)=>[...html.matchAll(/href="([^"]*)"/g)].map(m=>decodeURIComponent(m[1]!.replaceAll('&amp;','&')));
+const dateChoices=(html:string)=>html.split('aria-label="已核對有資料的日期"')[1]?.split('</nav>')[0]??'';
 const form=(html:string)=>html.match(/<form[^>]*>.*?<\/form>/s)?.[0]??'';
 
 /** Answers by path and query and records every read, so a guess or an extra probe fails. */
@@ -64,15 +65,15 @@ function serve(t:{mock:typeof test.mock},answer:(path:string,query:URLSearchPara
 test('a daily empty state offers only another day that the daily report returned with topics',async()=>{
  const query:AiDateQuery={kind:'days',condition:'green',date:'2026-10-20'};
  const found=reader(()=>day({condition:'green'}));
- assert.deepEqual(await findAiDate(found.read,query),{status:'confirmed',date:'2026-10-11',period:'2026-10-11',detail:'1 個每日議題',href:'/ai/days/2026-10-11/green'});
- assert.deepEqual(found.calls,['ai/days?condition=green']);
- for(const answer of [day({date:'2026-10-20'}),day({rows:[]}),day({date:'not-a-day'}),null])assert.equal(await findAiDate(reader(()=>answer).read,query),null);
- assert.equal(await findAiDate((()=>new Promise(()=>{})) as ReadApi,query,5),null);
- assert.equal(await findAiDate((()=>{throw new Error('down');}) as unknown as ReadApi,query),null);
+ assert.deepEqual(await findAiDates(found.read,query),[{direction:'較早',period:'2026-10-11',detail:'1 個每日議題',href:'/ai/days/2026-10-11/green'}]);
+ assert.deepEqual(found.calls,['ai/periods?condition=green&from=2026-10-13&to=2026-10-27&limit=200','ai/days?condition=green','ai/days?date=2026-10-11&condition=green']);
+ for(const answer of [day({date:'2026-10-20'}),day({rows:[]}),day({date:'not-a-day'}),null])assert.deepEqual(await findAiDates(reader(()=>answer).read,query),[]);
+ assert.deepEqual(await findAiDates((()=>new Promise(()=>{})) as ReadApi,query,5),[]);
+ assert.deepEqual(await findAiDates((()=>{throw new Error('down');}) as unknown as ReadApi,query),[]);
 });
 
 test('hours confirm their own newest date with the kept conditions, else point to the daily topics as such',async()=>{
- const query=(search:Search):AiDateQuery=>({kind:'hours',condition:'green',date:'2026-10-20',path:'/ai/hours',search});
+ const query=(search:Search)=>({kind:'hours' as const,condition:'green',date:'2026-10-20',path:'/ai/hours',search});
  const search={date:'2026-10-20',condition:'green',type:'each',offset:'200'};
  const own=reader(()=>report({total:3,rows:[{}],filters:[{key:'date',label:'日期',type:'date',value:'2026-10-18'}]}));
  assert.deepEqual(await findAiDate(own.read,query(search)),{status:'confirmed',period:'2026-10-18',detail:'3 個每小時議題',href:'/ai/hours?condition=green&type=each&date=2026-10-18'});
@@ -162,8 +163,9 @@ test('dated and empty channel paths keep the heading, the date form and a confir
  assert.ok(nav.includes(path+'?date=2026-10-10')&&nav.includes(path+'?date=2026-10-12'));
  assert.ok(nav.every(h=>!/pk=|event=|item=|snapshot=|daily=/.test(h)));
  const empty=await page('2026-10-12');
- assert.match(empty,/2026-10-12 沒有可呈現的頻道事件.*切換到.*2026-10-11/s);assert.doesNotMatch(empty,/這個範圍尚無資料/);
- assert.ok(urls.includes('channels/39/ai/days?limit=1'));
+ assert.match(empty,/2026-10-12 沒有可呈現的頻道事件.*已核對有資料的日期.*較早.*2026-10-11.*1 則頻道事件/s);assert.doesNotMatch(empty,/這個範圍尚無資料/);
+ assert.ok(urls.includes('channels/39/ai/days?date=2026-10-19&days=15&limit=200'));
+ assert.equal(urls.filter(url=>url==='channels/39/ai/days?date=2026-10-11').length,2);
 });
 
 test('event sources and channel citations state the title source and the publication time or its absence',()=>{
@@ -205,7 +207,124 @@ test('an explicit daily data type follows the condition, date and verified recov
  assert.ok(links.includes('/ai/days/2026-10-11/blue?type=custom'));
  assert.ok(links.includes('/ai/days?condition=green&type=custom'));
  const result=reader(()=>day({condition:'green',dataType:'custom'}));
- const found=await findAiDate(result.read,{kind:'days',condition:'green',date:'2026-10-20',type:'custom'});
- assert.deepEqual(result.calls,['ai/days?condition=green&type=custom']);
+ const [found]=await findAiDates(result.read,{kind:'days',condition:'green',date:'2026-10-20',type:'custom'});
+ assert.deepEqual(result.calls,['ai/periods?condition=green&type=custom&from=2026-10-13&to=2026-10-27&limit=200','ai/days?condition=green&type=custom','ai/days?date=2026-10-11&condition=green&type=custom']);
  assert.equal(found?.href,'/ai/days/2026-10-11/green?type=custom');
+});
+
+test('the Oct 8 gap links to both Oct 10 and 11 only after opening each channel day',async t=>{
+ const apiPath='channels/990001/ai/days',path='/'+apiPath;
+ const urls=serve(t,(route,q)=>{
+  if(route!==apiPath)return null;
+  const date=q.get('date');
+  const data=(from:string,to:string,dates:string[],total=dates.length)=>({
+   ...report({rows:dates.map(date=>({date,title:'合成事件',eventHref:path+'?pk=31&event=合成事件'})),total}),period:{from,to}
+  });
+  if(q.has('days'))return data('2026-10-01','2026-10-15',['2026-10-11','2026-10-10','2026-10-10'],300);
+  if(date==='2026-10-08')return data(date,date,[]);
+  if(date==='2026-10-10'||date==='2026-10-11')return data(date,date,[date]);
+  return null;
+ });
+ const page=await ExpandedReport({apiPath,path,search:{date:'2026-10-08'},title:'頻道每日議題',family:'channels'});
+ const html=await settled(page as ReactElement);
+ const choices=dateChoices(html);
+ assert.deepEqual(hrefs(choices),[path+'?date=2026-10-10',path+'?date=2026-10-11']);
+ assert.match(choices,/較晚.*2026-10-10.*1 則頻道事件.*較晚.*2026-10-11.*1 則頻道事件/s);
+ assert.doesNotMatch(choices,/最近|最接近|300 則|2 則|pk=|event=/);
+ assert.deepEqual(urls,[apiPath+'?date=2026-10-08',apiPath+'?date=2026-10-15&days=15&limit=200',
+  apiPath+'?date=2026-10-10',apiPath+'?date=2026-10-11']);
+});
+
+test('daily choices prefer both sides, preserve filters and use the selected daily topic counts',async t=>{
+ const urls=serve(t,(path,q)=>{
+  if(q.get('condition')!=='green'||q.get('type')!=='custom')return null;
+  if(path==='ai/periods')return report({total:400,rows:['14','10','10','08','05','04'].map(d=>({date:'2026-10-'+d}))});
+  return day({date:q.get('date'),condition:'green',dataType:'custom',rows:[topic,topic,topic]});
+ });
+ const board=(rows:TopicRow[])=>createElement(AiDailyBoard,{data:day({date:'2026-10-08',condition:'green',rows}),dated:true,type:'custom'});
+ await settled(board([topic]));
+ assert.deepEqual(urls,[]);
+ const html=await settled(board([]));
+ assert.deepEqual(urls,['ai/periods?condition=green&type=custom&from=2026-10-01&to=2026-10-15&limit=200',
+  'ai/days?date=2026-10-05&condition=green&type=custom','ai/days?date=2026-10-10&condition=green&type=custom']);
+ const choices=dateChoices(html);
+ assert.deepEqual(hrefs(choices),['/ai/days/2026-10-05/green?type=custom','/ai/days/2026-10-10/green?type=custom']);
+ assert.match(choices,/較早.*3 個每日議題.*較晚.*3 個每日議題.*保留「泛綠」條件。其他日子仍可能有資料/s);
+ assert.doesNotMatch(choices,/最近|最接近|400 個/);
+});
+
+test('a candidate, including a default day, cannot confirm a different condition, type, day or empty page',async()=>{
+ const query:AiDateQuery={kind:'days',date:'2026-10-08',condition:'green',type:'custom'};
+ const valid=day({condition:'green',dataType:'custom'});
+ for(const invalid of [{condition:'all'},{dataType:'oneday'},{date:'2026-10-09'},{source:'none'},{rows:[]}]){
+  const source=reader((path,q)=>path==='ai/periods'?report({rows:[{date:'2026-10-10'}]})
+   :!q.date?valid:{...valid,date:q.date,...invalid});
+  assert.deepEqual(await findAiDates(source.read,query),[]);
+  assert.equal(source.calls.length,4);
+ }
+});
+
+test('a multi-day choice verifies the same span and reports the whole target total',async()=>{
+ const query:AiDateQuery={kind:'channel',channelId:'39',from:'2026-10-02',to:'2026-10-08',days:7};
+ const source=reader((_path,q)=>{
+  if(q.limit)return report({rows:[{date:q.date==='2026-10-01'?'2026-09-30':'2026-10-10'}]});
+  const period=q.date==='2026-09-30'?{from:'2026-09-24',to:q.date}:{from:'2026-10-10',to:'2026-10-10'};
+  return {...report({rows:[{date:period.to,title:'合成事件'}],total:52}),period};
+ });
+ assert.deepEqual(await findAiDates(source.read,query),[{period:'2026-09-24 至 2026-09-30',detail:'52 則頻道事件',
+  href:'/channels/39/ai/days?date=2026-09-30&days=7',direction:'較早'}]);
+ assert.deepEqual(source.calls.slice(2),['channels/39/ai/days?date=2026-09-30&days=7','channels/39/ai/days?date=2026-10-10&days=7']);
+});
+
+test('a shared deadline keeps completed choices and prevents any follow-up read after expiry',async()=>{
+ const query:AiDateQuery={kind:'days',date:'2026-10-08',condition:'all'};
+ let finish!:()=>void;
+ const pending=new Promise<void>(resolve=>{finish=resolve;});
+ const source=reader((path,q)=>path==='ai/periods'?report({rows:[{date:'2026-10-07'},{date:'2026-10-09'}]}):day({date:String(q.date)}));
+ let active=0,peak=0;
+ const slow:ReadApi=async<T>(path:string,q?:Search,options?:{optional?:boolean})=>{
+  peak=Math.max(peak,++active);
+  try{
+   if(q?.date==='2026-10-09')await pending;
+   return await source.read<T>(path,q,options);
+  }finally{active--;}
+ };
+ const found=await findAiDates(slow,query,20);
+ assert.deepEqual(found.map(item=>item.period),['2026-10-07']);
+ assert.equal(peak,2);
+ finish();
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(source.calls.length,3);
+ assert.equal(found.length,1);
+ const late=reader(()=>report({rows:[{date:'2026-10-09'}]}));
+ let resume!:()=>void;
+ const wait=new Promise<void>(resolve=>{resume=resolve;});
+ const blocked:ReadApi=async<T>(path:string,q?:Search,options?:{optional?:boolean})=>{
+  await wait;
+  return late.read<T>(path,q,options);
+ };
+ assert.deepEqual(await findAiDates(blocked,query,5),[]);
+ resume();
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(late.calls.length,1);
+});
+
+test('a reserved condition still lands on the daily report and a regrouped daily result is valid',async()=>{
+ const source=reader(path=>path==='ai/periods'?report():day({condition:'prompt',source:'channel-summaries',dataType:null,dailyId:null}));
+ const choices=await findAiDates(source.read,{kind:'days',condition:'prompt',date:'2026-10-08'});
+ assert.equal(choices[0]?.href,'/ai/days/2026-10-11?condition=prompt');
+ assert.equal(source.calls.at(-1),'ai/days?date=2026-10-11&condition=prompt');
+});
+
+test('stale or inconsistent channel days do not become links, even from the default response',async()=>{
+ const source=reader((_path,q)=>{
+  if(q.days)return report({rows:['11','10','09','08','07','06'].map(d=>({date:'2026-10-'+d}))});
+  const date=String(q.date??'2026-10-11');
+  const rows=date==='2026-10-09'?[]:[{title:'合成事件',date:q.date?'2026-10-08':date}];
+  return {...report({rows,total:1}),period:{from:date,to:date}};
+ });
+ const choices=await findAiDates(source.read,{kind:'channel',channelId:'39',from:'2026-10-08',to:'2026-10-08',days:1});
+ assert.deepEqual(choices,[]);
+ assert.deepEqual(source.calls.map(url=>url.split('?')[1]),['date=2026-10-15&days=15&limit=200','date=2026-10-07',
+  'date=2026-10-09','limit=1','date=2026-10-11']);
 });

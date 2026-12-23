@@ -18,15 +18,15 @@ import {StatusCard,statusSecondary} from './StatusCard';
 export function Heading({title,eyebrow,meta,method=true,lead,updatedLabel='更新於'}:{title:React.ReactNode;eyebrow?:string;meta?:ReportMeta;method?:boolean;lead?:React.ReactNode;updatedLabel?:string}){
  // A report without a recorded update time shows no 「更新於 未記錄」: a missing stamp is not a state.
  const updated=meta?.updatedAt?dateTime(meta.updatedAt):null;
- return <header className="mb-2 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-2 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+ return <header className="mb-1.5 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-1.5 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-0.5 sm:space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] sm:gap-x-3 sm:gap-y-1 sm:text-sm text-zinc-600 dark:text-zinc-400">
     {lead&&<span className="min-w-0 wrap-anywhere">{lead}</span>}
     {updated&&<span>{updatedLabel} {updated}（台北時間）</span>}
-    {method&&<MethodLink/>}</p>}</div></header>;
+    {method&&<MethodLink className="inline-flex min-h-6 items-center"><span className="sm:hidden">資料來源</span><span className="hidden sm:inline">本頁的資料來源與計算方式</span></MethodLink>}</p>}</div></header>;
 }
 /** States the reader must see before the data: an archived channel and development data.
  * The envelope's scope warnings are method notes (ReportMethod metaNotes). */
 export function DataNotice({meta}:{meta:ReportMeta}){
- return <><ChannelArchiveNotice coverage={meta.coverage}/>{meta.dataset==='fixture'&&<aside className="my-2 rounded-md border-l-2 border-amber-500 bg-amber-50 px-3 py-1.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">這是開發驗證資料，非實際 YouTube 觀測結果。</aside>}</>;
+ return <><ChannelArchiveNotice coverage={meta.coverage}/>{meta.dataset==='fixture'&&<aside className="my-1.5 rounded-md border-l-2 border-amber-500 bg-amber-50 px-2 py-1 text-[13px] sm:my-2 sm:px-3 sm:py-1.5 sm:text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">這是開發驗證資料，非實際 YouTube 觀測結果。</aside>}</>;
 }
 export function Unavailable({status,title,capacity,rangeHref,path,search}:{path?:string;search?:Search;status:number;title:string;capacity?:boolean;rangeHref?:string}){
  const pending=status===501,invalid=!capacity&&(status===400||status===422),conflict=status===409;
@@ -52,5 +52,5 @@ const reportMenus:Record<string,string>={
     ai:'AI 議題報表',groups:'群組報表',videos:'影片報表',mayor:'選戰報表',
 };
 /** Same interaction and classes as mother SectionTabs; preserve URL query state in callers. */
-export function Tabs({items,active,label=reportMenus[active.split('/')[1]!]??'報表選單'}:{items:{href:string;label:string;active?:boolean}[];active:string;label?:string}){if(!items.length)return null;return <SectionTabs label={label} className="mb-4" tabs={items.map(item=>({href:item.href,label:item.label,current:currentTab(item.href,active,item.active)}))}/>;}
+export function Tabs({items,active,label=reportMenus[active.split('/')[1]!]??'報表選單'}:{items:{href:string;label:string;active?:boolean}[];active:string;label?:string}){if(!items.length)return null;return <SectionTabs label={label} className="mb-2 sm:mb-4" tabs={items.map(item=>({href:item.href,label:item.label,current:currentTab(item.href,active,item.active)}))}/>;}
 export {Pagination} from './Pagination';

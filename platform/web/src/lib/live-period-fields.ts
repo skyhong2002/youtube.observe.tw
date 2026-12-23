@@ -22,7 +22,7 @@ export function periodModel(path:string, fields:NonNullable<ReportData['filters'
     const shifted = offset && offset!=='0' && !(continuous && to) ? end+' 往前 '+offset+' 日' : end;
     const description = mode==='day'?date : mode==='year'?end+' 所在年度起至該日'
         : mode==='range'?from+' 至 '+(continuous?shifted:end)
-        : shifted+' 結束 · '+(aggregate?'往前 '+days+' 日，含結束日共 ':'共 ')+(Number(days)+(aggregate?1:0))+' 日';
+        : shifted+' 結束 · 共 '+(Number(days)+(aggregate?1:0))+' 日（含首尾）';
     return {choices,mode,date,from:from==='year'?'':from,to,days,offset,aggregate,continuous,calendar,
         max:aggregate?(path==='/live/hours'?31:366):90, description,
         keys:['from','to','days',...('date' in values?['date']:[]),...(offset!==undefined?['today']:[])]};

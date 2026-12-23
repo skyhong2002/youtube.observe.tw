@@ -66,9 +66,12 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  const unknown=coverage.filter(c=>c.status==='unknown').length;
  const gaps=[partial&&`${partial} 天來源未完整`,unknown&&`${unknown} 天未提供涵蓋數`].filter(Boolean).join('、');
  const end=dates[dates.length-1],period=dates.length===1?end:`${dates[0]}～${end}`;
- const wider=[30,90,366].find(days=>days>dates.length+(checked?30:0));
+ // otherCity requests the contiguous range immediately before this one. Count
+ // dates outside both requests, even when the earlier result was inconclusive.
+ const previousAnchor=checked?.from??dates[0];
+ const requestedDays=1+(Date.parse(end)-Date.parse(previousAnchor))/86400000;
+ const wider=[30,90,366].find(days=>days>requestedDays);
  const start=wider?mayorDay(end,1-wider):undefined;
- const previousAnchor=checked&&dates.length<=30?checked.from:dates[0];
  const previousStart=mayorDay(previousAnchor,-dates.length),previousEnd=mayorDay(previousAnchor,-1);
  const people=series.map((s,i):TrendSeries=>({name:s.name,color:color(s.name,i),raw:dates.map((time,k)=>({time,value:s.points[k]?.value??null})),share:shares[i]!.points}));
  if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
@@ -81,10 +84,13 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
       <Link className={(checked.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2 tabular-nums [overflow-wrap:anywhere]"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
        <span>{checked.evidence??"重新查詢"}</span><span>{checked.from} 至 {checked.to}</span>
       </Link>}
-     <nav aria-label="改查其他期間" className="flex flex-wrap gap-2">
-      {start&&wider&&<Link className={ui.button} prefetch={false} href={cityWindow(city,query,start,end)}>試查 {wider} 天（{start} 至 {end}，含未查日期）</Link>}
-      {previousStart&&previousEnd&&dates.length>1&&previousStart!==checked?.from&&<Link className={ui.button} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
-       {previousAnchor===dates[0]?'試查前一期':'試查更早期間'}（{previousStart} 至 {previousEnd}）· 含未查日期
+     <nav aria-label="改查其他期間" className="flex flex-wrap gap-2 tabular-nums">
+      {previousStart&&previousEnd&&dates.length>1&&<Link className={(checked?.empty?ui.primary.replace('rounded-full','rounded-md'):ui.button)+' flex-col max-sm:w-full'} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
+       {checked?<><span>試查更早期間 · {dates.length} 天全未查</span><span className="text-xs">{previousStart} 至 {previousEnd}</span></>
+        :<>試查前一期（{previousStart} 至 {previousEnd}）· {dates.length} 天全未查</>}
+      </Link>}
+      {start&&wider&&<Link className={ui.button+' flex-col max-sm:w-full'} prefetch={false} href={cityWindow(city,query,start,end)}>
+       <span>試查 {wider} 天 · 含未查日期 {wider-requestedDays} 天</span><span className="text-xs">{start} 至 {end}</span>
       </Link>}
      </nav>
     </div>}

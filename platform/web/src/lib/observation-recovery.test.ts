@@ -154,7 +154,7 @@ test('bare empty report can show a verified dated week and an explicit way back'
     assert.deepEqual(result.window.original,coverage);
     const html=renderToStaticMarkup(createElement(PeopleView,result));
     assert.match(html,/比預設迄日早 72 天/);
-    assert.match(html,/查看原期間 2026-12-16 至 2026-12-22/);
+    assert.match(html,/查看原期間<span[^>]*> 2026-12-16 至 2026-12-22/);
     assert.ok(hrefs(html).includes('/people?date=2026-12-22&days=7'));
     assert.ok(hrefs(html).some(link=>link.includes('date=2026-10-11')&&link.includes('days=28')));
     for(const search of [{date:coverage.to},{days:'7'},{q:'查詢'},{sort:'events'},{offset:'40'},{limit:'1'}]){

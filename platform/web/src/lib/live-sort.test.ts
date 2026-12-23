@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {sortLiveRows} from '../components/LiveSortable';
+import {sortEvidence,sortLiveRows} from '../components/LiveSortable';
 
 const rows=[
  {key:'a',values:{current:30,channel:'乙台',start:Date.parse('2026-10-23T01:00:00Z'),trend:null}},
@@ -59,21 +59,110 @@ test('only YouTube player info reports are read from postMessage',()=>{
 
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {LiveTable} from '../components/DataViews';
+import {AppRouterContext} from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import {LiveCurrent,peakDate} from '../components/LiveCurrent';
 import type {LiveRow} from './api';
 
-test('phone sorting offers each metric once and distinguishes the latest count from two peaks and samples',()=>{
- const row:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
-    channelId:3,youtubeChannelId:'test',channelTitle:'交通台',description:'',thumbnail:null,
-    publishedAt:null,startedAt:null,views:null,likes:null,comments:null,
-    partialLogEvidence:true,trend:[{time:'2026-10-11T09:55:00Z',value:400},{time:'2026-10-11T09:59:00Z',value:350}],
-    updatedAt:'2026-10-11T10:00:00Z',tags:[],youtubeUrl:''};
- const html=renderToStaticMarkup(createElement(LiveTable,{rows:[row],offset:20,complete:'/live/current?limit=200'}));
+const live:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
+   channelId:3,youtubeChannelId:'test',channelTitle:'交通台',description:'',thumbnail:null,
+   publishedAt:null,startedAt:null,views:null,likes:null,comments:null,
+   partialLogEvidence:true,trend:[{time:'2026-10-11T09:55:00Z',value:400},{time:'2026-10-11T09:59:00Z',value:350}],
+   updatedAt:'2026-10-11T10:00:00Z',tags:[],youtubeUrl:'https://www.youtube.com/watch?v=test'};
+const router={refresh(){},replace(){},push(){},prefetch(){},back(){},forward(){}} as never;
+const current=(rows:LiveRow[],props={})=>renderToStaticMarkup(createElement(AppRouterContext.Provider,{value:router},
+   createElement(LiveCurrent,{rows,total:rows.length,asOf:'2026-10-11T10:01:00Z',...props})));
+const phone=(html:string)=>html.match(/<ul aria-label="直播觀測清單".*?<\/ul>/s)![0];
+
+test('phone cards lead with the dated last count and same-day peak; samples and summary peak open on demand',()=>{
+ const html=current([live],{offset:20,complete:'/live/current?limit=200'});
  const sort=html.match(/<select.*?<\/select>/s)![0];
  assert.deepEqual(Array.from(sort.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['current','todayPeak','trend','allTimePeak','channel','tags','start']);
  assert.match(sort,/value="current" selected="">最後觀測在線.*最近取樣增減率/s);
  assert.match(html,/目前高到低，切換排序方向/);
- const card=html.match(/<ul aria-label="直播觀測清單".*?<\/ul>/s)![0];
- assert.match(card,/原始排名 21.*最後觀測在線.*>300<.*觀測日峰值.*>400<.*部分取樣.*摘要峰值.*>310<.*17:55–17:59.*400 → 350 人.*更新時間.*18:00/s);
+ const [closed,opened]=phone(html).split('<details');
+ assert.match(closed!,/原始排名 21.*最後觀測在線.*>300<.*10\/11 18:00.*觀測日峰值.*>400<.*10\/11 當日 · 部分取樣/s);
+ assert.doesNotMatch(closed!,/摘要峰值|最近取樣/);
+ assert.match(opened!,/17:55–17:59 · 400 → 350 人（−12\.5%，2 筆）.*摘要峰值.*>310 人.*低於觀測日峰值.*2026\/10\/11 下午06:00（台北時間）.*href="\/live\/videos\/test\/trend".*YouTube 原始來源/s);
  assert.doesNotMatch(html,/載入全部直播後排序/);
+ assert.match(html,/每 60 秒檢查.*立即.*更新/s);
+ assert.match(html,/<noscript>.*無法換排序或自動檢查/s);
+});
+
+test('missing live evidence stays unknown instead of becoming zero, a trend or a start time',()=>{
+ const html=phone(current([{...live,updatedAt:null,trend:[],allTimePeak:null,youtubeUrl:'https://example.test/x',publishedAt:'2026-10-11T08:00:00Z'}]));
+ assert.match(html,/觀測時間未記錄.*尚無當日取樣.*摘要峰值<\/dt><dd[^>]*>—<.*發布時間.*開播時間尚未取得/s);
+ assert.doesNotMatch(html,/<polyline|YouTube 原始來源|低於觀測日峰值/);
+ const zero=phone(current([{...live,trend:[{time:'2026-10-11T09:55:00Z',value:0},{time:'2026-10-11T09:59:00Z',value:9}]}]));
+ assert.match(zero,/0 → 9 人（2 筆）/);
+ assert.match(current([]),/目前沒有符合條件的直播觀測/);
+ assert.doesNotMatch(current([],{offset:50}),/目前沒有符合條件/);
+});
+
+test('a peak takes the Taipei date of its own evidence just after midnight',()=>{
+ const asOf='2026-10-11T16:05:00Z',before='2026-10-11T15:58:00Z';
+ assert.equal(peakDate({...live,trend:[],todayPeak:300,updatedAt:null},asOf),'');
+ assert.match(phone(current([{...live,trend:[],todayPeak:300,updatedAt:null}])),/日期未記錄/);
+ assert.equal(peakDate({...live,trend:[],todayPeak:300,updatedAt:before},asOf),'2026-10-11');
+ assert.equal(peakDate({...live,trend:[],todayPeak:500,updatedAt:before},asOf),'2026-10-12');
+ assert.equal(peakDate({...live,trend:[{time:'2026-10-11T16:01:00Z',value:400}],updatedAt:before},asOf),'2026-10-12');
+});
+
+test('a chosen sort surfaces the value a closed card leaves out and repeats nothing else',()=>{
+ const row={evidence:{allTimePeak:'摘要峰值 310 人'}};
+ assert.equal(sortEvidence(row,{key:'allTimePeak',descending:true}),'摘要峰值 310 人');
+ assert.equal(sortEvidence(row,{key:'todayPeak',descending:true}),null);
+ assert.equal(sortEvidence(row,null),null);
+});
+
+import {renderToReadableStream} from 'react-dom/server';
+import {createRequire,registerHooks} from 'node:module';
+// These server components read the API; pick the server entry of Next's marker for them only.
+const load=createRequire(import.meta.url),hook=registerHooks({resolve(specifier,context,next){
+ return next(specifier,specifier==='server-only'?{...context,conditions:[...context.conditions,'react-server']}:context);
+}});
+const {LiveControls,liveConditions}:typeof import('../components/LiveControls')=load('../components/LiveControls');
+const {ReportPage}:typeof import('./report-pages')=load('./report-pages');
+hook.deregister();
+test('live controls name the report and every filter while closed, and forms keep the research query',async()=>{
+ const search={q:'交通',hours:'24',tagid:'5',not:'1,2',channelIds:'7'};
+ assert.deepEqual(liveConditions(search,'10/11 18:00'),{full:'交通 · 同時符合 1 項、排除 2 項 · 截至 10/11 18:00 前 24 小時內開播',short:'已套用 4 項',detailed:true});
+ assert.deepEqual(liveConditions({or:'1,2,12,13,14,81'}),{full:'新聞政治頻道 · 不限開播時間',short:'新聞政治頻道',detailed:false});
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response('{}',{status:404});
+ try{
+  const stream=await renderToReadableStream(createElement(LiveControls,{search,path:'/live/current',asOf:'10/11 18:00',meta:{coverage:{}} as never}));
+  await stream.allReady;
+  const html=await new Response(stream).text();
+  assert.match(html,/aria-label="直播報表".*最新觀測排行.*<details[^>]*class="[^"]*live-controls.*篩選條件.*已套用 4 項/s);
+  assert.equal(html.match(/<details[^>]*name="live-controls"/g)?.length,2);
+  assert.doesNotMatch(html,/<details[^>]* open/);
+  for(const [name,value] of [['q','交通'],['tagid','5'],['not','1,2'],['channelIds','7']])assert.match(html,new RegExp(`name="${name}"[^>]*value="${value}"`),name);
+  assert.match(html,/<option value="24" selected="">/);
+  assert.match(html,/action="\/live\/current" method="get"/);
+ }finally{globalThis.fetch=original;}
+});
+
+test('the page puts an expired snapshot first, then one control row and the ranking, and a failed read claims no rows',async t=>{
+ let status=200;
+ t.mock.method(globalThis,'fetch',async()=>status===200?Response.json({data:{rows:[live],total:1,limit:50,offset:0},
+  meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],updatedAt:live.updatedAt,requestedAt:'2026-10-12T12:00:00Z'}}):new Response(null,{status}));
+ const page=async()=>{
+  const stream=await renderToReadableStream(createElement(AppRouterContext.Provider,{value:router},
+   createElement(ReportPage,{route:{kind:'live',apiPath:'live/current',title:'即時直播觀測',family:'live'} as never,search:{q:'交通'},path:'/live/current'})));
+  await stream.allReady;return (await new Response(stream).text()).replace(/<!--.*?-->/g,'');
+ };
+ const html=await page();
+ assert.match(html,/直播觀測紀錄<.*觀測已過期 · 1 天前.*無法確認仍在直播.*直播報表.*篩選條件.*交通 · 全部頻道 · 不限開播時間.*未去重.*直播觀測清單.*<table.*已顯示全部/s);
+ status=503;
+ const failed=await page();
+ assert.match(failed,/資料暫時無法讀取.*重新讀取這一頁/s);
+ assert.doesNotMatch(failed,/直播觀測清單|目前沒有符合條件/);
+});
+
+test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{
+ const html=current([live],{total:52});
+ assert.match(html,/列出 1 場.*最後在線、當日取樣與每日紀錄.*來自另一份直播摘要/s);
+ assert.match(html,/>400<small.*>310<\/td>/s);
+ assert.match(phone(html),/低於觀測日峰值/);
+ for(const allTimePeak of [400,500,null])assert.doesNotMatch(current([{...live,allTimePeak}]),/低於觀測日峰值/);
 });

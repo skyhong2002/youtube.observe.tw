@@ -7,7 +7,7 @@ import {readKeywordMetadata} from './keyword-metadata-server';
 import {ChannelProfile} from '@/components/ChannelProfile';
 import {VideoSearchReadHint} from '@/components/VideoSearchReadHint';
 import {KeywordProfile} from '@/components/KeywordProfile';
-import {familyTabs,liveScopeLead} from '@/lib/report-navigation';
+import {familyTabs} from '@/lib/report-navigation';
 import {liveCoverageNotes} from '@/components/LiveCoverageNotice';
 import { COMMENTS_PUBLISHED } from '@/lib/comments-launch';
 import { TagFilters } from '@/components/TagFilters';
@@ -45,7 +45,7 @@ import {
 } from "./api";
 import { KeywordRankingView } from "@/components/KeywordRanking";
 import { keywordTabs } from "@/components/VocabularyReport";
-import { first, compact, count } from "./format";
+import { first, count } from "./format";
 import {reportFilterPath,type ReportRoute} from "./routes";
 import {
     Heading,
@@ -58,7 +58,6 @@ import {
 import {
     ChannelTable,
     VideoTable,
-    LiveTable,
     TagCards,
 } from "@/components/DataViews";
 import { ReportFilters } from "@/components/Filters";
@@ -69,7 +68,8 @@ import { ChannelComparisonBoard } from '@/components/people/ChannelComparisonBoa
 import type { ChannelInsights } from '../../../shared/people';
 import { ExpandedReport, categoryLabel } from "@/components/ExpandedReport";
 import { VocabularyReport } from "@/components/VocabularyReport";
-import { RefreshControl } from "@/components/RefreshControl";
+import { LiveControls } from '@/components/LiveControls';
+import { LiveCurrent } from '@/components/LiveCurrent';
 import { ScrollMore } from "@/components/ScrollMore";
 import { ReportMethod } from "@/components/ReportMethod";
 import { ChannelContext } from "@/components/ChannelContext";
@@ -226,24 +226,12 @@ async function ReportBody({
             <>
                 <Heading
                     title={data.rows.length ? <LiveHeading stamp={meta.updatedAt} requestedAt={meta.requestedAt} title={route.title}/> : route.title}
-                    lead={liveScopeLead(search)}
                     meta={meta}
                 />
                 <DataNotice meta={meta} />
-                {data.rows.length > 0 && <ObservationAge stamp={meta.updatedAt} requestedAt={meta.requestedAt} />}
-                <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <ReportFilters mode="live" search={search} path={path} liveAsOf={shortDateTime(meta.requestedAt)} />
-                {/* One quiet line instead of metric cards: the count, the listed viewers and the refresh control. */}
-                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-                    <p className="m-0 text-sm text-zinc-600 dark:text-zinc-400">
-                        <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{count(data.total)}</strong> 場直播觀測
-                        <span aria-hidden="true" className="mx-2 text-zinc-300 dark:text-zinc-700">·</span>
-                        所列直播最後觀測合計 <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{compact(data.rows.reduce((sum, row) => sum + row.currentViewers, 0))}</strong> 人
-                        <span className="ml-1 text-xs text-zinc-500 dark:text-zinc-400">（同一觀眾可能重複計入）</span>
-                    </p>
-                    <RefreshControl />
-                </div>
-                {(data.rows.length>0 || !data.offset) && <LiveTable rows={data.rows} offset={data.offset} complete={liveComplete || undefined} />}
+                {data.rows.length > 0 && <ObservationAge brief stamp={meta.updatedAt} requestedAt={meta.requestedAt} />}
+                <LiveControls search={search} path={path} meta={meta} asOf={shortDateTime(meta.requestedAt)} />
+                <LiveCurrent rows={data.rows} offset={data.offset} total={data.total} complete={liveComplete || undefined} asOf={meta.requestedAt} />
                 <ScrollMore next={liveScrollNext} shown={data.rows.length} total={data.offset === 0 ? data.total : null} unit="場直播" />
                 {(data.offset > 0 || data.limit >= LIVE_SCROLL_MAX) && <Pagination collection={data} search={search} path={path} />}
                 <ReportMethod path={path} description={route.description} meta={meta} notes={liveCoverageNotes(meta.coverage)}/>

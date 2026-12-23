@@ -1,5 +1,3 @@
-import Link from 'next/link';
-import {liveViewTabs} from '@/lib/report-navigation';
 import {FilterPicker} from './FilterPicker';
 import type {FilterPickerMode} from './FilterPickerInput';
 import {reportStyle as ui} from '@/lib/report-styles';
@@ -13,27 +11,22 @@ import { count, first } from "@/lib/format";
 const TAXONOMY:[string,string][]=[["or","任一分類"],["tagid","同時符合"],["not","排除"]];
 // One taxonomy picker writes either list: or = any of the chosen tags, tagid = all of them.
 const TAXONOMY_MODES:FilterPickerMode[]=[{name:'or',label:'符合任一',description:'頻道有其中任何一個分類就列出。'},{name:'tagid',label:'全部符合',description:'頻道要同時有所有選取的分類才列出。'}];
-/** Start-time presets of /live/current (hours since actualStartTime); a custom stored value stays selectable. */
-const HOURS:[string,string][]=[["","不限"],["6","6 小時內"],["24","24 小時內"],["72","3 天內"],["168","7 天內"]];
-const hourChoices=(current:string)=>HOURS.some(([v])=>v===current)?HOURS:[...HOURS,[current,`${current} 小時內`] as [string,string]];
 export function ReportFilters({
     search,
     mode,
     path,
     channelRanking,
-    liveAsOf,
     collection,
 }: {
     search: Search;
-    mode: "live" | "channels" | "videos" | "ai";
+    mode: "channels" | "videos" | "ai";
     path: string;
     channelRanking?: ChannelRanking;
-    liveAsOf?: string;
     collection?: { rows: unknown[]; total: number | null; offset: number; hasNext?: boolean; totalStatus?: string };
 }) {
     // channelId is one urt_channel.u_id; channelIds is the independent legacy u_id list.
     const keywordVideos=mode==='videos'&&path.startsWith('/keywords/'),channelVideos=mode==='videos'&&/^\/channels\/\d+\/videos$/.test(path),maxLimit=mode==='videos'?VIDEO_LIST_MAX:200;
-    const taxonomyPicker = mode === "channels" || mode === "live" || (mode === "videos" && !channelVideos);
+    const taxonomyPicker = mode === "channels" || (mode === "videos" && !channelVideos);
     const exactWindow=mode==='videos'&&!!first(search.since)&&!!first(search.until);
     const requestedLimit = first(search.limit) || "50";
     const selectedLimit = /^\d+$/.test(requestedLimit) && Number(requestedLimit) >= 1 && Number(requestedLimit) <= maxLimit ? requestedLimit : "50";
@@ -51,8 +44,7 @@ export function ReportFilters({
         <option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option><option value="200">200 筆</option>
         {mode==="videos"&&<><option value="500">500 筆</option><option value="1000">1000 筆</option></>}
     </>;
-    const hours=first(search.hours)||'';
-    // Mode-specific conditions besides taxonomy and the live start window.
+    // Mode-specific conditions besides taxonomy.
     const extras=<>
         {mode === "channels" && channelRanking && (<>
             <label className={ui.label}>排序<select className={ui.input} name="column" defaultValue={channelRanking.column}>{CHANNEL_SORTS.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -77,7 +69,6 @@ export function ReportFilters({
     if(mode==='ai')return <form key={JSON.stringify([path,search])} className={ui.form} action={path} method="get">{hidden}<label className={ui.label}>分析日期<input className={ui.input} type="date" name="date" defaultValue={first(search.date) || ""}/></label><span className="flex gap-3"><button className={ui.primary} type="submit">套用篩選</button><a className={ui.button} href={path}>清除</a></span></form>;
     const formKey=JSON.stringify([path,search]);
     const present=(key:string)=>{const value=search[key];return Array.isArray(value)?value.some(v=>v!==''):value!==undefined&&value!=='';};
-    // One row of pills (chosen 2026-10-24); the live list scrolls for more rows, so only the other lists keep a row count.
     const pill='min-h-10 rounded-full border border-zinc-300 bg-white px-3.5 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300';
     const conditions = hasExtras ? listConditions(search,channelRanking,path) : [];
     const extraCount = channelRanking
@@ -94,34 +85,10 @@ export function ReportFilters({
             // A legacy link may carry both lists; keep them apart rather than drop one.
             ?TAXONOMY.map(([key,short])=><FilterPicker key={key} name={key} label={short} kind="tags" value={search[key]??''} layout="pill"/>)
             :<><FilterPicker name={present('tagid')?'tagid':'or'} label="分類" kind="tags" value={search[present('tagid')?'tagid':'or']??''} layout="pill" modes={TAXONOMY_MODES}/><FilterPicker name="not" label="排除" kind="tags" value={search.not??''} layout="pill"/></>)}
-        {mode==='live'&&<label className="contents"><span className="sr-only">開播時間</span><select className={`${pill} ${hours?'border-brand-700 bg-brand-50 text-brand-800 dark:bg-brand-950 dark:text-brand-300':''}`} name="hours" defaultValue={hours}>{hourChoices(hours).map(([value,label])=><option key={value} value={value}>{value?`開播：${label}`:'開播：不限'}</option>)}</select></label>}
-        {mode!=='live'&&<label className="contents"><span className="sr-only">顯示筆數</span><select className={pill} name="limit" defaultValue={selectedLimit}>{limitOptions}</select></label>}
+        <label className="contents"><span className="sr-only">顯示筆數</span><select className={pill} name="limit" defaultValue={selectedLimit}>{limitOptions}</select></label>
         {hasExtras&&<details className="group min-w-0 max-w-full open:basis-full"><summary className={`${pill} inline-flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden`}>更多條件{extraCount>0 && <span className="rounded-full bg-brand-700 px-1.5 text-xs text-white">{extraCount}</span>}<span aria-hidden="true" className="text-xs group-open:rotate-180">▾</span></summary><div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg [&_input[type=number]]:w-36 bg-zinc-50 p-3 dark:bg-zinc-950/60">{extras}</div></details>}
         <span className="flex">{buttons('inline-flex min-h-10 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 dark:bg-brand-600')}</span>
     </ReportFilterForm>;
-    if(mode==='live') {
-        const {channels, windows} = liveViewTabs(search);
-        const scope = TAXONOMY.filter(([key])=>present(key)).map(([key,label])=>label+' '+(first(search[key])||'').split(',').length+' 項');
-        const preset = channels.find(item=>item.active)?.label;
-        const summary = [first(search.q), preset==='自訂分類'?scope.join('、'):preset, hours?(liveAsOf?'截至 '+liveAsOf+' 前 '+hours+' 小時內開播':'開播 '+hours+' 小時內'):'不限開播時間'].filter(Boolean).join(' · ');
-        return <details key={formKey} className="live-controls group mb-3 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                <span className="shrink-0 font-semibold text-brand-700 dark:text-brand-300">篩選條件</span>
-                <span className="min-w-0 text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">{summary||'搜尋、分類與開播時間'}</span>
-                <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
-            </summary>
-            <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2 border-y border-zinc-200 py-2 dark:border-zinc-700">
-                {[{label:'頻道範圍',items:channels},{label:'開播時間',items:windows}].map(({label,items})=>
-                    <nav key={label} aria-label={label} className="flex flex-wrap items-center gap-1">
-                        <span className="mr-2 text-xs text-zinc-600 dark:text-zinc-400">{label}</span>
-                        {items.map(item=><Link key={item.label} href={item.href} prefetch={false}
-                            aria-current={item.active?'true':undefined}
-                            className="inline-flex min-h-10 items-center rounded-lg px-2.5 hover:bg-zinc-100 aria-current:bg-brand-50 aria-current:font-semibold aria-current:text-brand-800 dark:hover:bg-zinc-800 dark:aria-current:bg-brand-950 dark:aria-current:text-brand-200">{item.label}</Link>)}
-                    </nav>)}
-            </div>
-            {form}
-        </details>;
-    }
     // Keep taxonomy names and exact windows visible in their original controls.
     const compactQuery=mode==='videos' && collection && !keywordVideos && !exactWindow &&
         !['or','not','tagid'].some(present) && first(search.q)?.trim();

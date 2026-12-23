@@ -62,25 +62,25 @@ export function PeopleRanking({data, search, pictures, window}: {window?:Default
         path="/people" search={search} coverage={data.coverage} source={{kind: "people"}}/>;
     return <>
         {missing && empty}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <h2 className="font-semibold">{missing ? "搜尋人物" : <>{q ? "搜尋結果" : "熱門人物"} <span className="text-sm font-normal text-zinc-600 dark:text-zinc-400">· {count(data.total)} 人</span></>}</h2>
-            <form method="get" action="/people" role="search" aria-label="搜尋人物" className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">
+            <form method="get" action="/people" role="search" aria-label="搜尋人物" className="flex min-w-0 max-w-full flex-1 flex-wrap items-center justify-end gap-1 sm:flex-none sm:gap-2">
                 {Object.entries(current).map(([key,value]) => value && <input key={key} type="hidden" name={key} value={value}/>)}
-                <input key={q} name="q" type="search" aria-label="人物姓名" className={ui.input+" w-44 min-w-0 flex-1"}
+                <input key={q} name="q" type="search" aria-label="人物姓名" className={ui.input+" w-44 min-w-0 flex-1 max-sm:max-w-44 max-sm:px-2"}
                     maxLength={SEARCH_MAX_LENGTH} defaultValue={q} placeholder="輸入姓名"/>
-                <button className={ui.primary}>搜尋</button>
+                <button className={ui.primary+" max-sm:px-3"}>搜尋</button>
                 {q && <Link className={ui.link+" text-sm"} prefetch={false} href={"/people"+queryString(current)}>清除</Link>}
             </form>
         </div>
         {missing && <p className={"mt-2 "+minor}>這段期間沒有分析可供搜尋。先送出姓名，切換期間後會保留。</p>}
         {data.ranking.length ? <>
-            <ExpandableTabs key={sort+order} label="人物排序" compact current={labels[sort]+(order==="desc"?" ↓":" ↑")} className="mt-3 w-full sm:mr-0! lg:p-0!">
+            <ExpandableTabs key={sort+order} label="人物排序" compact current={labels[sort]+(order==="desc"?" ↓":" ↑")} className="mt-1 w-full sm:mt-3 sm:mr-0! lg:p-0!">
                 <div className={"flex w-full flex-wrap items-center text-zinc-600 lg:grid lg:gap-x-3 lg:px-3 dark:text-zinc-400 "+columns}>
                     {header("name")}{header("latest")}<span className="hidden text-center lg:block">事件走勢</span>
                     {header("events")}{header("videos")}{header("channels")}{header("analysed")}
                 </div>
             </ExpandableTabs>
-            <div className={"mt-3 flex items-baseline justify-between gap-2 tabular-nums lg:hidden "+minor}>
+            <div className={"mt-1.5 flex items-baseline justify-between gap-2 tabular-nums lg:hidden "+minor}>
                 <span>人物 · 最近提及</span>
                 <span>每日事件數 · {shortDate(data.coverage.from)}{data.coverage.days > 1 && "–"+shortDate(data.coverage.to)}</span>
             </div>

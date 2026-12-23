@@ -78,7 +78,7 @@ export async function preferredRanking(read:ReadApi,apiPath:string,search:Search
 
 // Only provide a new, unchecked range after a complete negative result.
 // Null is reserved for the deadline. A failed or mismatched read proves nothing.
-export type Alternative = {href:string; range:string; note:string; evidence?:string; unchecked?:boolean};
+export type Alternative = {href:string; range:string; note:string; evidence?:string; unchecked?:boolean; peakDay?:{date:string;href:string}};
 const unconfirmed=(result:Report|null|undefined,range:string)=>range+(result===null?" 查詢逾時，無法確認。":" 未取得完整且相符的結果，無法確認。");
 const finite=(value:unknown):value is number=>typeof value==="number" && Number.isFinite(value);
 function rangeQuery(search:Search,from:string,to:string) {
@@ -159,7 +159,8 @@ export async function otherLive(read:ReadApi,path:string,search:Search,coverage:
     // The video report accepts at most 90 days and can be expensive to decode.
     // Check only the last week of the selected interval for the separate link.
     const sampleStart=shift(to,-6)!;
-    const videoQuery=rangeQuery(search,sampleStart>from?sampleStart:from,to);
+    const limited=sampleStart>from;
+    const videoQuery=rangeQuery(search,limited?sampleStart:from,to);
     const end=shift(from,-1)!;
     const earlier=(days:number)=>{
         const date=shift(from,-days)!;
@@ -176,10 +177,12 @@ export async function otherLive(read:ReadApi,path:string,search:Search,coverage:
         const channel=route==="/live/channels";
         const row=result?.data.rows[0],date=channel?row?.peakDate:row?.date;
         if (result && matches(result.meta.coverage,window.from,window.to)) {
-            const note=`已核對 ${range}，符合條件的${channel?"頻道":"影片"}共 ${count(result.data.total)} 筆。`;
+            const scope=channels&&!channel&&limited?"僅查詢原期間最後 7 天。":"";
+            const note=scope+`已核對 ${range}，符合條件的${channel?"頻道":"影片"}共 ${count(result.data.total)} 筆。`;
             if (day(date) && date>=window.from && date<=window.to && finite(row?.peak) &&
                 row.peak>0 && (!channel || result.meta.coverage.source==="stored-log-row-peaks")) {
-                return {href,range,note,evidence:date+(channel?" 有頻道峰值 ":" 有影片峰值 ")+count(row.peak)};
+                const peakDay=channels&&!channel ? {date,href:"/live/days"+queryString({...window,from:undefined,to:undefined,date})} : undefined;
+                return {href,range,note,peakDay,evidence:date+(channel?" 有頻道峰值 ":" 有影片峰值 ")+count(row.peak)};
             }
             if (result.data.total===0 && next)
                 return {href:route+queryString(next),range:period(next.from,next.to),note,unchecked:true};

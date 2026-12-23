@@ -6,7 +6,7 @@ import type {View} from '@/lib/mayor-view';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {mayorDay} from './mayor-dates';
 import {selectedDay} from './mayor-selected-day';
-import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,percent,RAW_UNITS,readings,trendAxis,type TrendSeries} from './mayor-trend';
+import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,percent,RAW_UNITS,readings,selectedPoints,trendAxis,trendCode,type TrendSeries} from './mayor-trend';
 
 const segment='inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800';
 const segmentButton=(on:boolean)=>'rounded px-2.5 py-1 max-sm:min-h-10 '+(on?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100');
@@ -29,11 +29,13 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
  const picked=day?dates.indexOf(day):-1,selected=picked>=0?picked:Math.max(0,latestIndex(series,view));
  const automatic=baselineIndex(dates,selected),baseline=baselineIndex(dates,selected,against),chosen=dates.includes(against)?against:'',focus=series.some(s=>s.name===focused)?focused:null;
  const rows=readings(series,view,selected,baseline),raw=view==='raw',fitted=trendAxis(series,view,false),axis=trendAxis(series,view,full);
+ const ties=selectedPoints(series,view,selected).filter(p=>p.members.length>1).map(p=>p.members.map(trendCode).join('、')).join('；');
+ const tieNote=ties&&<span className="inline-block font-medium text-zinc-900 dark:text-zinc-100"> <span aria-hidden="true">◆</span> 同值 {ties}</span>;
  const here=coverage[selected]!,there=baseline===null?undefined:coverage[baseline],limits=there?changeLimits(here,there):[];
  const ref=useRef<HTMLDivElement>(null),draw=useRef<()=>void>(undefined);
  const option=(width:number,hover:boolean)=>{
   const style=getComputedStyle(document.documentElement),token=(name:string)=>style.getPropertyValue(name).trim();
-  return mayorTrendOption({series,dates,coverage,view,unit,full,selected,baseline,focus,width,hover,
+  return mayorTrendOption({series,dates,coverage,view,unit,full,selected,baseline,focus,width,height:ref.current?.clientHeight??0,hover,
    theme:{muted:token('--muted'),line:token('--line'),panel:token('--panel'),fg:token('--foreground'),fontFamily:style.fontFamily}});
  };
  // The candidate cards below read the same date; layout effect, so both change in one paint.
@@ -59,13 +61,13 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
  },[]);
  const top=Math.max(0,...rows.map(r=>r.peak?.value??0)),missing=rows.every(r=>r[view]===null);
  const from=mayorDay(dates[selected],-6);
- return <div className="mt-2 space-y-3">
+ return <div className="mt-2 space-y-2 lg:space-y-3">
   <div className="space-y-1 text-xs leading-5 text-zinc-600 dark:text-zinc-300">
    <p>每點是當日加前 6 日、四類頻道的{unit}合計。{raw?RAW_UNITS[unit]&&`${RAW_UNITS[unit]}。`:`占比＝個人合計 ÷ 名單 ${series.length} 人同日合計。`}頻道分類可重疊，不是支持度或民調。</p>
    {!raw&&fitted.max<100&&<div className="flex flex-wrap items-center gap-2">
     <div className={segment} role="group" aria-label="縱軸範圍">{([[false,`0–${fitted.max}%`],[true,'0–100%']] as const).map(([value,text])=>
      <button type="button" key={text} aria-pressed={full===value} onClick={()=>setFull(value)} className={segmentButton(full===value)}>{text}</button>)}</div>
-    <span>{full?'完整比例':`放大顯示，本期最高 ${percent(top)}`}，從 0 起算</span>
+    <span>{full?'完整比例':`放大 · 本期最高 ${percent(top)}`}<span className="max-sm:sr-only">，從 0 起算</span></span>
    </div>}
   </div>
   <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_25rem] lg:grid-rows-[auto_1fr]">
@@ -79,15 +81,16 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      <button type="button" className={step} aria-label="選定後一日" disabled={selected===dates.length-1} onClick={()=>setDay(dates[selected+1])}>›</button>
     </div>
     <p role="status" className="text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]}</strong>{from&&`（合計 ${from} 起 7 天）`} · {coverageLabel(here)}
+     {ties&&<span className="sr-only">選定日同值人選代號 {ties}。</span>}
      {missing&&<span className="block text-amber-900 dark:text-amber-200">{raw?'這一天沒有觀測值。':'這一天缺少部分人選的數值，無法計算占比。'}</span>}</p>
    </div>
    {failed?<p className="py-8 text-center text-sm text-zinc-500 lg:col-start-1 lg:row-span-2 lg:row-start-1">圖表載入失敗，請參考選定日讀值。</p>
     :<div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-     <div ref={ref} role="img" aria-label={`${label}。縱軸 0 至 ${raw?compact(axis.max):`${axis.max}%`}。各人數值見選定日讀值。`} className="h-[clamp(10rem,26svh,18rem)] w-full lg:h-[28rem]"/>
+     <div ref={ref} role="img" aria-label={`${label}。縱軸 0 至 ${raw?compact(axis.max):`${axis.max}%`}。各人數值見選定日讀值。`} className="h-[clamp(12rem,30svh,19rem)] w-full lg:h-[28rem]"/>
      <noscript><p className="text-sm">趨勢圖與選日需要 JavaScript。逐日數值請看下方「觀測資料」表格。</p></noscript>
     </div>}
    <div role="group" aria-label={`${dates[selected]} 各人讀值，按人物可突顯線條`} className="min-w-0 lg:hidden" data-mayor-values>
-    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}</p>
+    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`} {tieNote}</p>
     <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{rows.map(row=>
      <button type="button" key={row.name} aria-pressed={focus===row.name} onClick={()=>setFocused(focus===row.name?null:row.name)}
       className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 dark:border-zinc-100 dark:bg-zinc-800':'border-zinc-300 dark:border-zinc-700')}>
@@ -103,7 +106,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
     </label>
     <div className="overflow-x-auto">
     <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 @max-[22rem]:[&_td]:px-0.5 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
-     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
+     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>{tieNote} 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
      <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
       <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>

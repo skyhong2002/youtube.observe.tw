@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {listConditions} from './list-summary';
-import {navigationMatch, NAV_GROUPS, MOBILE_NAV_GROUPS, RESEARCH_LINKS} from './site-nav';
+import {navigationMatch, NAV_GROUPS, REPORT_NAV_GROUPS, RESEARCH_LINKS} from './site-nav';
 import WallPlayer from '../components/WallPlayer';
 
 test('collapsed list controls disclose thresholds, order, scope and exact ranked windows',()=>{
@@ -16,7 +16,10 @@ test('collapsed list controls disclose thresholds, order, scope and exact ranked
 
 test('mobile task groups retain every desktop report and its selected query exactly once',()=>{
     const hrefs=(groups:typeof NAV_GROUPS)=>groups.flatMap(group=>group.links.map(link=>link.href)).sort();
-    assert.deepEqual(hrefs(MOBILE_NAV_GROUPS),hrefs(NAV_GROUPS));
+    assert.deepEqual(hrefs(REPORT_NAV_GROUPS),hrefs(NAV_GROUPS));
+    assert.deepEqual(REPORT_NAV_GROUPS.map(g=>g.links.map(l=>l.short)),[
+        ['AI 議題','人物','選戰'],['影片','直播','關鍵字'],['頻道','分類','群組'],
+    ]);
 });
 
 test('each nested report and tool selects only its own navigation link',()=>{

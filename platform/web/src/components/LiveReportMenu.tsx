@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {useRef,useSyncExternalStore} from 'react';
 import {reportLinkPrefetch} from '@/lib/report-contract';
+import {LiveDisclosure} from './LiveDisclosure';
 
 type Tab = {href:string; label:string; current?:boolean};
 
@@ -37,13 +38,17 @@ function subscribe(resize:()=>void) {
     return ()=>query.removeEventListener('change',resize);
 }
 
-/** Wide layouts expose every report. The compact disclosure remains usable without scripts. */
-export function LiveReportMenu({tabs}: {tabs:Tab[]}) {
+/** Wide layouts expose every report. The compact disclosure remains usable without scripts.
+ * `inline` shares one row with the filters: the caller supplies the row and its spacing. */
+export function LiveReportMenu({tabs,inline=false}: {tabs:Tab[];inline?:boolean}) {
     const wide=useSyncExternalStore(subscribe,()=>desktop().matches,()=>false);
     const summary=useRef<HTMLElement>(null);
     const current=tabs.find(t=>t.current);
-    return <nav aria-label="直播報表" className="mb-3 text-sm">
-      {wide ? <Groups tabs={tabs}/> : <details className="group/live" onKeyDown={event=>{
+    return <nav aria-label="直播報表" className={inline?'min-w-0 text-sm':'mb-3 text-sm'}>
+      {wide ? <Groups tabs={tabs}/> : inline ? <LiveDisclosure summary={<span className="min-w-0">
+        <span className="block text-xs text-zinc-600 dark:text-zinc-400">直播報表</span>
+        <span className="block truncate font-semibold text-brand-800 dark:text-brand-300">{current?.label ?? '選擇報表'}</span>
+      </span>}><Groups tabs={tabs}/></LiveDisclosure> : <details className="group/live" onKeyDown={event=>{
         if(event.key==='Escape' && event.currentTarget.open){
             event.currentTarget.open=false;
             summary.current?.focus();

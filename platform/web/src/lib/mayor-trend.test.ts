@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MayorShare,mayorCoverage,mayorShares} from '../components/MayorShare';
 import {selectedDay} from '../components/mayor-selected-day';
-import {baselineIndex,cardDay,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,sharedDays,trendAxis,type TrendSeries} from '../components/mayor-trend';
+import {baselineIndex,cardDay,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,selectedPoints,sharedDays,trendAxis,type TrendSeries} from '../components/mayor-trend';
 import {init} from './echarts';
 
 const day=(i:number)=>new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10);
@@ -18,7 +18,7 @@ const build=(days:number,value=(k:number,i:number):number|null=>Math.round(45+9*
 const complete=(dates:string[])=>mayorCoverage(dates.map(date=>({date,observedBuckets:28})),dates);
 const theme={muted:'#52525b',line:'#e4e4e7',panel:'#ffffff',fg:'#171717',fontFamily:'sans-serif'};
 const optionFor=(data:ReturnType<typeof build>,extra:Partial<Parameters<typeof mayorTrendOption>[0]>={})=>mayorTrendOption({series:data.series,dates:data.dates,coverage:complete(data.dates),
- view:'share',unit:'觀看引用',full:false,selected:data.dates.length-1,baseline:null,focus:null,width:324,hover:true,theme,...extra});
+ view:'share',unit:'觀看引用',full:false,selected:data.dates.length-1,baseline:null,focus:null,width:324,height:253,hover:true,theme,...extra});
 const render=(props:Partial<Parameters<typeof MayorShare>[0]>&{series:Parameters<typeof MayorShare>[0]['series']})=>renderToStaticMarkup(createElement(MayorShare,{city:'taipei',view:'share',search:{},part:'chart',...props}));
 
 test('axes start at zero, end on a round tick above the data and never pass 100%',()=>{
@@ -84,27 +84,77 @@ test('change limits name overlap, incomplete sources and still-accumulating date
  assert.match(changeLimits(at('2026-10-10',28,3),at('2026-10-03',28)).join(),/仍在累積/);
 });
 
+const svgLabels=(svg:string)=>[...svg.matchAll(/<text [^>]*transform="translate\(([-.\d]+) ([-.\d]+)\)"[^>]*>([^<]+)<\/text>/g)]
+ .map(([,x,y,text])=>({x:Number(x),y:Number(y),text}));
+
 test('the drawn chart names six lines without colour, marks both dates and maps a tap to its date',()=>{
  const data=build(30);
- // 160px is the shortest phone chart, 288px the tallest below the desktop layout.
- for(const [width,height] of [[254,160],[324,219],[324,288],[740,448]] as const)for(const view of ['raw','share'] as const){
+ // Exercise the shortest phone plot, a typical phone, a tablet and desktop.
+ for(const [width,height] of [[254,192],[324,253],[324,304],[740,448]] as const)for(const view of ['raw','share'] as const){
   const chart=init(null,undefined,{renderer:'svg',ssr:true,width,height});
   // An undisposed chart keeps its timer, and so the whole test process, alive after a failure.
   try{
-  chart.setOption(optionFor(data,{width,view,baseline:22}) as Parameters<typeof chart.setOption>[0]);
+  chart.setOption(optionFor(data,{width,height,view,baseline:22}) as Parameters<typeof chart.setOption>[0]);
   const svg=chart.renderToSVGString(),texts=[...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1]!);
   for(const code of 'ABCDEF')assert.ok(texts.includes(code),`${view} ${width}: ${code} in ${texts}`);
   assert.ok(texts.includes('選定')&&texts.includes('比較'));assert.ok(texts.includes(view==='share'?'30%':'0'));
   assert.ok(!/NaN|undefined/.test(svg));
-  // Codes never cover one another at any width.
-  const spots=data.series.flatMap((s,k)=>codePositions(s[view],k,6,Math.floor((width-76)/420)).map(p=>chart.convertToPixel({gridIndex:0},[data.dates[p.index]!,s[view][p.index]!.value!]) as number[]));
-  spots.forEach((a,i)=>spots.slice(i+1).forEach(b=>assert.ok(Math.hypot(a[0]!-b[0]!,a[1]!-b[1]!)>=17)));
+  // Check actual rendered letters, not just their preferred slots. Leaders
+  // can move a badge away from a crossing or the two vertical guides.
+  const spots=svgLabels(svg).filter(p=>/^[A-F]$/.test(p.text));
+  assert.equal(spots.length,6);
+  for(const [i,a] of spots.entries()){
+   for(const b of spots.slice(i+1))assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>=19);
+   for(const index of [22,29]){
+    const x=chart.convertToPixel({xAxisIndex:0},data.dates[index]!) as unknown as number;
+    assert.ok(Math.abs(a.x-x)>=12,`${width} ${view} ${a.text} on guide ${index}`);
+   }
+   for(const s of data.series)for(const p of s[view]){
+    const [x,y]=chart.convertToPixel({gridIndex:0},[p.time,p.value!]) as number[];
+    assert.ok(Math.hypot(a.x-x,a.y-y)>=10,`${width} ${view} ${a.text} covers ${s.name} ${p.time}`);
+   }
+  }
   for(const i of [0,13,29]){
    const x=chart.convertToPixel({xAxisIndex:0},data.dates[i]!) as unknown as number;
    assert.ok(Math.abs((chart.convertFromPixel({xAxisIndex:0},x) as unknown as number)-i)<.5);
   }
   }finally{chart.dispose();}
  }
+});
+
+test('close guides keep both labels in chronological order, including the last two dates',()=>{
+ for(const [width,height,days] of [[254,192,30],[324,253,366],[670,448,30],[670,448,7]]){
+  const chart=init(null,undefined,{renderer:'svg',ssr:true,width,height}),data=build(days);
+  try{
+   for(const [baseline,selected] of [[0,1],[days-1,days-2]]){
+    chart.setOption(optionFor(data,{width,height,baseline,selected}) as Parameters<typeof chart.setOption>[0],true);
+    const rendered=svgLabels(chart.renderToSVGString());
+    const labels=rendered.filter(p=>['比較','選定'].includes(p.text)).sort((a,b)=>a.x-b.x);
+    for(const i of [baseline,selected]){
+     const x=chart.convertToPixel({xAxisIndex:0},data.dates[i]!) as unknown as number;
+     for(const badge of rendered.filter(l=>/^[A-F]$/.test(l.text)))assert.ok(Math.abs(badge.x-x)>=12,`${days}d ${badge.text} covers guide ${i}`);
+    }
+    assert.deepEqual(labels.map(l=>l.text),baseline<selected?['比較','選定']:['選定','比較']);
+    assert.ok(labels[0].x>=13&&labels[1].x<=width-13&&labels[1].x-labels[0].x>=30);
+   }
+  }finally{chart.dispose();}
+ }
+});
+
+test('exact ties share a diamond and list the codes, including zero but excluding gaps and rounded lookalikes',()=>{
+ const data=build(30,k=>[0,1,0,null,1,2][k]);
+ assert.deepEqual(selectedPoints(data.series,'raw',29),[{value:0,members:[0,2]},{value:1,members:[1,4]},{value:2,members:[5]}]);
+ assert.deepEqual(selectedPoints(data.series,'share',29),[]);
+ const option=optionFor(data,{view:'raw',focus:names[2]});
+ const ties=option.series.filter(s=>'symbol' in s&&s.symbol==='diamond');
+ assert.equal(ties.length,2);
+ assert.deepEqual(ties.map(t=>t.data),[[[day(29),0]],[[day(29),1]]]);
+ assert.ok('itemStyle' in ties[0]&&ties[0].itemStyle.color===colors[2]);
+ const html=render({view:'raw',series:data.api});
+ assert.match(html,/role="status".*選定日同值人選代號 A、C；B、E.*data-mayor-values.*◆.*同值 A、C；B、E.*<caption.*同值 A、C；B、E/s);
+ const six=build(30,()=>0);
+ assert.match(render({series:six.api}),/同值 A、B、C、D、E、F/);
+ assert.doesNotMatch(render({series:build(30,k=>10000+k).api}),/同值/);
 });
 
 test('highlighting dims the other lines; incomplete dates stay dashed and hollow; gaps stay gaps',()=>{

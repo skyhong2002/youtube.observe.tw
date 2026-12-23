@@ -5,8 +5,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {ReportTable} from '../components/ReportTable';
 import {KeywordRankingView} from '../components/KeywordRanking';
-import {LiveTable} from '../components/DataViews';
-import type {HomeKeywordSummary, LiveRow, ReportMeta} from '../../../api/src/contracts';
+import type {HomeKeywordSummary, ReportMeta} from '../../../api/src/contracts';
 import type {ReportColumn} from './report-contract';
 
 // Exercise the server output with fixture responses only. CSS geometry and
@@ -96,15 +95,6 @@ test('group phone headings keep the median basis, original columns and unknowns'
  assert.match(html,/中位數只計有值日/);
  assert.match(html,/日觀看總量中位數（有值日）.*日觀看<br\/>中位數/);
  assert.match(html,/>0<\/td>.*無觀測值/);
-});
-
-test('live peaks keep the original evidence and explain a lower master record once',()=>{
- const live={id:'test',title:'直播',currentViewers:300,todayPeak:400,allTimePeak:310,trend:[],tags:[],youtubeUrl:''} as unknown as LiveRow;
- const render=(allTimePeak:number|null)=>renderToStaticMarkup(createElement(LiveTable,{rows:[{...live,allTimePeak}]}));
- const html=render(310);
- assert.match(html,/觀測日峰值.*最後在線、當日取樣與每日紀錄.*直播摘要另行更新/);
- assert.match(html,/>400<\/td>.*>310<\/td>/);
- for(const peak of [400,500,null])assert.doesNotMatch(render(peak),/直播摘要另行更新/);
 });
 
 test('a home snapshot does not label an old live count as current',async t=>{

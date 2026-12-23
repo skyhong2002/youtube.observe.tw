@@ -105,19 +105,82 @@ export function codePositions(points:readonly ChartPoint[],line:number,lines:num
  return out;
 }
 
-export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,baseline,focus,width,hover,theme}:{
+/** One marker per exact value. Rounded percentages can look alike without being tied. */
+export function selectedPoints(series:readonly TrendSeries[],view:View,index:number){
+ const groups=new Map<number,number[]>();
+ series.forEach((s,i)=>{
+  const value=at(s[view],index);
+  if(value!==null)groups.set(value,[...(groups.get(value)??[]),i]);
+ });
+ return [...groups].map(([value,members])=>({value,members}));
+}
+
+/** Place the letter above or below a real point, with a short leader. Prefer
+ * nearby dates with free space, reserving both guides and previous letters. */
+function codeLayout(series:readonly TrendSeries[],view:View,step:number,height:number,max:number,guides:number[]){
+ if(height<=0||!series.length)return [];
+ const occupied:{x:number;y:number}[]=[];
+ const pixels=height/max,reach=Math.ceil(10/step),length=series[0]?.[view].length??0;
+ const repeats=Math.floor(step*length/(series.length*70));
+ return series.flatMap((s,line)=>codePositions(s[view],line,series.length,repeats).map(spot=>{
+  // A single date has no curve to follow. Fan the letters out at their
+  // actual heights, leaving the central column for the selected markers.
+  if(length===1){
+   const slot=line-Math.floor(series.length/2);
+   const shift=(slot<0?slot:slot+1)*Math.min(22,(step/2-10)/Math.ceil(series.length/2));
+   return {line,index:0,shift,level:at(s[view],0)!};
+  }
+  let bestCost=Infinity,best={line,index:spot.index,shift:0,level:at(s[view],spot.index)!};
+  // Even in week view, leave room to move past two consecutive guides.
+  const radius=Math.max(2,Math.floor(28/step));
+  for(let i=Math.max(0,spot.index-radius);i<=Math.min(length-1,spot.index+radius);i++){
+   const value=at(s[view],i);
+   if(value===null)continue;
+   const x=i*step,anchor=value*pixels;
+   const guidePenalty=guides.some(g=>Math.abs(x-g*step)<13)?200:0;
+   const horizontalCost=guidePenalty+Math.abs(i-spot.index)*.8*step;
+   if(horizontalCost>=bestCost)continue;
+   // Include neighbouring segments under the 17px badge, not just the point at its centre.
+   const bands=series.flatMap(other=>{
+    const ys=other[view].slice(Math.max(0,i-reach),i+reach+1).map(p=>p.value).filter(finite);
+    return ys.length?[[Math.min(...ys)*pixels-12,Math.max(...ys)*pixels+12]]:[];
+   });
+   for(const sign of [1,-1])for(let distance=15;distance<=height;distance+=4){
+    const y=anchor+sign*distance;
+    if(y<10||y>height-10)break;
+    // Penalties in pixels prioritise distinct letters, then clear guides,
+    // then clear lines. Crowded plots still get a best available position.
+    const cost=distance+horizontalCost
+     +(occupied.some(p=>Math.hypot(p.x-x,p.y-y)<21)?400:0)
+     +(bands.some(([low,high])=>y>low&&y<high)?80:0);
+    if(cost<bestCost){bestCost=cost;best={line,index:i,shift:0,level:y/pixels};}
+    if(distance+horizontalCost>=bestCost)break;
+   }
+  }
+  occupied.push({x:best.index*step,y:best.level*pixels});
+  return best;
+ }));
+}
+
+export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,baseline,focus,width,height,hover,theme}:{
  series:readonly TrendSeries[];dates:readonly string[];coverage:readonly BucketCoverage[];view:View;unit:string;full:boolean;
- selected:number;baseline:number|null;focus:string|null;width:number;hover:boolean;theme:Theme;
+ selected:number;baseline:number|null;focus:string|null;width:number;height:number;hover:boolean;theme:Theme;
 }){
  const {muted,line,panel,fg,fontFamily}=theme,axis=trendAxis(series,view,full),left=56,right=20,plot=Math.max(1,width-left-right),dot=plot/dates.length<6?3:4;
+ const grid={left,right,top:26,bottom:28},step=plot/dates.length;
+ // Keep labels in date order even at the right edge of a dense period.
+ const labelOffset=(index:number)=>{
+  if(baseline===null||Math.abs(selected-baseline)*step>=32)return 0;
+  const middle=Math.min(width-32,left+(selected+baseline+1)*step/2);
+  return middle+(index===Math.min(selected,baseline)?-16:16)-(left+(index+.5)*step);
+ };
  const guide=(index:number,label:string,type:'solid'|'dotted')=>({
   type:'line' as const,silent:true,z:1,animation:false,symbol:'circle',showSymbol:true,showAllSymbol:true,emphasis:{disabled:true},
   lineStyle:{width:1.5,type,color:type==='solid'?fg:muted},itemStyle:{color:'transparent'},tooltip:{show:false},
   data:[{value:[dates[index],0],symbolSize:0},{value:[dates[index],axis.max],symbolSize:1,
-   label:{show:Boolean(label),formatter:label,position:'top' as const,color:fg,fontSize:12}}],
+   label:{show:true,formatter:label,position:'top' as const,offset:[labelOffset(index),0],
+    color:type==='solid'?fg:muted,fontWeight:type==='solid'?'bold' as const:'normal' as const,fontSize:12}}],
  });
- // The two guide names need about 40px between them; the reading table names both dates anyway.
- const apart=baseline===null?0:Math.abs(selected-baseline)*plot/dates.length;
  const lines=series.flatMap(s=>{
   const dim=focus!==null&&focus!==s.name,strong=focus===s.name;
   return coverageSeries(s.name,s[view].map(p=>finite(p.value)?p.value:null),coverage,s.color).map((part,partIndex)=>({
@@ -127,21 +190,27 @@ export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,
    data:partIndex===0?part.data:part.data.map(p=>p!==null&&typeof p==='object'?{...p,symbolSize:dot+1,itemStyle:{color:panel,borderColor:s.color,borderWidth:1.5,opacity:dim?.2:1}}:p),
   }));
  });
- const marks=series.map((s,i)=>{
-  const dim=focus!==null&&focus!==s.name,value=at(s[view],selected);
-  return {type:'line' as const,silent:true,z:focus===s.name?7:5,symbol:'circle',showSymbol:true,showAllSymbol:true,emphasis:{disabled:true},tooltip:{show:false},
-   lineStyle:{width:0,opacity:0},itemStyle:{color:panel,borderColor:s.color,borderWidth:1.5},
-   data:[
-    ...codePositions(s[view],i,series.length,Math.floor(plot/(series.length*70))).map(p=>({value:[dates[p.index],at(s[view],p.index)],symbolSize:17,symbolOffset:[p.shift,0],itemStyle:{opacity:dim?.35:1},
-     label:{show:true,formatter:trendCode(i),position:'inside' as const,color:fg,fontSize:11,fontWeight:'bold' as const,opacity:dim?.45:1}})),
-    ...(value===null?[]:[{value:[dates[selected],value],symbolSize:9,itemStyle:{color:s.color,borderColor:panel,borderWidth:2,opacity:dim?.35:1}}]),
-   ]};
+ const marker={type:'line' as const,silent:true,symbol:'circle',showSymbol:true,showAllSymbol:true,emphasis:{disabled:true},tooltip:{show:false}};
+ const guides=baseline===null?[selected]:[baseline,selected];
+ const codes=codeLayout(series,view,step,height-grid.top-grid.bottom,axis.max,guides).map(({line,index,shift,level})=>{
+  const s=series[line],dim=focus!==null&&focus!==s.name;
+  return {...marker,z:focus===s.name?7:5,lineStyle:{color:s.color,width:1,opacity:dim?.25:1},
+   data:[{value:[dates[index],at(s[view],index)],symbolSize:0},
+    {value:[dates[index],level],symbolSize:17,symbolOffset:[shift,0],itemStyle:{color:panel,borderColor:s.color,borderWidth:1.5,opacity:dim?.35:1},
+     label:{show:true,formatter:trendCode(line),position:'inside' as const,color:fg,fontSize:11,fontWeight:'bold' as const,opacity:dim?.45:1}}]};
+ });
+ const marks=selectedPoints(series,view,selected).map(({value,members})=>{
+  const tied=members.length>1,active=members.find(i=>series[i].name===focus);
+  const color=tied&&active===undefined?fg:series[active??members[0]].color;
+  return {...marker,z:active!==undefined?10:tied?9:8,symbol:tied?'diamond':'circle',symbolSize:tied?12:9,
+   itemStyle:{color,borderColor:panel,borderWidth:2,opacity:focus!==null&&active===undefined?.35:1},
+   data:[[dates[selected],value]]};
  });
  return {
   animation:false,
   aria:{enabled:true,label:{description:`候選人${view==='raw'?unit:'媒體聲量占比'}趨勢，${dates[0]}～${dates[dates.length-1]}`}},
   textStyle:{fontFamily,color:muted,fontSize:12},
-  grid:{left,right,top:26,bottom:28},
+  grid,
   tooltip:{trigger:'axis',showContent:hover,renderMode:'richText',confine:true,backgroundColor:panel,borderColor:line,textStyle:{color:fg,fontSize:12},axisPointer:{type:'line',lineStyle:{color:muted,type:'solid',width:1}},
    // The date's coverage first, then each candidate once: the plotted value leads, the other follows.
    formatter:(params:unknown)=>{
@@ -153,6 +222,6 @@ export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,
    }},
   xAxis:{type:'category',data:[...dates],axisTick:{show:false},axisLabel:{hideOverlap:true,color:muted,formatter:(date:string)=>date.slice(5)},axisLine:{lineStyle:{color:line}}},
   yAxis:{type:'value',min:0,max:axis.max,interval:axis.interval,axisLabel:{color:muted,formatter:(v:number)=>view==='raw'?compact(v):`${Number(v.toFixed(1))}%`},splitLine:{lineStyle:{color:line}}},
-  series:[...lines,...marks,...(baseline===null?[]:[guide(baseline,apart>=40?'比較':'','dotted')]),guide(selected,'選定','solid')],
+  series:[...lines,...codes,...marks,...(baseline===null?[]:[guide(baseline,'比較','dotted')]),guide(selected,'選定','solid')],
  };
 }

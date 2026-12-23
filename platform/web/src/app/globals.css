@@ -774,6 +774,11 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   .board-editor > .relative { width: 100%; }
 }
 
+@media (scripting: none) {
+  .live-refresh, .live-sort, .live-sort-heading > span { display: none; }
+  .live-sort-heading { cursor: default; pointer-events: none; }
+}
+
 /* One compact row on the live board when the controls fit. */
 .live-controls input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
 @media (max-width: 639px) {

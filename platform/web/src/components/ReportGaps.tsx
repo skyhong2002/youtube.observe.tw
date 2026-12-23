@@ -44,6 +44,15 @@ export function emptyGroupRanking(data:ReportData) {
 }
 
 function RangeLink({item,label}:{item:Alternative;label:string}) {
+    if(item.peakDay)return <div className="min-w-0 space-y-1 text-sm tabular-nums [overflow-wrap:anywhere]">
+        <p className="text-zinc-600 dark:text-zinc-300">{item.note}</p>
+        <p className="font-medium">{item.evidence} 人</p>
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <Link className={ui.primary} href={item.peakDay.href} prefetch={false}>改看 {item.peakDay.date.slice(5).replace("-","/")} 每日直播</Link>
+            {item.range!==item.peakDay.date && <Link className={ui.link+" inline-flex min-h-11 items-center"}
+                href={item.href} prefetch={false}>查看已核對的區間 →</Link>}
+        </div>
+    </div>;
     return <div className="min-w-0 space-y-1 text-sm tabular-nums [overflow-wrap:anywhere]">
         <p className="text-zinc-600 dark:text-zinc-300">{item.note}</p>
         {item.href && <Link className={(item.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2"} href={item.href} prefetch={false}>

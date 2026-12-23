@@ -517,7 +517,9 @@ test("a confirmed daily video peak does not imply channel aggregates and preserv
     const html=renderToStaticMarkup(await ExpandedReport({...props("/live/channels"),search}));
     assert.equal(calls.length,3);
     assert.match(html,/觀測期間 2026-10-04 至 2026-10-11.*只加總日誌中大於零的峰值.*每日直播另採影片取樣.*試查頻道排行/s);
-    assert.match(html,/href="\/live\/days\?tagid=5&amp;q=%E4%BA%A4%E9%80%9A&amp;not=1&amp;limit=20&amp;from=2026-10-05&amp;to=2026-10-11".*每日直播 · 2026-10-11 有影片峰值/s);
+    assert.match(html,/僅查詢原期間最後 7 天。已核對 2026-10-05 至 2026-10-11.*2026-10-11 有影片峰值 400 人/s);
+    assert.match(html,/href="\/live\/days\?tagid=5&amp;q=%E4%BA%A4%E9%80%9A&amp;not=1&amp;limit=20&amp;date=2026-10-11"[^>]*>改看 10\/11 每日直播<\/a>/);
+    assert.match(html,/href="\/live\/days\?tagid=5&amp;q=%E4%BA%A4%E9%80%9A&amp;not=1&amp;limit=20&amp;from=2026-10-05&amp;to=2026-10-11".*查看已核對的區間/s);
     assert.doesNotMatch(html,/有頻道峰值|請調整日期或篩選條件/);
     for (const call of calls.slice(1)) {
         assert.equal(call.searchParams.get("limit"),"1");

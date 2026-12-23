@@ -10,18 +10,14 @@ import { Fragment } from "react";
 import {ChannelAvatar} from "./ChannelAvatar";
 import {VideoThumbnail} from "./VideoThumbnail";
 import {VideoReportNote,VideoResults,VideoResultTitle} from "./VideoResults";
-import Sparkline, { DIRECTION_TEXT, seriesDirection } from "./Sparkline";
 import type {
     ChannelRow,
     VideoRow,
-    LiveRow,
     TopicRow,
     TagRow,
     UpcomingLiveData,
 } from "@/lib/api";
-import { count, compact, clockTime, dateTime, shortDateTime, youtubeUrl } from "@/lib/format";
-import { LiveSortable, type LiveSortColumn } from "./LiveSortable";
-import { LivePreviewThumb } from "./LivePreview";
+import { count, compact, dateTime } from "@/lib/format";
 import { Empty } from "./ReportUI";
 import TableScroller from "./TableScroller";
 import { table } from "@/lib/table-styles";
@@ -29,15 +25,15 @@ import { COMMENTS_PUBLISHED } from "@/lib/comments-launch";
 type Tag = ChannelRow["tags"][number];
 /** Categories on one clipped line; the full list stays in the title. In the
  *  lead it gives way first and hides once the table is scrolled on phones. */
-function TagLine({ tags, href, lead=false, narrow=false, twoLines=false }: { tags: Tag[]; href: (tag: Tag) => string; lead?: boolean; narrow?: boolean; twoLines?: boolean }) {
-    return <span className={lead ? `${table.leadWide} ${table.leadText} shrink-3 pl-8 text-xs text-zinc-600 dark:text-zinc-400 sm:max-w-xs` : twoLines ? 'line-clamp-2 w-34 whitespace-normal text-xs leading-5 text-zinc-500 [overflow-wrap:anywhere]' : `${narrow?table.clip.replace('max-w-xs','max-w-36'):table.clip} text-xs text-zinc-500`} title={tags.map((tag) => tag.name).join("、")}>
+function TagLine({ tags, href, lead=false }: { tags: Tag[]; href: (tag: Tag) => string; lead?: boolean; }) {
+    return <span className={lead ? `${table.leadWide} ${table.leadText} shrink-3 pl-8 text-xs text-zinc-600 dark:text-zinc-400 sm:max-w-xs` : `${table.clip} text-xs text-zinc-500`} title={tags.map((tag) => tag.name).join("、")}>
         {tags.map((tag, index) => <Fragment key={tag.id}>{index > 0 && "、"}<Link className={lead ? "inline-flex min-h-6 items-center hover:underline" : "hover:underline"} href={href(tag)}>{tag.name}</Link></Fragment>)}
     </span>;
 }
 /** Channel attribution as its own one-line column. */
-function ChannelCell({ id, title, avatar, narrow=false }: { id: number; title: string; avatar?: VideoRow["channelAvatar"]; narrow?: boolean }) {
+function ChannelCell({ id, title, avatar }: { id: number; title: string; avatar?: VideoRow["channelAvatar"] }) {
     return <Link className="flex min-w-0 items-center gap-1.5 hover:underline" href={`/channels/${id}`} title={title || undefined}>
-        <ChannelAvatar avatar={avatar} title={title} size={16}/><span className={narrow?table.clip.replace('max-w-xs','max-w-36'):table.clip}>{title || "頻道名稱尚未取得"}</span>
+        <ChannelAvatar avatar={avatar} title={title} size={16}/><span className={table.clip}>{title || "頻道名稱尚未取得"}</span>
     </Link>;
 }
 const channelColumns = {viewCount:'views',subscriberCount:'subscribers',videoCount:'videoCount',view_week:'weeklyViews',view_month:'monthlyViews',views_pred_week:'estimatedWeeklyViews',views_pred_month:'estimatedMonthlyViews',sub_week:'weeklySubscribers',sub_month:'monthlySubscribers',video_week:'weeklyVideos',video_month:'monthlyVideos'} as const;
@@ -47,9 +43,6 @@ const channelName = `${table.leadText} max-sm:line-clamp-2 max-sm:whitespace-nor
 /** Give phone video titles the whole lead width and room for distinguishing suffixes.
  * Desktop titles stay clipped; the small thumbnail yields when the phone table scrolls. */
 const videoName = "min-w-0 max-w-full max-sm:w-full max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere] sm:truncate sm:max-w-xs";
-/** Live titles take up to two lines on desktop (full title in the tooltip), sized so the table fits the
- * 1152px content column beside the pinned lead. Phones keep the whole title as other video tables do. */
-const liveVideoName = videoName.replace("sm:truncate sm:max-w-xs", "sm:line-clamp-2 sm:w-58 sm:whitespace-normal sm:[overflow-wrap:anywhere] sm:leading-5");
 const videoLead = `${table.leadBox} flex items-center gap-2 max-sm:flex-col max-sm:items-start`;
 export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { rows: ChannelRow[];offset?:number;ranking?:ChannelRanking;responsive?:boolean }) {
     if (!rows.length) return <Empty title="尚無符合條件的頻道" />;
@@ -250,112 +243,6 @@ export function UpcomingTable({ rows }: { rows: UpcomingLiveData["rows"] }) {
         </div>
         </>
     );
-}
-/** live.php 時間 and 最近趨勢線: the start time (publication time until YouTube reports one) and today's last 24 samples. */
-const liveStart=(row:LiveRow)=>row.startedAt??row.publishedAt;
-const LiveTrend=({row}:{row:LiveRow})=>{
-    if(!row.trend.length)return <span>—</span>;
-    const start=row.trend[0]!,end=row.trend.at(-1)!;
-    // The window is today's (Taipei) latest samples, roughly every 11 minutes; show its clock span so the unit is plain.
-    return <span className="inline-flex flex-col items-start gap-0.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人`}>
-        <span className={DIRECTION_TEXT[seriesDirection(row.trend.map(p=>p.value))]}><Sparkline values={row.trend.map(p=>p.value)} className="h-6 w-16"/></span>
-        <small className="text-xs leading-3 tabular-nums text-zinc-500 dark:text-zinc-400">{clockTime(start.time)}{row.trend.length>1&&'–'+clockTime(end.time)}</small>
-        <small className="text-xs tabular-nums text-zinc-600 dark:text-zinc-300">{count(start.value)}{row.trend.length>1&&' → '+count(end.value)} 人</small>
-    </span>;
-};
-/** Relative change across the trend window; sorts rising streams first. */
-const trendChange=(row:LiveRow)=>row.trend.length<2?null:(row.trend.at(-1)!.value-row.trend[0]!.value)/Math.max(row.trend[0]!.value,1);
-const LIVE_COLUMNS:LiveSortColumn[]=[
-    {key:'rank',label:'直播',className:table.leadHead,hint:'依同時在線排名'},
-    {key:'current',label:'最後觀測在線',numeric:true,className:'number'},
-    {key:'todayPeak',label:'觀測日峰值',numeric:true,className:'number'},
-    {key:'trend',label:'最近取樣',hint:'依走勢起訖的增減比例排序'},
-    {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number'},
-    {key:'channel',label:'頻道',text:true},
-    {key:'tags',label:'頻道分類',text:true},
-    {key:'start',label:'開播時間'},
-];
-function LiveSourceLink({ url }: { url: string }) {
-    const href = youtubeUrl(url);
-    if (!href) return null;
-    return <div><dt className="sr-only">原始來源</dt><dd className="m-0">
-        <a className="inline-flex min-h-6 min-w-6 items-center text-brand-700 underline underline-offset-2 dark:text-brand-400" href={href} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a>
-    </dd></div>;
-}
-export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:number;complete?:string }) {
-    if (!rows.length)
-        return (
-            <Empty
-                title="目前沒有符合條件的直播觀測"
-                description="直播名單依最近取得的資料顯示；沒有觀測結果不代表 YouTube 上沒有直播。"
-            />
-        );
-    // Long video titles and eight metrics do not fit a phone's sticky lead, so phones get
-    // tag's single-column cards; the desktop table fits the 1152px content column.
-    const differentPeaks = rows.some(row => row.allTimePeak != null && row.todayPeak > row.allTimePeak);
-    return <>
-    {differentPeaks && <p className="mb-3 border-l-2 border-brand-600 pl-3 text-[13px] leading-5 text-zinc-700 dark:text-zinc-300">
-        比較同一天請用「觀測日峰值」，取最後在線、當日取樣與每日紀錄的最大值。直播摘要另行更新，峰值可能較低。
-    </p>}
-    <LiveSortable columns={LIVE_COLUMNS} complete={complete} rowClassName={table.row} tableClassName={`${table.nowrap} w-full [&_td]:py-1 [&_td]:align-middle`} rows={rows.map((row,index)=>({
-        key:row.id,
-        values:{rank:offset+index,current:row.currentViewers,todayPeak:row.todayPeak,trend:trendChange(row),allTimePeak:row.allTimePeak,channel:row.channelTitle||null,tags:row.tags.map(tag=>tag.name).join('、')||null,start:liveStart(row)?Date.parse(liveStart(row)!):null},
-        card:<>
-            {/* One compact row per stream: thumbnail and title first, then the live figures on one line;
-                channel categories and the YouTube link stay on the video page and in the desktop table. */}
-            <div className="flex min-w-0 gap-3">
-              <Link className="relative block w-32 shrink-0 self-start overflow-hidden rounded-md" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false} tabIndex={-1} aria-hidden="true">
-                <VideoThumbnail videoId={row.id} width={128} height={72}/>
-                <span className="absolute left-1 top-1 rounded bg-brand-600 px-1 text-xs font-semibold leading-4 text-white">{String(offset+index+1).padStart(2,'0')}</span>
-              </Link>
-              <div className="min-w-0 flex-1">
-                <span className="sr-only">原始排名 {offset+index+1}</span>
-                <Link className="block min-h-6 whitespace-normal break-words text-[15px] font-medium leading-snug hover:underline [overflow-wrap:anywhere]" href={`/videos/${encodeURIComponent(row.id)}`} prefetch={false}>{row.title||"直播標題尚未取得"}</Link>
-                <div className="mt-1 min-w-0 text-xs text-zinc-600 dark:text-zinc-400 [&_a]:min-h-6"><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar}/></div>
-              </div>
-            </div>
-            <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
-              <dl className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">最後觀測在線</dt><dd className="m-0 text-lg font-semibold leading-6 tabular-nums text-zinc-950 dark:text-zinc-50">{count(row.currentViewers)}</dd></div>
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">觀測日峰值</dt><dd className="m-0 text-sm tabular-nums">{count(row.todayPeak)}{row.partialLogEvidence&&<span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">部分取樣</span>}</dd></div>
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">摘要峰值</dt><dd className="m-0 text-sm tabular-nums">{count(row.allTimePeak)}</dd></div>
-              </dl>
-              <div className="shrink-0"><LiveTrend row={row}/></div>
-            </div>
-            {/* Secondary facts on one quiet wrapped line, so every observation stays on the card without a grid of labels. */}
-            <dl className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
-              <div className="flex gap-1"><dt>開播</dt><dd className="m-0 tabular-nums"><time dateTime={liveStart(row) ?? undefined}>{shortDateTime(liveStart(row))}</time></dd></div>
-              <div className="flex gap-1"><dt>更新時間</dt><dd className="m-0 tabular-nums">{clockTime(row.updatedAt)}</dd></div>
-              <div className="flex min-w-0 gap-1"><dt>頻道分類</dt><dd className="m-0 min-w-0">{row.tags.length?row.tags.map((tag,i)=><Fragment key={tag.id}>{i>0&&'、'}<Link className="underline decoration-zinc-300 underline-offset-2 hover:text-brand-700 dark:decoration-zinc-600" href={`/live/current?tagid=${tag.id}`} prefetch={false}>{tag.name}</Link></Fragment>):'—'}</dd></div>
-              <LiveSourceLink url={row.youtubeUrl}/>
-            </dl>
-          </>,
-        cells:<>
-                            <td className={table.lead}>
-                              {/* The live title identifies the video; channel attribution stays in its own column. */}
-                              <div className={videoLead}>
-                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
-                                <span className={`${table.leadExtra} shrink-0`}><LivePreviewThumb videoId={row.id} title={row.title||row.channelTitle||row.id}/></span>
-                                <Link className={`${liveVideoName} font-medium hover:underline`}
-                                    title={[row.channelTitle, row.title].filter(Boolean).join(" · ") || undefined}
-                                    href={`/videos/${encodeURIComponent(row.id)}`}
-                                >
-                                    {row.title || "直播標題尚未取得"}
-                                </Link>
-                              </div>
-                            </td>
-                            <td className="number">
-                                <strong>{count(row.currentViewers)}</strong>
-                            </td>
-                            <td className="number">{count(row.todayPeak)}{row.partialLogEvidence&&<small className="ml-1.5">部分取樣</small>}</td>
-                            <td><LiveTrend row={row}/></td>
-                            <td className="number">{count(row.allTimePeak)}</td>
-                            <td><ChannelCell id={row.channelId} title={row.channelTitle} avatar={row.channelAvatar} narrow/></td>
-                            <td>{row.tags.length > 0 ? <TagLine tags={row.tags} href={(tag) => `/live/current?tagid=${tag.id}`} twoLines/> : "—"}</td>
-                            <td><small><time dateTime={liveStart(row) ?? undefined} title={`更新於 ${dateTime(row.updatedAt)}`}>{shortDateTime(liveStart(row))}</time></small></td>
-                        </>,
-    }))}/>
-    </>;
 }
 export function TopicCards({
     rows,

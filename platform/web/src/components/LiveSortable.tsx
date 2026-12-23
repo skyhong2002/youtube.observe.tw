@@ -5,7 +5,13 @@ import TableScroller from "./TableScroller";
 
 export type LiveSortValue = number | string | null;
 export interface LiveSortColumn { key: string; label: string; numeric?: boolean; text?: boolean; className?: string; hint?: string }
-export interface LiveSortRow { key: string; values: Record<string, LiveSortValue>; card: ReactNode; cells: ReactNode }
+export interface LiveSortRow {
+    key: string; values: Record<string, LiveSortValue>; card: ReactNode; cells: ReactNode;
+    /** Phone evidence behind a native disclosure. */
+    detail?: { summary: ReactNode; body: ReactNode };
+    /** Values the closed card leaves out, by column key: the chosen sort's value must stay visible. */
+    evidence?: Record<string, ReactNode>;
+}
 export type Sort = { key: string; descending: boolean };
 /** Unknown values stay last in both directions; ties keep the incoming (viewer ranking) order. */
 export function sortLiveRows<T extends Pick<LiveSortRow, "values">>(rows: T[], sort: Sort | null): T[] {
@@ -18,15 +24,8 @@ export function sortLiveRows<T extends Pick<LiveSortRow, "values">>(rows: T[], s
     }).map(({ row }) => row);
 }
 
-// LiveTable supplies the same server-rendered card for every sorting mode.
-// Only the metrics list is nested in a div. Its first value gets its own
-// line above the two peaks, leaving the sample window beside the comparison.
-const phoneCard = [
-    "min-w-0 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900",
-    "[&>div>dl>div:first-child]:flex [&>div>dl>div:first-child]:basis-full [&>div>dl>div:first-child]:flex-wrap [&>div>dl>div:first-child]:items-baseline [&>div>dl>div:first-child]:gap-x-2",
-    "[&>div>dl>div:first-child>dt]:text-sm [&>div>dl>div:first-child>dd]:text-xl [&>div>dl_dd]:[overflow-wrap:anywhere]",
-    "[&>div>dl+div]:max-w-[40%] [&>div>dl+div]:[overflow-wrap:anywhere] [&>div>dl+div]:before:block [&>div>dl+div]:before:text-xs [&>div>dl+div]:before:text-(--muted) [&>div>dl+div]:before:content-['最近取樣']",
-].join(" ");
+/** What a closed phone card adds for the chosen sort; metrics it already leads with add nothing. */
+export const sortEvidence = (row: Pick<LiveSortRow, "evidence">, sort: Sort | null) => (sort && row.evidence?.[sort.key]) || null;
 
 /** Sorts the listed live rows in the browser, as the legacy DataTables did; `complete` loads every
  * remaining row before a custom sort. */
@@ -45,7 +44,7 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
         : columns.find(column=>column.key===selected)?.text ? (descending?"反序":"正序")
         : descending?"高到低":"低到高";
     return <>
-        <div className="mb-3 flex items-center gap-2 text-sm sm:hidden">
+        <div className="live-sort mb-2 flex items-center gap-2 text-sm sm:hidden">
             <label className="flex min-w-0 flex-1 items-center gap-2">排序
                 <select className="min-h-11 min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" value={selected}
                     onChange={(event) => event.target.value==="current" ? setSort(null) : choose(event.target.value)}>
@@ -60,15 +59,24 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
         </div>
         {sort && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">編號保留最後觀測在線的原始名次。</p>}
         {sort && complete && <LoadAll href={complete}/>}
-        <ul aria-label="直播觀測清單" className="m-0 list-none space-y-3 p-0 sm:hidden">
-            {ordered.map((row) => <li key={row.key} className={phoneCard}>{row.card}</li>)}
+        <ul aria-label="直播觀測清單" className="m-0 list-none space-y-2 p-0 sm:hidden">
+            {ordered.map((row) => <li key={row.key} className="min-w-0 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+                {row.card}
+                {sortEvidence(row, sort) && <div className="mt-2 border-l-2 border-brand-600 pl-2 text-sm tabular-nums">{sortEvidence(row, sort)}</div>}
+                {row.detail && <details className="group/detail mt-2 border-t border-zinc-200 dark:border-zinc-800">
+                    <summary className="-mb-3 flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] text-zinc-700 group-open/detail:mb-0 dark:text-zinc-300 [&::-webkit-details-marker]:hidden">
+                        {row.detail.summary}<span aria-hidden="true" className="shrink-0 group-open/detail:rotate-180">▾</span>
+                    </summary>
+                    {row.detail.body}
+                </details>}
+            </li>)}
         </ul>
         <TableScroller label="直播觀測表，可左右捲動" className="hidden sm:block">
         <table className={tableClassName+" [&_td.number>strong]:text-base"}>
             <thead>
                 <tr>
                     {columns.map((item) => <th key={item.key} className={item.className} aria-sort={sort?.key === item.key ? (sort.descending ? "descending" : "ascending") : undefined}>
-                        <button type="button" title={item.hint} onClick={() => choose(item.key)} className={`relative cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100 ${sort?.key === item.key ? "text-zinc-900 dark:text-zinc-100" : ""}`}>
+                        <button type="button" title={item.hint} onClick={() => choose(item.key)} className={`live-sort-heading relative cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100 ${sort?.key === item.key ? "text-zinc-900 dark:text-zinc-100" : ""}`}>
                             {/* The arrow sits in the cell padding so sortable headers keep the table's widths. */}
                             {item.label}<span aria-hidden="true" className={`absolute top-1/2 -translate-y-1/2 text-[9px] ${item.numeric ? "-left-2.5" : "-right-2.5"} ${sort?.key === item.key ? "" : "opacity-40"}`}>{arrow(item.key)}</span>
                         </button>

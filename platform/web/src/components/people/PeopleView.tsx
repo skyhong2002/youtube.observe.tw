@@ -33,7 +33,7 @@ function Coverage({coverage: c}: {coverage: PeopleCoverage}) {
     if (!c.observedDays) return c.withheldSources > 0 ? <p role="status" className="mt-3 text-sm text-amber-800 dark:text-amber-300">
         {count(c.withheldSources)} 筆分析尚未發布或無法讀取，暫不顯示。
     </p> : null;
-    return <p role="status" className={"mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums "+minor}>
+    return <p role="status" className={"mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums max-sm:text-[13px] sm:mt-3 sm:gap-x-3 "+minor}>
         <span>{c.from === c.to ? c.to : c.from+" 至 "+c.to}</span>
         <span>已分析 {count(c.observedDays)} / {count(c.days)} 天 · {count(c.channels)} 個頻道</span>
         {partial && <span className="text-amber-800 dark:text-amber-300">
@@ -171,12 +171,12 @@ export function PeopleView({data, meta, search, pictures, portrait, window}: {wi
         <Heading title={profile ? <span className="flex items-center gap-3">
             <PersonAvatar name={data.name} src={portrait?.image ?? undefined} size={48}/>{data.name}
         </span> : "人物動向"} meta={meta}
-            lead={profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"}/>
+            lead={<span className="max-sm:hidden">{profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"}</span>}/>
         <DataNotice meta={meta}/>
         <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <RangePicker path={path} search={search} days={data.coverage.days} date={data.coverage.to}/>
         <Coverage coverage={data.coverage}/>
-        {profile ? <PersonDetail data={data} search={search} window={window}/> : <section id="ranking" className="mt-5 scroll-mt-24">
+        {profile ? <PersonDetail data={data} search={search} window={window}/> : <section id="ranking" className="mt-2 scroll-mt-24 sm:mt-5">
             <PeopleRanking window={window} data={data} search={search} pictures={pictures}/>
             <Pages data={data} path={path} search={search} anchor="ranking"/>
         </section>}

@@ -150,6 +150,40 @@ test('empty mayor windows offer dated queries anchored to the chart, retaining m
  assert.doesNotMatch(people,/<article|0\.0%|—/);
 });
 
+test('a checked 56-day miss leads with 30 untouched dates, then the four new dates in the 90-day expansion',()=>{
+ const points=Array.from({length:30},(_,i)=>({time:new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10),value:null}));
+ const search={from:'2026-09-11',to:'2026-10-10',days:'7',today:'1',offset:'10',limit:'8',type:'tags_video'};
+ const props={city:'taipei',view:'share' as const,part:'chart' as const,search,series:[{name:'甲',unit:'影片引用',points}]};
+ const check={from:'2026-07-17',to:'2026-09-10'};
+ const html=renderToStaticMarkup(createElement(MayorShare,{...props,checked:{...check,note:'已核對 56 天，七日趨勢有值 0 筆。',empty:true}}));
+ const nav=html.match(/<nav aria-label="改查其他期間".*?<\/nav>/s)![0];
+ const links=[...nav.matchAll(/href="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll('&amp;','&'),'https://example.test'));
+ assert.deepEqual(links.map(l=>l.pathname),['/mayor/cities/taipei','/mayor/cities/taipei']);
+ assert.deepEqual(links.map(l=>Object.fromEntries(l.searchParams)),[
+  {type:'tags_video',view:'share',limit:'8',from:'2026-06-17',to:'2026-07-16'},
+  {type:'tags_video',view:'share',limit:'8',from:'2026-07-13',to:'2026-10-10'},
+ ]);
+ assert.match(html,/已核對 56 天.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
+ assert.doesNotMatch(html,/重新查詢|有七日趨勢值/);
+ const form=renderToStaticMarkup(createElement(MayorSwitcher,{...props,from:search.from,to:search.to}));
+ assert.match(form,/自訂日期範圍.*name="type" value="tags_video".*name="view" value="share".*value="2026-09-11".*value="2026-10-10"/s);
+ for(const evidence of [undefined,'甲 0 影片引用']){
+  const note=evidence?'已核對，1 天有值。':'查詢逾時，無法確認。';
+  const result=renderToStaticMarkup(createElement(MayorShare,{...props,checked:{...check,note,evidence}}));
+  assert.match(result,/from=2026-07-17&amp;to=2026-09-10.*試查更早期間.*試查 90 天/s);
+  assert.ok(result.indexOf(evidence??'重新查詢')>result.indexOf(note));
+  assert.doesNotMatch(result,/七日趨勢有值 0 筆/);
+ }
+});
+
+test('the unchecked counts follow the actual date boundaries across leap day and custom periods',()=>{
+ const points=Array.from({length:35},(_,i)=>({time:new Date(Date.UTC(2024,2,1+i)).toISOString().slice(0,10),value:null}));
+ const html=renderToStaticMarkup(createElement(MayorShare,{city:'taipei',part:'chart',view:'raw',search:{view:'share'},
+  series:[{name:'甲',unit:'重要度',points}],checked:{from:'2024-01-31',to:'2024-02-29',empty:true,note:'已核對 30 天。'}}));
+ assert.match(html,/type=tags_result&amp;from=2023-12-27&amp;to=2024-01-30.*35 天全未查.*試查 90 天 · 含未查日期 25 天/s);
+ assert.doesNotMatch(html,/view=share/);
+});
+
 test('a single city day can move in both directions across leap day without losing the metric or share mode',()=>{
  const html=renderToStaticMarkup(createElement(MayorSwitcher,{city:'taipei',view:'share',from:'2024-03-01',to:'2024-03-01',
   search:{type:'tags_result',from:'2024-03-01',to:'2024-03-01'}}));

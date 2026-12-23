@@ -30,9 +30,13 @@ export function LiveHeading({title,...time}:ObservationTime & {title:string}) {
     return <>{age ? '直播觀測紀錄' : title}</>;
 }
 
-export function ObservationAge({stamp, requestedAt}:ObservationTime) {
+/** `brief` is for a page whose heading and rows already print the observation time. */
+export function ObservationAge({stamp, requestedAt, brief=false}:ObservationTime & {brief?:boolean}) {
     const age=useObservationAge({stamp,requestedAt});
     if (!age) return null;
+    if (brief) return <p role="status" className="my-1.5 border-l-2 border-amber-500 pl-2 text-[13px] leading-normal text-amber-900 sm:my-2 sm:pl-3 sm:text-sm dark:text-amber-200">
+        {stamp && Number.isFinite(Date.parse(stamp)) ? <>觀測已過期 · {age}。僅供回顧，無法確認仍在直播</> : age}
+    </p>;
     return <p role="status" className="my-2 border-l-2 border-amber-500 pl-3 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
         {stamp && Number.isFinite(Date.parse(stamp))
             ? <>觀測已過期 · {age}（{dateTime(stamp)}）。僅供回顧，無法確認現在是否仍在直播。</>
