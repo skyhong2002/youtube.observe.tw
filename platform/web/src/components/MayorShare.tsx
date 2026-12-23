@@ -5,12 +5,14 @@ import {queryString} from '@/lib/query-string';
 import {useSearchParams} from 'next/navigation';
 import {mayorView,type View} from '@/lib/mayor-view';
 import {cities} from '../../../shared/city-definitions';
-import {MayorTrend} from './MayorTrend';
+import {CodeBadge,MayorTrend} from './MayorTrend';
+import {cardDay,trendCode,type TrendSeries} from './mayor-trend';
+import {useSelectedDay} from './mayor-selected-day';
 import {count,share as shareNumber} from '@/lib/format';
 import {reportStyle as ui} from '@/lib/report-styles';
 import type {otherCity} from '@/lib/report-recovery';
 import type {ChartPoint} from './Charts';
-import {coverageLabel,coverageTag,incompleteCoverageNote,mayorCoverage} from '@/lib/bucket-coverage';
+import {coverageLabel,coverageTag,incompleteCoverageNote,mayorCoverage,type BucketCoverage} from '@/lib/bucket-coverage';
 
 /** Bloc colours follow the Laravel mayor page palette (KMT blue, DPP green, TPP cyan, others purple). */
 const BLOC_COLORS:Record<string,string>={blue:'#2563eb',green:'#16a34a',white:'#0891b2',other:'#7c3aed'};
@@ -48,17 +50,14 @@ export function MayorShareLive(props:ShareProps){return <MayorShare {...props} v
 export function MayorShare({part,city,series,search,rows,view,checked}:ShareProps&{view:View}){
  const blocs=cities[city]?.candidates??{},others=Object.keys(blocs).filter(name=>blocs[name]==='other'),color=(name:string,index:number)=>blocs[name]==='other'?OTHER_COLORS[others.indexOf(name)%OTHER_COLORS.length]!:BLOC_COLORS[blocs[name]??'']??FALLBACK[index%FALLBACK.length];
  const shares=mayorShares(series),dates=shares[0]?.points.map(p=>p.time)??[],coverage=mayorCoverage(rows,dates);
- // Latest date on which any candidate has a share; a missing candidate there stays —.
- const lastIndex=(()=>{for(let i=dates.length-1;i>=0;i--)if(shares.some(s=>s.points[i]?.value!==null))return i;return -1;})();
- const last=lastIndex<0?undefined:{index:lastIndex},one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;};
- const lastCoverage=last?coverage[last.index]:undefined;
+ const one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;};
  // 原始量 is the default; 占比 is kept in the URL (view=share) so city, period and metric links carry it.
  // The choice lives in the URL; replaceState updates it (and useSearchParams) at once, without a server round trip,
  // so the city, period and metric links carry it before the user can click them.
  const pickView=(next:'share'|'raw')=>{const query=new URLSearchParams(window.location.search);if(next==='share')query.set('view','share');else query.delete('view');const text=query.toString();window.history.replaceState(null,'',`${window.location.pathname}${text?'?'+text:''}`);};
  const unit=series[0]?.unit??'',raw=view==='raw';
  const rawObserved=series.some(s=>s.points.some(p=>finite(p.value)));
- const observed=raw?rawObserved:Boolean(last);
+ const observed=raw?rawObserved:shares.some(s=>s.points.some(p=>p.value!==null));
  const metric=METRICS.find(([,label])=>label===unit)?.[0]??one('type');
  const query={...search,type:metric,view:view==='share'?'share':undefined};
  if(!dates.length)return null;
@@ -71,8 +70,9 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  const start=wider?mayorDay(end,1-wider):undefined;
  const previousAnchor=checked&&dates.length<=30?checked.from:dates[0];
  const previousStart=mayorDay(previousAnchor,-dates.length),previousEnd=mayorDay(previousAnchor,-1);
+ const people=series.map((s,i):TrendSeries=>({name:s.name,color:color(s.name,i),raw:dates.map((time,k)=>({time,value:s.points[k]?.value??null})),share:shares[i]!.points}));
  if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
-   <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="text-sm font-normal text-zinc-500">{period}</span></h2>
+   <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="inline-block text-sm font-normal text-zinc-600 dark:text-zinc-300">{period}</span></h2>
     {rawObserved&&<div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 max-sm:min-h-10 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div>}</div>
     {!rawObserved&&<div className="space-y-2 py-2 text-sm">
      <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
@@ -102,7 +102,7 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
     <button type="button" className={ui.button} onClick={()=>pickView('raw')}>查看已有的原始量</button>
    </div>:<MayorTrend view={view} unit={unit} dates={dates} coverage={coverage}
     label={`候選人${raw?unit:'媒體聲量占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`}
-    series={series.map((s,i)=>({name:s.name,color:color(s.name,i),raw:dates.map((time,k)=>({time,value:s.points[k]?.value??null})),share:shares[i]!.points}))}/>}
+    series={people}/>}
   </figure>;
  const personHref=(name:string)=>`/mayor/cities/${encodeURIComponent(city)}/people/${encodeURIComponent(name)}`;
  // The keyword comparison accepts at most 90 inclusive days. Make a shorter
@@ -122,17 +122,35 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
     <Link className={cardAction} href={trendHref(s.name)} prefetch={false} aria-label={s.name+trendLabel}>{trendLabel}</Link>
    </li>)}</ul>
  </section>;
+ return <MayorCards people={people} dates={dates} coverage={coverage} view={view} unit={unit} trendLabel={trendLabel} trendHref={trendHref}
+  personHref={(name,day)=>personHref(name)+(day||dates.length===1?'/days/'+(day??end):'')+queryString({type:metric})}/>;
+}
+
+type CardsProps={people:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;trendLabel:string;trendHref:(name:string)=>string;personHref:(name:string,day?:string)=>string};
+/** The cards follow the chart's selected date. Each card also states its date and line code, since on
+ * a phone it is read alone, far from both the chart and the line above the cards. */
+function MayorCards({people,dates,coverage,view,unit,trendLabel,trendHref,personHref}:CardsProps){
+ const {index,newest,linked,standing}=cardDay(dates,people,view,useSelectedDay()),date=dates[index],covered=coverage[index];
+ const full=covered?.status==='complete'||covered?.status==='provisional',comparable=people.some(p=>finite(p.share[index]?.value));
  return <section className="space-y-3" aria-label="候選人媒體聲量占比">
-  <p role="status" className={`inline-flex rounded-full px-2.5 py-0.5 text-xs ${lastCoverage?.status==='complete'||lastCoverage?.status==='provisional'?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>{last?<>本期最新 {dates[last.index]} 人選占比 · {coverageLabel(lastCoverage)}</>:'本期沒有一天具備所有人選的數值。下方「—」表示無法選定占比日。'}</p>
-  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{series.map((s,i)=>{
-   const person=personHref(s.name)+(dates.length===1?'/days/'+end:'')+queryString({type:metric});
-   return <article key={s.name} className={ui.panel+' space-y-3'}>
-    <div className="flex items-center justify-between"><Link className="font-semibold hover:underline" href={person}>{s.name}</Link><span className="size-2.5 rounded-full" style={{background:color(s.name,i)}} aria-hidden="true"/></div>
-    <div className="grid grid-cols-2 gap-2"><div><strong className="block text-lg tabular-nums">{share(last?shares[i].points[last.index].value:null)}</strong><small className="text-xs text-zinc-500">媒體聲量占比{lastCoverage && coverageTag(lastCoverage)}</small></div>
-     <div><strong className="block text-lg tabular-nums">{last&&s.points[last.index]?.value!==null&&s.points[last.index]?.value!==undefined?count(s.points[last.index].value!):'—'}</strong><small className="text-xs text-zinc-500">近 7 日{s.unit}</small></div></div>
-    <div className="flex flex-wrap gap-2 text-sm"><Link className={cardAction} href={person}>每日儀表板</Link>
-     <Link className={cardAction} href={trendHref(s.name)}>{trendLabel}</Link></div>
-   </article>;})}</div>
+  {/* Not a live region: the chart's own status already announces each date change. */}
+  <p className={`w-fit max-w-full rounded-lg px-2.5 py-1 text-xs leading-5 tabular-nums ${full?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>
+   <strong className="font-semibold">{standing} {date} 人選占比</strong> · {coverageLabel(covered)}
+   {!comparable&&'。缺少部分人選的數值，無法計算占比'}
+   {index!==newest&&<span className="block">本期最新為 {dates[newest]}{linked&&'，可在上方趨勢圖改選日期'}。</span>}
+  </p>
+  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{people.map((p,i)=>
+   <article key={p.name} className={ui.panel+' space-y-3'}>
+    <div>
+     <div className="flex items-start gap-2"><CodeBadge code={trendCode(i)} color={p.color}/><span className="sr-only">圖上代號 {trendCode(i)}</span>
+      <Link className="min-w-0 font-semibold [overflow-wrap:anywhere] hover:underline" href={personHref(p.name)}>{p.name}</Link></div>
+     <p className="mt-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-300">資料日 {date}（{standing}）</p>
+    </div>
+    <div className="grid grid-cols-2 gap-2"><div className="min-w-0"><strong className="block text-lg tabular-nums">{share(p.share[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">媒體聲量占比{covered&&coverageTag(covered)}</small></div>
+     <div className="min-w-0"><strong className="block text-lg tabular-nums [overflow-wrap:anywhere]">{count(p.raw[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">截至當日 7 天{unit}</small></div></div>
+    <div className="flex flex-wrap gap-2 text-sm"><Link className={cardAction} href={personHref(p.name,date)}>每日儀表板</Link>
+     <Link className={cardAction} href={trendHref(p.name)}>{trendLabel}</Link></div>
+   </article>)}</div>
  </section>;
 }
 

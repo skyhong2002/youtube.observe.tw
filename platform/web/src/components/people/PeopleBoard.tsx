@@ -36,6 +36,12 @@ export async function PeopleBoard({apiPath, search, title, path}: {
         const view=await defaultWindow(api,apiPath,search,{data,meta});
         return <PeopleView {...view} pictures={pictures}/>;
     }
-    const portrait = "name" in data ? await profilePicture(data.name) : undefined;
-    return <PeopleView data={data} meta={meta} search={search} pictures={pictures} portrait={portrait}/>;
+    if ("name" in data) {
+        const [view,portrait]=await Promise.all([
+            defaultWindow(api,apiPath,search,{data,meta}),
+            profilePicture(data.name),
+        ]);
+        return <PeopleView {...view} portrait={portrait}/>;
+    }
+    return <PeopleView data={data} meta={meta} search={search} pictures={pictures}/>;
 }

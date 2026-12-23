@@ -32,7 +32,7 @@ test('empty keyword states stay distinct and truthful',()=>{
  assert.match(message(summary({status:'not-synchronized',rows:[row(1)]}))??'',/尚未同步/);
  assert.match(message(summary({sourceVideos:0,freshVideos:0}))??'',/過去24小時尚無收錄的發布影片/);
  assert.match(message(summary({sourceVideos:5,freshVideos:0}))??'',/收錄 5 支影片，尚無完成比對/);
- assert.match(message(summary({sourceVideos:5,freshVideos:4}))??'',/已完成比對 4 支影片，尚未出現共同詞彙/);
+ assert.match(message(summary({sourceVideos:5,freshVideos:4}))??'',/已完成比對 4 支影片，沒有符合排行條件的共同詞彙/);
  assert.match(message(summary({sourceVideos:null,freshVideos:null}))??'',/尚無可確認/);
  // Video-only surface: no article/news wording in any empty state.
  for(const s of [null,summary({status:'unavailable'}),summary({status:'not-synchronized'}),summary({sourceVideos:0}),summary({freshVideos:0}),summary()])assert.doesNotMatch(homeKeywordState(s,'week').message??'',/文章|新聞|篇/);

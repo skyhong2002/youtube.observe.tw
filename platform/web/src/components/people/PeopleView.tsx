@@ -81,7 +81,7 @@ function PersonSummary({data}: {data: PersonReport}) {
     </div>;
 }
 
-function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
+function PersonDetail({data, search, window}: {data: PersonReport; search: Search; window?:DefaultWindow}) {
     const path = personPath(data.name);
     const range = rangeOf(data.coverage);
     const channelId = first(search.channelId);
@@ -109,7 +109,7 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
         </li>;
     };
 
-    if (!data.events) return <ObservationEmpty title="這段期間尚無相關事件" path={path} search={search}
+    if (!data.events) return <ObservationEmpty checked={window?.checked} title="這段期間尚無相關事件" path={path} search={search}
         coverage={data.coverage} source={{kind: "person", name: data.name}}>
         {channelId && <Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={`/channels/${channelId}/ai/days`}>查閱頻道每日分析 →</Link>}
     </ObservationEmpty>;
@@ -176,7 +176,7 @@ export function PeopleView({data, meta, search, pictures, portrait, window}: {wi
         <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <RangePicker path={path} search={search} days={data.coverage.days} date={data.coverage.to}/>
         <Coverage coverage={data.coverage}/>
-        {profile ? <PersonDetail data={data} search={search}/> : <section id="ranking" className="mt-5 scroll-mt-24">
+        {profile ? <PersonDetail data={data} search={search} window={window}/> : <section id="ranking" className="mt-5 scroll-mt-24">
             <PeopleRanking window={window} data={data} search={search} pictures={pictures}/>
             <Pages data={data} path={path} search={search} anchor="ranking"/>
         </section>}

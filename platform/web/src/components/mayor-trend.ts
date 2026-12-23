@@ -38,6 +38,13 @@ export function latestIndex(series:readonly TrendSeries[],view:View){
  for(let i=(series[0]?.raw.length??0)-1;i>=0;i--)if(series.some(s=>at(s[view],i)!==null))return i;
  return -1;
 }
+/** The date the candidate cards show: the chart's own date when it has one in this period, else the
+ * date the chart opens on. `standing` names it, so an older date never passes for the newest. */
+export function cardDay(dates:readonly string[],series:readonly TrendSeries[],view:View,chart?:string){
+ const newest=latestIndex(series,'raw'),comparable=latestIndex(series,'share'),picked=chart?dates.indexOf(chart):-1;
+ const index=picked>=0?picked:view==='share'&&comparable>=0?comparable:newest;
+ return {index,newest,linked:picked>=0,standing:index===newest?'本期最新':index===comparable?'本期最新可算占比日':'選定日'};
+}
 /** The day a reading is compared with: the reader's choice, else seven days earlier (two windows
  * that share no day), else the first day of the period. Never the selected day itself. */
 export function baselineIndex(dates:readonly string[],selected:number,chosen?:string){

@@ -3,7 +3,8 @@ import type {ReportData} from "./report-contract";
 import {count} from "./format";
 import {queryString} from "./query-string";
 import {RECOVERY_BUDGET_MS, type ReadApi} from "../components/people/observation-recovery";
-import {mayorDay as shift} from "../components/mayor-dates";
+import {cityWindow, mayorDay as shift} from "../components/mayor-dates";
+import {decodeReportSegments} from "./routes";
 
 type Report = ApiResponse<ReportData>;
 type Coverage = ReportMeta["coverage"];
@@ -15,7 +16,15 @@ const day = (date:unknown):date is string => typeof date==="string" && shift(dat
 const period = (from:string,to:string) => from===to ? to : from+" 至 "+to;
 
 // The gateway allows 15 s including the primary read (up to 12 s). No retries.
-// A page makes one optional read, or two in parallel for distinct live reports.
+// A second window is only useful after a verified miss. Share one deadline
+// across both reads and skip the follow-up when little time remains.
+function followUpTime(budget:number) {
+    const end=performance.now()+budget;
+    return () => {
+        const left=Math.floor(end-performance.now());
+        return left>=500 ? left : 0;
+    };
+}
 async function probe(read:ReadApi,path:string,search:Search,budget=RECOVERY_BUDGET_MS) {
     let timer:ReturnType<typeof setTimeout>|undefined;
     try {
@@ -79,35 +88,64 @@ function matches(c:Coverage,from:string,to:string) {
     return c.from===from && c.to===to;
 }
 
-export async function otherRanking(read:ReadApi,path:string,search:Search,data:ReportData) {
+export async function otherRanking(read:ReadApi,path:string,search:Search,data:ReportData,budget=RECOVERY_BUDGET_MS):Promise<Alternative|undefined> {
     const first=dateAxis(data)?.[0]?.date;
     if (!day(first)) return;
-    const from=shift(first,-14), to=shift(first,-1);
-    if (!from || !to) return;
+    const remaining=followUpTime(budget);
+    const from=shift(first,-14), to=shift(first,-1), start=shift(first,-30),end=shift(first,-15);
+    if (!from || !to || !start || !end) return;
+    const nearby=await rankingWindow(read,path,search,data,from,to,14,budget);
+    if (!nearby.empty) return nearby;
+    const left=remaining();
+    if (!path.startsWith("/keywords/") || !nearby.missing || !left)
+        return {href:path+queryString(rangeQuery(search,start,end)),range:period(start,end),note:nearby.note,unchecked:true};
+    const older=await rankingWindow(read,path,search,data,start,end,16,left);
+    const note=older.missing
+        ? `已核對 ${period(start,to)}，前 30 天都沒有可用的詞彙排行。可在「篩選條件」自訂日期。`
+        : older.evidence ? older.note+nearby.note : nearby.note+older.note;
+    const earlier=shift(first,-60),until=shift(first,-31);
+    if (older.empty && earlier && until)
+        return {href:path+queryString(rangeQuery(search,earlier,until)),range:period(earlier,until),note,unchecked:true};
+    return {...older,note};
+}
+
+async function rankingWindow(read:ReadApi,path:string,search:Search,data:ReportData,from:string,to:string,days:number,
+    budget:number):Promise<Alternative & {empty?:boolean; missing?:boolean}> {
     const query=rangeQuery(search,from,to);
-    const found=await probe(read,path.slice(1),{...query,limit:"1"});
+    const found=await probe(read,path.slice(1),{...query,limit:"1"},budget);
     // A date with totals but no ranked terms is not evidence of a ranking.
     // Keep the whole checked range because the divisor and even the source
     // (published cache vs. computed evidence) can change with the boundaries.
     const axis=found && dateAxis(found.data), row=found?.data.rows[0];
     const range=period(from,to), href=path+queryString(query);
     const ranks=found && matrix(found.data);
-    if (found && ranks && axis?.length===14 && axis.every((d,i)=>d.date===shift(from,i) &&
+    const diff=field(data,"diff"),type=field(data,"type");
+    if (found && ranks && axis?.length===days && axis.every((d,i)=>d.date===shift(from,i) &&
         ["available","unavailable","withheld","malformed-terms"].includes(String(d.status))) &&
-        field(found.data,"type")===field(data,"type") && field(found.data,"diff")===field(data,"diff")) {
+        type && field(found.data,"type")===type && (diff==="1" || diff==="0") && field(found.data,"diff")===diff) {
         const available=axis.filter(d=>d.status==="available");
-        const note=`已核對 ${range}，14 天中 ${available.length} 天有詞彙資料，排行共 ${count(found.data.total)} 筆。`;
+        const note=`已核對 ${range}，${days} 天中 ${available.length} 天有詞彙資料，排行共 ${count(found.data.total)} 筆。`;
         const date=row?.date;
         if (row && day(date) && finite(row.dailyValue) && typeof row.term==="string" && row.term.trim()
             && available.some(d=>d.date===date) && ranks.some(rank=>{
                 const cell=rank[date];
                 return cell && typeof cell==="object" && cell.value===row.term;
             })) {
-            return {href,range,note,evidence:`${date} 有詞彙排名 · ${row.term} 原值 ${count(row.dailyValue)}`};
+            // The single detail row is the earliest hit. Only the full matrix
+            // can identify a later ranked day. Don't transfer the row's value.
+            const latest=available.map(d=>d.date).findLast(key=>day(key) && ranks.some(rank=>{
+                const cell=rank[key];
+                return cell && typeof cell==="object" && typeof cell.value==="string" && cell.value.trim();
+            }));
+            const evidence=day(latest) && latest>date ? `期間最後排名日 ${latest}` :
+                `${date} 有詞彙排名 · ${row.term} 原值 ${count(row.dailyValue)}`;
+            // Pin the verified mode so a sparse result won't open in another order.
+            const target=path.startsWith("/keywords/") && search.diff===undefined
+                ? path+queryString({...query,diff}) : href;
+            return {href:target,range,note,evidence};
         }
-        const start=shift(first,-30),end=shift(from,-1);
-        if (!ranks.length && found.data.total===0 && start && end)
-            return {href:path+queryString(rangeQuery(search,start,end)),range:period(start,end),note,unchecked:true};
+        if (!ranks.length && found.data.total===0)
+            return {href:"",range,note,empty:true,missing:axis.every(d=>d.status==="unavailable")};
     }
     return {href,range,note:unconfirmed(found,range)};
 }
@@ -224,20 +262,41 @@ export async function otherGroup(read:ReadApi,path:string,search:Search,coverage
     return {range,href,...check};
 }
 
-export async function otherCity(read:ReadApi,city:string,search:Search,data:ReportData) {
-    const first=data.series?.[0]?.points[0]?.time, type=field(data,"type");
-    if (!day(first) || !type) return;
-    const from=shift(first,-30),to=shift(first,-1);
-    if (!from || !to) return;
+type CityCheck = {city:string;type:string;from:string;to:string;days:number;budget:number} &
+    ({person:string;unit?:string} | {expected:ReportData["series"]});
+async function cityCheck(read:ReadApi,search:Search,check:CityCheck):Promise<RangeCheck> {
+    const {city,type,from,to,days,budget}=check;
     const found=await probe(read,"mayor/cities/"+encodeURIComponent(city),
-        {...rangeQuery(search,from,to),city:undefined,type,limit:"1"});
-    const check=found && matches(found.meta.coverage,from,to) && found.meta.coverage.metric===type
-        ? trendCheck(found.data,from,to,30,data.series)
-        : {note:unconfirmed(found,period(from,to))};
+        {...rangeQuery(search,from,to),city:undefined,type,limit:"1"},budget);
+    if (!found || !matches(found.meta.coverage,from,to) || found.meta.coverage.metric!==type ||
+        field(found.data,"type")!==type) return {note:unconfirmed(found,period(from,to))};
+    // Only the named person's own series can establish their seven-day value.
+    // A city trend never establishes a daily observation or a video count.
+    if ("person" in check) {
+        const series=found.data.series?.filter(s=>s.name===check.person);
+        if (series?.length!==1 || !series[0].unit || (check.unit && series[0].unit!==check.unit))
+            return {note:`${period(from,to)} 縣市趨勢未能核對此人與度量。`};
+        return trendCheck({...found.data,series},from,to,days,series);
+    }
+    return trendCheck(found.data,from,to,days,check.expected);
+}
+
+export async function otherCity(read:ReadApi,city:string,search:Search,data:ReportData) {
+    const points=data.series?.[0]?.points, first=points?.[0]?.time, type=field(data,"type");
+    if (!points || !day(first) || !type) return;
+    // For trends up to a month check eight weeks in one read. Leave unqueried
+    // dates in the 90-day shortcut. Single-day and longer views retain the
+    // 30-day check so their previous-period links do not repeat a known miss.
+    const days=points.length>1 && points.length<=30 ? 56 : 30;
+    const from=shift(first,-days),to=shift(first,-1);
+    if (!from || !to) return;
+    const check=await cityCheck(read,search,{city,type,from,to,days,expected:data.series,budget:RECOVERY_BUDGET_MS});
     return {from,to,...check};
 }
 
-export async function otherCandidate(read:ReadApi,path:string,search:Search,data:ReportData):Promise<Alternative|undefined> {
+export type CandidateAlternative=Alternative & {checkedDate?:string; city?:boolean};
+export async function otherCandidate(read:ReadApi,path:string,search:Search,data:ReportData,
+    budget=RECOVERY_BUDGET_MS):Promise<CandidateAlternative|undefined> {
     const person=path.replace(/\/days\/\d{4}-\d{2}-\d{2}$/,"");
     const date=field(data,"date"),type=field(data,"type");
     if (!day(date) || !type) return;
@@ -247,22 +306,39 @@ export async function otherCandidate(read:ReadApi,path:string,search:Search,data
     const week=shift(date,-7);
     if (!week) return;
     const target=person!==path || search.date || search.today ? person : person+"/days/"+week;
-    const found=await probe(read,target.slice(1),{...query,limit:"1"});
+    const remaining=followUpTime(budget);
+    const found=await probe(read,target.slice(1),{...query,limit:"1"},budget);
     const actual=found && field(found.data,"date");
     const range=target===person?"人物預設日期":week;
     if (!found || !day(actual) || field(found.data,"type")!==type || found.meta.coverage.metric!==type ||
         found.meta.coverage.date!==actual || (target!==person && actual!==week))
-        return {href:target+queryString(query),range,note:unconfirmed(found,range)};
+        return {href:target===person?target+queryString(query):"",range,note:unconfirmed(found,range)};
     const metric=(label:string)=>found.data.metrics?.find(m=>m.label===label)?.value;
     const daily=metric("已觀測單日量"),rolling=metric("七日已觀測原始量"),videos=metric("本頁來源影片");
     const evidence=finite(daily)?"有單日觀測 "+count(daily):
         finite(rolling)?"有七日觀測 "+count(rolling):
         finite(videos) && videos>0?"有來源影片 "+count(videos)+" 部":undefined;
     const href=person+"/days/"+actual+queryString(query);
-    const note=`已核對${target===person?"人物預設日":"上週同日"} ${actual}，共 ${found.data.total} 筆明細。`;
-    if (actual===date) return {range:actual,href:"",note:note+"與本頁同日，未另查其他單日報表。"};
-    if (evidence) return {range:actual,href,evidence,note};
-    if (daily===null && rolling===null && videos===0)
-        return {range:actual,href:"",note:note+`單日與 ${shift(actual,-6)} 至 ${actual} 七日量均無值，來源影片 0 部。`};
-    return {range:actual,href,note:unconfirmed(found,actual)};
+    const anchor=target===person?"人物預設日":"上週同日";
+    const note=`已核對${anchor} ${actual}，共 ${found.data.total} 筆明細。`;
+    if (actual!==date && evidence) return {range:actual,href,evidence,note,checkedDate:actual};
+    if (actual!==date && !(daily===null && rolling===null && videos===0))
+        return {range:actual,href:actual===week?"":href,note:unconfirmed(found,actual)};
+    const checked=actual===date ? note+"與本頁同日，未另查其他單日報表。"
+        : `已核對${anchor} ${actual}，單日與 ${shift(actual,-6)} 至 ${actual} 七日量均無值，來源影片 0 部。`;
+    const result={range:actual,href:"",note:checked,checkedDate:actual};
+    const from=shift(date,-29), left=remaining();
+    if (!left || !from || found.meta.coverage.candidateInConfiguration===false ||
+        (actual===date && found.meta.coverage.candidateInConfiguration!==true)) return result;
+    const parts=decodeReportSegments(person.slice(1).split("/"));
+    if (!parts) return result;
+    const city=parts[2], name=parts[4];
+    const unit=data.filters?.find(f=>f.key==="type")?.options?.find(o=>o.value===type)?.label;
+    const check=await cityCheck(read,query,{city,type,from,to:date,days:30,person:name,unit,budget:left});
+    const earlier=shift(from,-30), end=shift(from,-1);
+    if (check.empty && earlier && end)
+        return {...result,city:true,range:period(earlier,end),href:cityWindow(city,query,earlier,end),
+            note:checked+`已核對 ${period(from,date)} 的縣市趨勢，此人 30 天都缺少七日觀測值。`,unchecked:true};
+    return {...result,city:true,range:period(from,date),href:cityWindow(city,query,from,date),
+        note:checked+check.note,evidence:check.evidence};
 }

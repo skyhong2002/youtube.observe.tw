@@ -193,3 +193,17 @@ test('a historical channel preview must refer to the requested channel',async()=
         assert.equal(result.data.coverage.to,channelId===39?daily.date:coverage.to);
     }
 });
+
+test('a bare person profile can use only its own verified week, never a different name or a filtered request',async()=>{
+    const {defaultWindow}=await import('../components/people/default-window');
+    const empty={data:{...personReport,events:0,total:0,media:[],timeline:[],coverage},meta};
+    const aligned={...personReport,offset:0,coverage:{...personReport.coverage,from:"2026-10-05",to:daily.date}};
+    const path='people/'+encodeURIComponent(personReport.name);
+    for(const data of [aligned,{...aligned,name:"其他人"},{...aligned,timeline:[]},{...aligned,offset:5}]){
+        const fixture=api({"ai/days":daily,[path]:data});
+        const result=await defaultWindow(fixture.read,path,{},empty);
+        assert.equal(result.data,data===aligned?data:empty.data);
+        assert.equal((await defaultWindow(fixture.read,path,{tone:"正面"},empty)).data,empty.data);
+        assert.equal(fixture.calls.length,2);
+    }
+});

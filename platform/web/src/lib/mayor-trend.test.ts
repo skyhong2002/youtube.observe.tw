@@ -3,7 +3,8 @@ import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MayorShare,mayorCoverage,mayorShares} from '../components/MayorShare';
-import {baselineIndex,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,sharedDays,trendAxis,type TrendSeries} from '../components/mayor-trend';
+import {selectedDay} from '../components/mayor-selected-day';
+import {baselineIndex,cardDay,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,sharedDays,trendAxis,type TrendSeries} from '../components/mayor-trend';
 import {init} from './echarts';
 
 const day=(i:number)=>new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10);
@@ -85,8 +86,9 @@ test('change limits name overlap, incomplete sources and still-accumulating date
 
 test('the drawn chart names six lines without colour, marks both dates and maps a tap to its date',()=>{
  const data=build(30);
- for(const width of [260,324,740])for(const view of ['raw','share'] as const){
-  const chart=init(null,undefined,{renderer:'svg',ssr:true,width,height:288});
+ // 160px is the shortest phone chart, 288px the tallest below the desktop layout.
+ for(const [width,height] of [[254,160],[324,219],[324,288],[740,448]] as const)for(const view of ['raw','share'] as const){
+  const chart=init(null,undefined,{renderer:'svg',ssr:true,width,height});
   // An undisposed chart keeps its timer, and so the whole test process, alive after a failure.
   try{
   chart.setOption(optionFor(data,{width,view,baseline:22}) as Parameters<typeof chart.setOption>[0]);
@@ -143,4 +145,58 @@ test('missing share dates explain themselves and keep the raw numbers visible',(
  assert.match(html,/<option value="2026-09-11" selected="">/);
  assert.match(html,/2026-09-12（無法計算）/);assert.match(html,/50\.0%/);
  assert.match(html,/前後變化/);
+});
+
+
+test('the cards read the chart date, or the date the chart opens on, and name how current it is',()=>{
+ // Day 3 has raw values but one person missing (no share); day 4 has nothing.
+ const {dates,series}=build(5,(k,i)=>i===4||(i===3&&k===1)?null:10+i,['甲','乙']);
+ assert.deepEqual(cardDay(dates,series,'raw'),{index:3,newest:3,linked:false,standing:'本期最新'});
+ assert.deepEqual(cardDay(dates,series,'share'),{index:2,newest:3,linked:false,standing:'本期最新可算占比日'});
+ for(const view of ['raw','share'] as const)assert.equal(cardDay(dates,series,view).index,latestIndex(series,view));
+ assert.deepEqual(cardDay(dates,series,'raw',dates[1]),{index:1,newest:3,linked:true,standing:'選定日'});
+ // A day without observations stays selected and empty instead of borrowing another day's numbers.
+ assert.deepEqual(cardDay(dates,series,'raw',dates[4]),{index:4,newest:3,linked:true,standing:'選定日'});
+ // A date from another period is ignored.
+ assert.equal(cardDay(dates,series,'raw','2020-01-01').linked,false);
+ // No date has every person: raw values remain readable without a share.
+ assert.equal(cardDay(dates,build(5,(k)=>k?null:7,['甲','乙']).series,'share').index,4);
+});
+
+test('the shared date notifies its readers once per change and clears when the chart leaves',()=>{
+ let calls=0;const stop=selectedDay.subscribe(()=>{calls++;});
+ try{
+  selectedDay.set('2026-09-15');selectedDay.set('2026-09-15');assert.deepEqual([calls,selectedDay.get()],[1,'2026-09-15']);
+  selectedDay.set(undefined);assert.deepEqual([calls,selectedDay.get()],[2,undefined]);
+ }finally{stop();selectedDay.set(undefined);}
+ selectedDay.set('2026-09-16');selectedDay.set(undefined);assert.equal(calls,2);
+});
+
+test('phones get every exact value for the selected date beside the chart, gaps included',()=>{
+ const people=['甲一','很長的候選人姓名與族名·Longname','丙三','丁四','戊五','己六'];
+ const {api,dates}=build(30,(k,i)=>k===2&&i===29?null:1234560+k*1000+i,people),rows=dates.map(date=>({date,observedBuckets:28}));
+ const html=render({series:api,rows,view:'raw'}),grid=html.match(/data-mayor-values="true">(.*?)<\/div><\/div>/s)![1]!;
+ const cells=[...grid.matchAll(/<button.*?<\/button>/gs)].map(m=>m[0].replace(/<[^>]*>/g,''));
+ assert.equal(cells.length,6);assert.match(grid,/2026-10-10 觀看引用（占比）/);
+ people.forEach((name,k)=>assert.ok(cells[k]!.includes(name)&&cells[k]!.includes('ABCDEF'[k]!),cells[k]));
+ assert.ok(cells[1]!.includes('1,235,589'));
+ // One missing person: that value is a gap and nobody has a share, while other raw values stay.
+ assert.match(cells[2]!,/丙三—（—）$/);assert.match(cells[0]!,/1,234,589（—）$/);
+ // The date control, the chart and the values are neighbours, in that order.
+ const order=['aria-label="選定後一日"','role="img"','data-mayor-values','比較日','<table'].map(mark=>html.indexOf(mark));
+ assert.ok(order.every((at,i)=>at>=0&&(i===0||at>order[i-1]!)),String(order));
+});
+
+test('every candidate card states its own date and line code',()=>{
+ const {api,dates}=build(30),rows=dates.map((date,i)=>({date,observedBuckets:i===29?20:28})),html=render({series:api,rows,part:'candidates'});
+ const cards=[...html.matchAll(/<article.*?<\/article>/gs)].map(m=>m[0]);
+ assert.equal(cards.length,6);
+ cards.forEach((card,k)=>{
+  assert.match(card,/資料日 2026-10-10（本期最新）/);assert.match(card,new RegExp(`圖上代號 ${'ABCDEF'[k]}<`));
+  assert.match(card,/媒體聲量占比（未完整）/);assert.ok(card.includes(`>${api[k]!.points[29]!.value}</strong>`));
+ });
+ assert.doesNotMatch(html,/本期最新為/);
+ // Opening on an older comparable date says so, and names the newest date.
+ const gap=render({part:'candidates',rows,series:api.map((s,k)=>({...s,points:s.points.map((p,i)=>i===29&&k===0?{...p,value:null}:p)}))});
+ assert.match(gap,/本期最新可算占比日 2026-10-09 人選占比/);assert.match(gap,/本期最新為 2026-10-10。/);
 });

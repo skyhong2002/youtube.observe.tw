@@ -8,7 +8,7 @@ it('search selects a metric boundary then all ties with exact pk order, and neve
  const result=await reports(reader).videos({q:'%_=',limit:'2',offset:'1',column:'viewCount'});
  expect(result).toMatchObject({total:null,totalStatus:'not-computed',hasNext:true,evidenceCoverage:{totalStatus:'not-computed'}});expect(result.rows.map(row=>row.id)).toEqual(['ExactAa01','Exactaa01']);expect(queries).toHaveLength(2);
  expect(queries[0]!.sql).toContain('SELECT STRAIGHT_JOIN `v`.`viewCount` AS sort_value');expect(queries[0]!.sql).toContain('ORDER BY `v`.`viewCount` DESC LIMIT ?');expect(queries[0]!.params).toEqual(['%=%=_==%','%=%=_==%',4]);
- expect(queries[1]!.params).toEqual(['%=%=_==%','%=%=_==%','90',3,1]);expect(queries[1]!.sql).toContain('AND `v`.`viewCount`>=? ORDER BY `v`.`viewCount` DESC,v.pk DESC');
+ expect(queries[1]!.params).toEqual(['%_=','%_=','%=%=_==%','%=%=_==%','90',3,1]);expect(queries[1]!.sql).toContain('AND `v`.`viewCount`>=? ORDER BY `v`.`viewCount` DESC,v.pk DESC');
 });
 it('zero matches avoid hydration but remain transparently not-counted',async()=>{
  let queries=0;const reader:Reader={rows:async()=>{queries++;return [{selected:0,nulls:0,cutoff:null}]as any;},close:async()=>{}};

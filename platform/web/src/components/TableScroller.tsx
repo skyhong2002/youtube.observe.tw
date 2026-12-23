@@ -48,6 +48,7 @@ export default function TableScroller({
 }) {
   const ref = useRef<HTMLElement>(null);
   const channelStops = useRef<number[]>([]);
+  const channelPinned = useRef(0);
   const [scroll, setScroll] = useState<ScrollX>();
   useEffect(() => {
     const el = ref.current;
@@ -63,7 +64,13 @@ export default function TableScroller({
     const measure = () => {
       if (channelColumns) {
         const [lead = 0, ...widths] = Array.from(el.querySelectorAll('thead th'), th => th.getBoundingClientRect().width);
-        channelStops.current = channelScrollStops(widths, el.clientWidth - lead);
+        // The active sort column is part of the frozen area on desktop.
+        // Phones show its value inside the name cell instead.
+        const sorted = el.querySelector('thead .channel-sort');
+        const fixed = sorted && getComputedStyle(sorted).position === 'sticky' ? widths.shift() ?? 0 : 0;
+        channelPinned.current = lead + fixed;
+        channelStops.current = channelScrollStops(widths, el.clientWidth - channelPinned.current);
+        el.style.setProperty('--channel-pinned', `${channelPinned.current}px`);
         el.style.setProperty('--channel-lead', `${lead}px`);
         el.style.setProperty('--channel-end', `${channelStops.current.at(-1)}px`);
       }
@@ -97,7 +104,7 @@ export default function TableScroller({
     }
     const pinned = el.querySelector('.table-lead')?.getBoundingClientRect().width ?? 0;
     if (channelColumns) {
-      el.scrollLeft = channelScrollTarget(channelStops.current, el.scrollLeft, el.clientWidth - pinned, direction);
+      el.scrollLeft = channelScrollTarget(channelStops.current, el.scrollLeft, el.clientWidth - channelPinned.current, direction);
       return;
     }
     el.scrollBy({left: direction * Math.max(48, el.clientWidth - pinned - 48)});

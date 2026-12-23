@@ -67,7 +67,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
     }
     const pinned=responsive && ranking ? sorts[0] : undefined;
     const optionalColumn = (key:string) => "number" + (missing.has(key)?" channel-unobserved":"")
-        + (pinned?" metric-"+key+(key===pinned[0]?" sm:table-cell max-sm:hidden":""):"");
+        + (pinned?" metric-"+key+(key===pinned[0]?" channel-sort sm:table-cell max-sm:hidden":""):"");
     const choices = [...sorts.slice(1), ['monthlyEstimateGap','近月估計差距'] as const];
     return (
         <div className={responsive ? "group/channels" : undefined}>

@@ -522,7 +522,7 @@ export async function ExpandedReport({
                 const href = safeReportHref(item.href);
                 return href ? [{ href, label: item.label, active: item.active === true }] : [];
             })} /> : null}
-            {calendar ? <LiveDayControls calendar={calendar} search={search} filters={filters}/> : dailyTrend && data.tabRows?.length ? (
+            {calendar ? <LiveDayControls calendar={calendar} search={search} data={data} coverage={meta.coverage} datedPath={path!=="/live/days"}/> : dailyTrend && data.tabRows?.length ? (
                 <DailyTrendControls path={path} rows={data.tabRows} filters={filters} search={search} coverage={meta.coverage}/>
             ) : <>
                 {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
@@ -539,7 +539,7 @@ export async function ExpandedReport({
             />}
             {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
             {dailyRanking ? metrics : gap ?? metrics}
-            {candidate && <CandidateDates path={path} data={data} search={search}/>}
+            {candidate && !gap && <CandidateDates path={path} data={data} search={search}/>}
             {data.words?.length ? (
                 <>
                     <SectionHeading title={path.endsWith("/people")?"人物分布":"關鍵詞分布"} />

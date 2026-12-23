@@ -47,6 +47,7 @@ test('phone cards retain separate timestamps but explain the shared update polic
 test('phone metric choices always pin the sort value, hide unknowns and retain real zeros',()=>{
  const html=render(row),choices=html.slice(html.indexOf('選擇比較指標'),html.indexOf('</fieldset>'));
  assert.match(html,/固定近七日觀看增量/);
+ assert.equal(html.match(/metric-view_week channel-sort /g)?.length,2);
  assert.doesNotMatch(choices,/value="view_week"/);
  assert.match(choices,/<input[^>]*checked=""[^>]*value="subscriberCount"/);
  assert.doesNotMatch(choices,/<input[^>]*checked=""[^>]*value="monthlyEstimateGap"/);

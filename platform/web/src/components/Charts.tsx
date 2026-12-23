@@ -133,7 +133,7 @@ export function ChannelViewSwitch({points,paged}:{points:ChartPoint[];paged:bool
  const available=points.filter(point=>Number.isFinite(point.value));
  if(!available.length)return null;
  return <div className="mt-2">
-  <button type="button" aria-expanded={show} className={ui.primary} onClick={()=>setShow(!show)}>
+  <button type="button" aria-expanded={show} className={show?ui.button:ui.primary} onClick={()=>setShow(!show)}>
    {show?'收合':'查看'}{label}（{available.length} 日）
   </button>
   {show&&<div className="mt-3">

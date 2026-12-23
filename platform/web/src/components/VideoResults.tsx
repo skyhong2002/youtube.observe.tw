@@ -13,17 +13,17 @@ export function VideoReportNote({query}:{query?:string}){
  </p>;
 }
 
-// The list API searches the full title and description but returns only the first
-// 512 title characters. A missing literal match cannot identify the matching field.
+// Search returns up to 512 title characters and a bounded description excerpt.
+// The database collation can match values that are not literally identical.
 export function VideoResultTitle({title,query,description}:{title:string;query?:string;description?:string}){
  const label=title||'影片標題尚未取得';
  if(!query)return label;
  const index=title==='影片標題待補'?-1:title.indexOf(query);
  const match=description?.indexOf(query)??-1;
  if(index<0&&description&&match>=0){
-  const start=Math.max(0,match-20),end=match+query.length+28;
+  const before=Array.from(description.slice(0,match)),after=Array.from(description.slice(match+query.length));
   return <>{label}<span className="block text-[13px] font-normal leading-5 text-zinc-600 dark:text-zinc-400">
-    說明含有「<mark className="bg-brand-50 text-brand-800 dark:bg-brand-950 dark:text-brand-300">{query}</mark>」 · {start>0?'…':''}{description.slice(start,end)}{end<description.length?'…':''}
+    說明片段 · {before.length>20?'…':''}{before.slice(-20).join('')}<mark className="bg-brand-50 text-brand-800 dark:bg-brand-950 dark:text-brand-300">{query}</mark>{after.slice(0,28).join('')}{after.length>28?'…':''}
   </span></>;
  }
  if(index<0)return <>{label}<span className="block text-[13px] font-normal leading-5 text-zinc-600 dark:text-zinc-400">

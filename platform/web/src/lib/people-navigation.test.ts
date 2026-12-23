@@ -57,3 +57,14 @@ test("empty comparisons retain their dimension across the full 90-day search",()
     assert.match(html,/href="\/ai\/days">查閱每日議題/);
     assert.doesNotMatch(html,/長條顯示/);
 });
+
+test("a fully unclassified dimension retains its source link without a percentage bar",()=>{
+    const only=[{label:"無法判斷",events:channel.events,videos:channel.videos}];
+    for(const by of ["angle","camp"]){
+        const data={coverage:channel.coverage,channels:[{...channel,camps:only,angles:only}]};
+        const html=renderToStaticMarkup(createElement(ChannelComparisonView,{data,meta,search:{by}}));
+        assert.match(html,/則事件均無足夠依據/);
+        assert.doesNotMatch(html,/100\.0%|style="flex:/);
+        assert.ok(html.includes(by+"="+encodeURIComponent("無法判斷")+"#channel-events"));
+    }
+});

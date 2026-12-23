@@ -285,9 +285,9 @@ test('search terms are literal escaped text, never a wildcard, HTML or a placeho
 test('a literal description match is shown only when the listing supplies evidence',()=>{
  const rows=[{...video,title:'即時報導',description:'<script>交通現場</script>'}];
  const html=render(createElement(VideoTable,{rows,query:'交通',responsive:true}));
- assert.equal(html.match(/說明含有/g)?.length,2);
+ assert.equal(html.match(/說明片段/g)?.length,2);
  assert.doesNotMatch(html,/命中位置未確認|<script>/);
- assert.match(html,/&lt;script&gt;交通現場/);
+ assert.match(html,/&lt;script&gt;<mark[^>]*>交通<\/mark>現場/);
 });
 
 test('video sort headers keep research filters and restart the page with the selected metric',()=>{

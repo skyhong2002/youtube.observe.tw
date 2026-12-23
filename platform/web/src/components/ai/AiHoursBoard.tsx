@@ -83,6 +83,7 @@ export async function AiHoursBoard({apiPath,path,search,title}:{apiPath:string;p
     const dateHref=(d:string)=>pageHref(path,search,{date:d});
     return <>
         <Heading title={aiHoursTitle(date,condition)} lead={`${count(topics)} 個議題 · ${count(groups.length)} 個時段${type?` · 資料類型 ${type}`:""}`} meta={meta}/>
+        {!date && !groups.length && <p className="my-2 text-sm text-zinc-600 dark:text-zinc-300">未指定日期，尚無可用時段。可選擇台北日期查詢。</p>}
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
         <div className="space-y-4">

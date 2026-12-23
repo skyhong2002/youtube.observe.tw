@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {cityWindow,mayorDay} from "./mayor-dates";
 import {api, type ReportMeta, type Search} from "@/lib/api";
-import {dayReport, otherCandidate, otherGroup, otherLive, otherRanking, type Alternative} from "@/lib/report-recovery";
+import {dayReport, otherCandidate, otherGroup, otherLive, otherRanking, type Alternative, type CandidateAlternative} from "@/lib/report-recovery";
 import {queryString} from "@/lib/query-string";
 import {safeReportHref, type ReportData} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -9,28 +9,31 @@ import {reportStyle as ui} from "@/lib/report-styles";
 export const candidateReport = (path:string) =>
     /^\/mayor\/cities\/[^/]+\/people\/[^/]+(?:\/days\/\d{4}-\d{2}-\d{2})?$/.test(path);
 
-export function CandidateDates({path,data,search}:{path:string;data:ReportData;search:Search}) {
+export function CandidateDates({path,data,search,recovery}:{path:string;data:ReportData;search:Search;recovery?:CandidateAlternative}) {
     const date=data.filters?.find(filter=>filter.key==="date")?.value;
     const type=data.filters?.find(filter=>filter.key==="type")?.value;
     const person=path.replace(/\/days\/\d{4}-\d{2}-\d{2}$/,"");
     const week=mayorDay(date,-7), from=mayorDay(date,-29);
+    const query={...search,date:undefined,today:undefined,offset:undefined,type};
+    const showWeek=week && recovery?.checkedDate!==week;
+    const showCity=from && date && !recovery?.city;
     const items=(data.navigation??[]).flatMap(item=>{
         const href=safeReportHref(item.href);
         if (!href) return [];
         const target=href.match(/\/days\/(\d{4}-\d{2}-\d{2})(?:\?|$)/)?.[1];
         return [{href,label:item.label,target}];
     });
-    if (!items.length && !week) return null;
+    if (!items.length && !showWeek && !showCity) return null;
     return <nav aria-label="切換人物觀測日期" className="my-3 flex flex-wrap gap-2 text-sm">
         {items.map(({href,label,target})=><Link key={href} className={ui.button+" gap-1.5"} href={href} prefetch={false}>
             {label}{target && <time dateTime={target} className="tabular-nums">{target}</time>}
         </Link>)}
-        {week && <Link className={ui.button} prefetch={false}
-            href={person+"/days/"+week+queryString({...search,date:undefined,today:undefined,offset:undefined,type})}>
-            上週同日 {week}
+        {showWeek && <Link className={ui.button} prefetch={false}
+            href={person+"/days/"+week+queryString(query)}>
+            {recovery?.range===week?"重新查詢":""}上週同日 {week}
         </Link>}
-        {from && date && <Link className={ui.button} prefetch={false}
-            href={cityWindow(person.split("/")[3],{type},from,date)}>試查 30 天縣市觀測（{from} 至 {date}）</Link>}
+        {showCity && <Link className={ui.button} prefetch={false}
+            href={cityWindow(person.split("/")[3],query,from,date)}>試查 30 天縣市觀測（{from} 至 {date}）</Link>}
     </nav>;
 }
 
@@ -107,13 +110,14 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
     const noWeek = coverage.rollingObservedBuckets === 0;
     const type = data.filters?.find(filter => filter.key === "type");
     const metric = type?.options?.find(option => option.value === type.value)?.label;
-    return <section className={ui.panel+" my-4 text-sm leading-relaxed"}>
+    return <><section className={ui.panel+" my-4 text-sm leading-relaxed"}>
         <h2 className="text-base font-semibold">{date} 的 {data.total} 個分類都缺少觀測值</h2>
         <p className="mt-1 text-zinc-600 dark:text-zinc-300">
             {metric ?? "當日數值"}無法與前一日比較。{noWeek && from && `已核對 ${from} 至 ${date}，近 7 天也沒有分類紀錄（0 / 28 筆），`}無法計算七日占比。
             本頁來源影片 0 部，缺值不代表沒有人提及。
         </p>
-        {other ? <div className="mt-2"><RangeLink item={other} label="人物觀測"/></div>
+        {other ? <div className="mt-2"><RangeLink item={other} label={other.city?"縣市趨勢":"人物觀測"}/></div>
             : <p className="mt-2">尚未查詢其他日期，可試查上週同日或縣市的七日趨勢。</p>}
-    </section>;
+    </section>
+    <CandidateDates path={path} data={data} search={search} recovery={other}/></>;
 }

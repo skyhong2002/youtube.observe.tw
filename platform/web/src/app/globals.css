@@ -842,9 +842,21 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 
 .channel-table .table-scroller[data-scroll-x] {
     scroll-snap-type: x mandatory;
-    scroll-padding-left: var(--channel-lead, 0px);
+    scroll-padding-left: var(--channel-pinned, 0px);
 }
-.channel-table thead th.number { scroll-snap-align: start; }
+.channel-table thead th.number:not(.channel-sort) { scroll-snap-align: start; }
+@media (width >= 40rem) {
+    .channel-table .channel-sort {
+        position: sticky;
+        left: var(--channel-lead, auto);
+        z-index: 9;
+        background-color: var(--table-bg);
+        box-shadow: inset -1px 0 var(--line);
+    }
+    .channel-table thead .channel-sort { background-color: var(--table-head-bg); }
+    .channel-table tbody tr:hover .channel-sort { background-color: var(--table-hover-bg); }
+    .channel-table .table-lead-box { max-width: min(32vw, 21rem); }
+}
 .channel-table .table-lead::after {
     content: "";
     position: absolute;

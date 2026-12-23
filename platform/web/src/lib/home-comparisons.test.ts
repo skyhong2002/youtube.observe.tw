@@ -40,7 +40,7 @@ test('home and ranking distinguish the selected publication cutoff from the newe
  const home=renderToStaticMarkup(await HomePage());
  const caption=home.slice(home.indexOf('id="home-cloud-heading"'),home.indexOf('id="home-keyword-ranking"'));
  assert.match(home,/id="home-masthead"/);
- assert.match(caption,/data-keyword-state="empty">近七日已完成比對 1 支影片，尚未出現共同詞彙/);
+ assert.match(caption,/data-keyword-state="empty">近七日已完成比對 1 支影片，沒有符合排行條件的共同詞彙/);
  const ranking=renderToStaticMarkup(createElement(KeywordRankingView,{exploration:{keywords},meta}));
  for(const html of [caption,ranking]){
   assert.match(html,/影片發布 10\/05–10\/11/);

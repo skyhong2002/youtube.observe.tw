@@ -1,10 +1,11 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {coverageLabel,coverageTag,type BucketCoverage} from '@/lib/bucket-coverage';
 import {compact,count} from '@/lib/format';
 import type {View} from '@/lib/mayor-view';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {mayorDay} from './mayor-dates';
+import {selectedDay} from './mayor-selected-day';
 import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,percent,RAW_UNITS,readings,trendAxis,type TrendSeries} from './mayor-trend';
 
 const segment='inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800';
@@ -12,9 +13,16 @@ const segmentButton=(on:boolean)=>'rounded px-2.5 py-1 max-sm:min-h-10 '+(on?'bg
 const picker='min-h-11 w-full min-w-0 rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-900 tabular-nums dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100';
 const step=ui.button+' w-11 shrink-0 px-0 disabled:cursor-default';
 
+/** A line's letter in its colour, the same mark on the chart, the readings and the candidate cards. */
+export function CodeBadge({code,color}:{code:string;color:string}){
+ return <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold" style={{borderColor:color}}>{code}</span>;
+}
+
 /** Every listed candidate on one zero-based chart, read through one selected date. The reading table
  * is the legend: it names each line's code, gives exact values, the change and the peak date, and its
- * buttons highlight a line. Values render on the server; the chart, dates and highlight need JS. */
+ * buttons highlight a line. Below lg the table cannot fit beside the chart, so the chart is short and
+ * the six values sit directly under it: date, lines and values share one phone screen.
+ * Values render on the server; the chart, dates and highlight need JS. */
 export function MayorTrend({series,dates,coverage,view,unit,label}:{series:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;label:string}){
  const [day,setDay]=useState<string>(),[against,setAgainst]=useState(''),[focused,setFocused]=useState<string|null>(null),[full,setFull]=useState(false),[failed,setFailed]=useState(false);
  // Choices are kept by date and name, so another city or period falls back instead of pointing at the wrong row.
@@ -28,6 +36,9 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
   return mayorTrendOption({series,dates,coverage,view,unit,full,selected,baseline,focus,width,hover,
    theme:{muted:token('--muted'),line:token('--line'),panel:token('--panel'),fg:token('--foreground'),fontFamily:style.fontFamily}});
  };
+ // The candidate cards below read the same date; layout effect, so both change in one paint.
+ const reading=dates[selected];
+ useLayoutEffect(()=>{selectedDay.set(reading);return()=>selectedDay.set(undefined);},[reading]);
  const latest=useRef({option,dates});
  // One chart instance; data, date, highlight and scale changes only redraw it.
  useEffect(()=>{latest.current={option,dates};draw.current?.();},[JSON.stringify(series),JSON.stringify(coverage),view,unit,full,selected,baseline,focus]);
@@ -57,33 +68,42 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
     <span>{full?'完整比例':`放大顯示，本期最高 ${percent(top)}`}，從 0 起算</span>
    </div>}
   </div>
-  <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_25rem]">
-   {failed?<p className="py-8 text-center text-sm text-zinc-500">圖表載入失敗，請參考下方數值表格。</p>
-    :<div className="min-w-0">
-     <div ref={ref} role="img" aria-label={`${label}。縱軸 0 至 ${raw?compact(axis.max):`${axis.max}%`}。各人數值見選定日讀值表。`} className="h-72 w-full lg:h-[28rem]"/>
-     <noscript><p className="text-sm">趨勢圖與選日需要 JavaScript。逐日數值請看下方「觀測資料」表格。</p></noscript>
-    </div>}
-   <div className="@container min-w-0 space-y-2">
-    <div className="grid items-end gap-2 @min-[31rem]:grid-cols-[1.2fr_1fr]">
-     <div className="flex min-w-0 items-end gap-1">
-      <button type="button" className={step} aria-label="選定前一日" disabled={selected===0} onClick={()=>setDay(dates[selected-1])}>‹</button>
-      <label className={ui.label+' flex-1'}>選定日
-       <select className={picker} value={dates[selected]} onChange={event=>setDay(event.target.value)}>{dates.map((date,i)=>
-        <option key={date} value={date}>{date}{series.every(s=>s[view][i]?.value==null)?raw?'（無資料）':'（無法計算）':coverageTag(coverage[i])}</option>)}</select>
-      </label>
-      <button type="button" className={step} aria-label="選定後一日" disabled={selected===dates.length-1} onClick={()=>setDay(dates[selected+1])}>›</button>
-     </div>
-     <label className={ui.label+" @max-[31rem]:grid @max-[31rem]:grid-cols-[2.625rem_1fr] @max-[31rem]:items-center"}>比較日
-      <select className={picker} value={chosen} onChange={event=>setAgainst(event.target.value)}>
-       <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
-      </select>
+  <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_25rem] lg:grid-rows-[auto_1fr]">
+   <div className="min-w-0 space-y-2 lg:col-start-2">
+    <div className="flex min-w-0 items-end gap-1">
+     <button type="button" className={step} aria-label="選定前一日" disabled={selected===0} onClick={()=>setDay(dates[selected-1])}>‹</button>
+     <label className={ui.label+' flex-1'}>選定日
+      <select className={picker} value={dates[selected]} onChange={event=>setDay(event.target.value)}>{dates.map((date,i)=>
+       <option key={date} value={date}>{date}{series.every(s=>s[view][i]?.value==null)?raw?'（無資料）':'（無法計算）':coverageTag(coverage[i])}</option>)}</select>
      </label>
+     <button type="button" className={step} aria-label="選定後一日" disabled={selected===dates.length-1} onClick={()=>setDay(dates[selected+1])}>›</button>
     </div>
     <p role="status" className="text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]}</strong>{from&&`（合計 ${from} 起 7 天）`} · {coverageLabel(here)}
      {missing&&<span className="block text-amber-900 dark:text-amber-200">{raw?'這一天沒有觀測值。':'這一天缺少部分人選的數值，無法計算占比。'}</span>}</p>
+   </div>
+   {failed?<p className="py-8 text-center text-sm text-zinc-500 lg:col-start-1 lg:row-span-2 lg:row-start-1">圖表載入失敗，請參考選定日讀值。</p>
+    :<div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+     <div ref={ref} role="img" aria-label={`${label}。縱軸 0 至 ${raw?compact(axis.max):`${axis.max}%`}。各人數值見選定日讀值。`} className="h-[clamp(10rem,26svh,18rem)] w-full lg:h-[28rem]"/>
+     <noscript><p className="text-sm">趨勢圖與選日需要 JavaScript。逐日數值請看下方「觀測資料」表格。</p></noscript>
+    </div>}
+   <div role="group" aria-label={`${dates[selected]} 各人讀值，按人物可突顯線條`} className="min-w-0 lg:hidden" data-mayor-values>
+    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}</p>
+    <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{rows.map(row=>
+     <button type="button" key={row.name} aria-pressed={focus===row.name} onClick={()=>setFocused(focus===row.name?null:row.name)}
+      className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 dark:border-zinc-100 dark:bg-zinc-800':'border-zinc-300 dark:border-zinc-700')}>
+      <span className="flex items-start gap-1"><CodeBadge code={row.code} color={row.color}/><span className="sr-only">{row.code} </span><span className={'min-w-0 [overflow-wrap:anywhere] '+(focus===row.name?'font-semibold underline underline-offset-4':'')}>{row.name}</span></span>
+      <span className="flex flex-wrap items-baseline gap-x-1.5"><strong className="text-sm font-semibold">{raw?count(row.raw):percent(row.share)}</strong><span className="text-zinc-600 dark:text-zinc-300">（{raw?percent(row.share):count(row.raw)}）</span></span>
+     </button>)}</div>
+   </div>
+   <div className="@container min-w-0 space-y-2 max-lg:mt-2 lg:col-start-2">
+    <label className={ui.label+' grid! grid-cols-[2.625rem_1fr] items-center'}>比較日
+     <select className={picker} value={chosen} onChange={event=>setAgainst(event.target.value)}>
+      <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
+     </select>
+    </label>
     <div className="overflow-x-auto">
-    <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
-     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300">按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
+    <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 @max-[22rem]:[&_td]:px-0.5 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
+     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
      <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
       <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>
@@ -91,7 +111,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
       <th scope="row" className="min-w-20 whitespace-normal align-middle text-sm text-zinc-900 dark:text-zinc-100">
        <button type="button" aria-pressed={focus===row.name} aria-label={`突顯 ${row.code} ${row.name}`} onClick={()=>setFocused(focus===row.name?null:row.name)}
         className={'flex min-h-11 w-full items-center gap-1 rounded px-0.5 text-left [overflow-wrap:anywhere] hover:bg-zinc-100 dark:hover:bg-zinc-800 '+(focus===row.name?'bg-zinc-100 font-semibold underline underline-offset-4 dark:bg-zinc-800':'')}>
-        <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-bold" style={{borderColor:row.color}}>{row.code}</span><span className="min-w-0">{row.name}</span>
+        <CodeBadge code={row.code} color={row.color}/><span className="min-w-0">{row.name}</span>
        </button></th>
       <td className="text-right align-middle"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>
        <span className="block text-xs text-zinc-600 dark:text-zinc-300">{raw?percent(row.share):count(row.raw)}</span>

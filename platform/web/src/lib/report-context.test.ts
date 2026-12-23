@@ -729,6 +729,71 @@ test("live calendar labels disabled bounds and retains the before/after semantic
     assert.doesNotMatch(earliest,/2022-11-18/);
 });
 
+test("live calendar explains a paged video ranking and offers independent day queries with the applied filters",async t=>{
+    const {renderToReadableStream}=await import("react-dom/server");
+    const from="2026-10-10",to="2026-10-11";
+    const kept={q:"交通 & 新聞",tagid:"3,4",or:"1,2",not:"5",limit:"1"};
+    const search={...kept,from,to,days:"7",date:"2026-10-01",offset:"1"};
+    const calls=recording(t,(path,q)=>{
+        if(path==="filter-options/tags")return {data:{kind:"tags",rows:[],missingIds:q.get("ids")?.split(","),hasMore:false},coverage:{}};
+        const filters=Object.entries({...kept,from,to}).filter(([key])=>key!=="limit")
+            .map(([key,value])=>({key,value,label:key==="q"?"影片／頻道":key,type:"text"}));
+        return {data:{...report,filters,limit:1,offset:1,total:3,rows:[{peak:400,date:to}],
+            columns:[{key:"date",label:"峰值日期"},{key:"peak",label:"實測峰值在線"}]},coverage:{from,to,sourceRows:12}};
+    });
+    const stream=await renderToReadableStream(await ExpandedReport({...props("/live/days/2026-10-01"),search}));
+    await stream.allReady;
+    const html=(await new Response(stream).text()).replaceAll("<!-- -->","");
+    const controls=html.match(/<fieldset class="group\/live.*?依原條件單查.*?<\/div>/s)![0];
+    assert.match(controls,/已套用.*日期區間.*2026-10-10.*2026-10-11.*2 日.*影片／頻道「交通 &amp; 新聞」.*分類全符合 #3、#4.*分類任一符合 #1、#2.*排除分類 #5.*上榜 3 部影片/s);
+    assert.match(controls,/每部影片只列區間內最高的實測在線人數.*大於零.*分頁.*無法從本頁判定某日無結果或缺資料/s);
+    assert.doesNotMatch(controls,/已觀測|未觀測|涵蓋|缺少 1 日|來源日誌 12 筆|name="offset"/);
+    const radios=controls.match(/<input type="radio"[^>]+>/g)!;
+    assert.equal(radios.length,3);
+    assert.deepEqual(radios.filter(r=>r.includes("checked=")).map(r=>r.match(/value="(\w+)"/)![1]),["range"]);
+    const forms=controls.match(/<form .*?<\/form>/gs)!;
+    assert.equal(forms.length,4);
+    for(const [i,form] of forms.entries()){
+        assert.match(form,/action="\/live\/days" method="get"/);
+        assert.doesNotMatch(form,/live-mode/);
+        assert.deepEqual(Array.from(form.matchAll(/ name="(date|from|to|days)"/g),m=>m[1]),[["date"],["from","to"],["days"],["from","to"]][i]);
+        for(const key of Object.keys(kept))assert.equal(form.split('name="'+key+'"').length,2);
+    }
+    const links=Array.from(controls.split("依原條件單查")[1].matchAll(/href="([^"]+)"/g),m=>new URL(m[1].replaceAll("&amp;","&"),"https://example.org"));
+    assert.deepEqual(links.map(l=>[l.pathname,Object.fromEntries(l.searchParams)]),[from,to].map(date=>["/live/days",{...kept,date}]));
+    assert.equal(calls.filter(url=>url.pathname.includes("/live/days")).length,1);
+});
+
+test("live calendar keeps explicit, relative and open-ended windows distinct when editing filters",async t=>{
+    const today="2026-10-11";
+    recording(t,(_,q)=>({data:{...report,total:1,rows:[{date:today,peak:5}],filters:[{key:"q",label:"搜尋",type:"text",value:""}]},
+        coverage:{from:q.get("from")||today,to:today}}));
+    for(const [path,search,mode,period] of [
+        ["/live/days",{days:"1"},"recent",{days:"1"}],
+        ["/live/days",{date:today,days:"7"},"day",{date:today}],
+        ["/live/days/"+today,{days:"1"},"day",{date:today}],
+        ["/live/days/"+today,{from:"2026-10-10",days:"1"},"range",{from:"2026-10-10"}],
+        ["/live/days",{from:today,to:today},"range",{from:today,to:today}],
+    ] as const){
+        const html=renderToStaticMarkup(await ExpandedReport({...props(path),search}));
+        const checked=html.match(/<input type="radio"[^>]*checked=""[^>]*>/g)!;
+        assert.equal(checked.length,1);
+        assert.ok(checked[0].includes('value="'+mode+'"'));
+        const form=html.match(/<form .*?<\/form>/gs)!.find(f=>f.includes('name="q"')&&f.includes("套用"))!;
+        assert.deepEqual(Object.fromEntries(Array.from(form.matchAll(/name="(date|from|to|days)" value="([^"]*)"/g),m=>[m[1],m[2]])),period);
+    }
+});
+
+test("live calendar distinguishes zero qualifying logs from unavailable source counts on empty single days",async t=>{
+    const date="2026-10-10";
+    recording(t,(_,q)=>({data:report,coverage:{from:date,to:date,sourceRows:q.get("q")==="zero"?0:q.get("q")==="some"?2:null}}));
+    for(const [q,note] of [["zero","符合條件的來源日誌 0 筆"],["some","符合條件的來源日誌 2 筆"],["unknown","來源日誌筆數未提供"]]){
+        const html=renderToStaticMarkup(await ExpandedReport({...props("/live/days"),search:{date,q}}));
+        assert.ok(html.includes(note+"。只有大於零的峰值會上榜，缺少取樣不代表在線人數為零。"));
+        if(q!=="zero")assert.doesNotMatch(html,/來源日誌 0 筆/);
+    }
+});
+
 test("daily trend year, group, metric and chart boundary submit together exactly once",async t=>{
     const path="/live/trends/daily";
     const search={group:"news",type:"total_views",from:"year",to:"2026-10-11",today:"1",limit:"20",offset:"20"};
