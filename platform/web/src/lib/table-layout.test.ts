@@ -110,7 +110,7 @@ test('channel ranking row: rank, avatar, name (the one lead text that wraps on p
  assert.match(html,/<table class="whitespace-nowrap w-full"/);
  assert.match(headClass(html,'頻道'),/table-lead sticky/);
  // Phones keep only avatar + name in the 9.5rem lead: rank and categories are hidden at rest below sm, shown from sm up.
- assert.match(html,/<div class="table-lead-box min-w-0 flex items-center gap-2"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-400">10<\/span>/);
+ assert.match(html,/<div class="table-lead-box min-w-0 flex items-center gap-2"><span class="table-lead-extra max-sm:hidden shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">10<\/span>/);
  assert.doesNotMatch(html.match(/<a [^>]*href="\/channels\/8"[^>]*>/)![0],/max-sm:hidden/);
  // Below sm the name may wrap to two lines in the capped lead; from sm up it is one clipped line. The full name stays in the link title.
  assert.match(html,new RegExp(`${anchor({title:longTitle,href:'/channels/8'})}<span class="inline-flex shrink-0[^>]*>[\\s\\S]*?<span class="${escape(channelName)}">${longTitle}</span>`));
@@ -118,7 +118,7 @@ test('channel ranking row: rank, avatar, name (the one lead text that wraps on p
  assert.deepEqual(html.match(/<td class="number">[^<]*<\/td>/g),['<td class="number">2</td>','<td class="number">4</td>','<td class="number">3</td>']);
  assert.equal(html.match(/whitespace-normal/g)?.length,1);
  assert.deepEqual(heads(html),['頻道','訂閱人數','近七日觀看增量','累計影片']);
- assert.match(html,new RegExp(`<span class="table-lead-extra max-sm:hidden min-w-0 max-w-full truncate shrink-3 pl-8 text-xs text-zinc-500 sm:max-w-xs" title="新聞、政治">${anchor({href:'/tags/3/channels'})}新聞</a>、${anchor({href:'/tags/4/channels'})}政治</a></span>`));
+ assert.match(html,new RegExp(`<span class="table-lead-extra max-sm:hidden min-w-0 max-w-full truncate shrink-3 pl-8 text-xs text-zinc-600 dark:text-zinc-400 sm:max-w-xs" title="新聞、政治">${anchor({href:'/tags/3/channels',class:'inline-flex min-h-6 items-center hover:underline'})}新聞</a>、${anchor({href:'/tags/4/channels'})}政治</a></span>`));
  assert.doesNotMatch(html,/class="tags/);
  bodyRows(html).forEach(assertOneLineRow);
 });
@@ -160,7 +160,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(all,/aria-label="直播觀測清單"/);
  assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
- assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','同時在線','今日高峰','今日走勢','歷史高峰','頻道','頻道分類','開播時間']);
+ assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','同時在線','今日高峰','今日走勢','主檔高峰','頻道','頻道分類','開播時間']);
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1 \[&amp;_td\]:align-middle/);
@@ -225,7 +225,7 @@ test('mobile live cards keep full distinguishing titles, attribution and every o
  const mobile=html.slice(0,html.indexOf('<div class="table-frame'));
  assert.match(mobile,/sm:hidden/);assert.doesNotMatch(mobile,/table-lead|line-clamp|<table/);
  for(const row of lives){assert.ok(mobile.includes(row.title));assert.ok(mobile.includes(`/videos/${row.id}`));}
- for(const label of ['同時在線','今日高峰','歷史高峰','更新時間','頻道分類','YouTube 原始來源','部分取樣'])assert.ok(mobile.includes(label),label);
+ for(const label of ['同時在線','今日高峰','主檔高峰','更新時間','頻道分類','YouTube 原始來源','部分取樣'])assert.ok(mobile.includes(label),label);
  assert.equal(mobile.match(/>來源頻道</g)?.length,2);
  assert.doesNotMatch(html,/min-width:1280px/);assert.match(html,/hidden sm:block/);
  assert.match(mobile,/dark:text-zinc-400/);
@@ -249,4 +249,43 @@ test('report channel categories disclose additional values without hiding single
  assert.match(html,/>收合<\/span>/);
  assert.match(html,/<li>泛藍<\/li><li>中國立場<\/li><li>廣播<\/li><li>泛紅<\/li>/);
  assert.match(html,/>泛綠<\/span>/);
+});
+
+test('desktop and mobile video reports distinguish literal title hits from results that need verification',()=>{
+ const rows=[
+  {...video,title:'合成：過期直播',updatedAt:'2026-10-11T10:00:00Z'},
+  {...video,id:'ZyXwVuTs987',title:'合成：交通現場直播'},
+ ];
+ const html=render(createElement(VideoTable,{rows,query:'交通',responsive:true}));
+ const [mobile,desktop]=html.split('<div class="hidden sm:block">');
+ for(const layout of [mobile!,desktop!]){
+  assert.match(layout,/搜尋「交通」涵蓋標題與影片說明/);
+  assert.match(layout,/各項統計未必在同一時間觀測/);
+  assert.match(layout,/資料最後記錄.*dateTime="2026-10-11T10:00:00Z">2026\/10\/11 下午06:00<\/time>/s);
+  assert.match(layout,/<time>未記錄<\/time>/);
+  assert.match(layout,/href="\/videos\/AbCdEfGh123"[^>]*>合成：過期直播<span[^>]*>命中位置未確認，請核對標題與說明。.*開啟核對 →<\/span><\/span><\/a>/);
+  assert.match(layout,/合成：<mark[^>]*>交通<\/mark>現場直播/);
+  assert.equal(layout.match(/<mark/g)?.length,1);
+  assert.doesNotMatch(layout,/說明命中|命中說明/);
+ }
+ assert.ok(heads(desktop!).includes('資料最後記錄'));
+ const plain=render(createElement(VideoTable,{rows,responsive:true}));
+ assert.doesNotMatch(plain,/開啟核對|搜尋「|<mark/);
+});
+
+test('search terms are literal escaped text, never a wildcard, HTML or a placeholder title hit',()=>{
+ const query='<a>%_=.*';
+ const html=render(createElement(VideoTable,{rows:[{...video,title:'前'+query+'後'}],query}));
+ assert.match(html,/前<mark[^>]*>&lt;a&gt;%_=\.\*<\/mark>後/);
+ assert.doesNotMatch(html,/<a>%/);
+ const missing=render(createElement(VideoTable,{rows:[{...video,title:'影片標題待補'}],query:'影片'}));
+ assert.doesNotMatch(missing,/<mark/);
+});
+
+test('a literal description match is shown only when the listing supplies evidence',()=>{
+ const rows=[{...video,title:'即時報導',description:'<script>交通現場</script>'}];
+ const html=render(createElement(VideoTable,{rows,query:'交通',responsive:true}));
+ assert.equal(html.match(/說明含有/g)?.length,2);
+ assert.doesNotMatch(html,/命中位置未確認|<script>/);
+ assert.match(html,/&lt;script&gt;交通現場/);
 });

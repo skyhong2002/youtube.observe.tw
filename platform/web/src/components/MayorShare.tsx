@@ -8,7 +8,6 @@ import {chartTimeLabel} from '@/lib/chart-window';
 import {compact,count,share as shareNumber} from '@/lib/format';
 import {reportStyle as ui} from '@/lib/report-styles';
 import type {ChartPoint} from './Charts';
-import {CoverageDisclosure} from './CoverageDisclosure';
 import {coverageLabel,coverageSeries,coverageTag,incompleteCoverageNote,mayorCoverage} from '@/lib/bucket-coverage';
 
 /** Bloc colours follow the Laravel mayor page palette (KMT blue, DPP green, TPP cyan, others purple). */
@@ -48,14 +47,15 @@ export function MayorShare({part,city,series,search,rows,view}:ShareProps&{view:
  // Latest date on which any candidate has a share; a missing candidate there stays —.
  const lastIndex=(()=>{for(let i=dates.length-1;i>=0;i--)if(shares.some(s=>s.points[i]?.value!==null))return i;return -1;})();
  const last=lastIndex<0?undefined:{index:lastIndex},one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;};
- const lastCoverage=last?coverage[last.index]:undefined,incomplete=coverage.filter(c=>c.status==='partial'||c.status==='unknown');
+ const lastCoverage=last?coverage[last.index]:undefined;
  // 原始量 is the default; 占比 is kept in the URL (view=share) so city, period and metric links carry it.
  // The choice lives in the URL; replaceState updates it (and useSearchParams) at once, without a server round trip,
  // so the city, period and metric links carry it before the user can click them.
  const ref=useRef<HTMLDivElement>(null),[failed,setFailed]=useState(false);
  const pickView=(next:'share'|'raw')=>{const query=new URLSearchParams(window.location.search);if(next==='share')query.set('view','share');else query.delete('view');const text=query.toString();window.history.replaceState(null,'',`${window.location.pathname}${text?'?'+text:''}`);};
  const unit=series[0]?.unit??'',raw=view==='raw',plotted=raw?series:shares;
- useEffect(()=>{if(part!=='chart'||!dates.length)return;let disposed=false,chart:import('@/lib/echarts').ECharts|undefined,resize:ResizeObserver|undefined,observer:MutationObserver|undefined;
+ const observed=plotted.some(s=>s.points.some(p=>finite(p.value)));
+ useEffect(()=>{if(part!=='chart'||!dates.length||!observed)return;let disposed=false,chart:import('@/lib/echarts').ECharts|undefined,resize:ResizeObserver|undefined,observer:MutationObserver|undefined;
   async function load(){const echarts=await import('@/lib/echarts');if(disposed||!ref.current)return;chart=echarts.init(ref.current,undefined,{renderer:'svg'});
    const render=()=>{const style=getComputedStyle(document.documentElement),muted=style.getPropertyValue('--muted').trim(),line=style.getPropertyValue('--line').trim(),panel=style.getPropertyValue('--panel').trim(),fg=style.getPropertyValue('--foreground').trim();
     chart?.setOption({animation:false,aria:{enabled:true,label:{description:`候選人${raw?unit:'媒體聲量占比'}趨勢，${dates[0]}～${dates[dates.length-1]}`}},textStyle:{fontFamily:style.fontFamily,color:muted,fontSize:12},
@@ -71,24 +71,33 @@ export function MayorShare({part,city,series,search,rows,view}:ShareProps&{view:
   void load().catch(()=>{if(!disposed)setFailed(true);});return()=>{disposed=true;resize?.disconnect();observer?.disconnect();chart?.dispose();};
  },[part,view,JSON.stringify(series),JSON.stringify(coverage),city]);
  if(!dates.length)return null;
- const partialNote=incomplete.length?incompleteCoverageNote(coverage):null;
+ const partialNote=incompleteCoverageNote(coverage);
+ const partial=coverage.filter(c=>c.status==='partial').length;
+ const unknown=coverage.filter(c=>c.status==='unknown').length;
+ const gaps=[partial&&`${partial} 天來源未完整`,unknown&&`${unknown} 天未提供涵蓋數`].filter(Boolean).join('、');
  const period=`${dates[0]}～${dates[dates.length-1]}`;
- if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label="候選人媒體聲量占比趨勢">
+ if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
    <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="text-sm font-normal text-zinc-500">{period}</span></h2>
     <div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div></div>
     {/* Only gaps are flagged here; full coverage and the seven-day window are explained in the method block. */}
-    {partialNote?<CoverageDisclosure coverage={coverage}/>:null}
+    {partialNote&&<div className="space-y-1 text-xs leading-5 text-amber-900 dark:text-amber-200" data-coverage-disclosure>
+     <p>趨勢圖共 {dates.length} 天，{gaps}。{observed&&'虛線不宜與完整觀測直接比較。'}缺漏不補零，也不代表聲量下降。</p>
+     <details>
+      <summary className="cursor-pointer py-1">查看各日期的來源涵蓋與計算限制</summary>
+      <p className="[overflow-wrap:anywhere]">{partialNote}</p>
+     </details>
+    </div>}
    </figcaption>
-   {failed?<p className="py-8 text-center text-sm text-zinc-500">圖表載入失敗，請參考下方數值表格。</p>:<div ref={ref} role="img" aria-label={`候選人${raw?unit:'媒體聲量占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`} className="h-80 w-full lg:h-[28rem]"/>}
+   {!observed?<p role="status" className="my-4 rounded-lg bg-zinc-50 p-4 text-sm text-zinc-600 dark:bg-zinc-950 dark:text-zinc-400">{raw?'這段期間沒有可繪製的觀測值。請調整期間，或查看下方逐日資料。':'這段期間沒有完整的名單數值，無法計算占比。可切回原始量查看已取得的觀測。'}</p>:failed?<p className="py-8 text-center text-sm text-zinc-500">圖表載入失敗，請參考下方數值表格。</p>:<div ref={ref} role="img" aria-label={`候選人${raw?unit:'媒體聲量占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`} className="h-80 w-full lg:h-[28rem]"/>}
   </figure>;
  return <section className="space-y-3" aria-label="候選人媒體聲量占比">
-  <p role="status" className={`inline-flex rounded-full px-2.5 py-0.5 text-xs ${lastCoverage?.status==='complete'||lastCoverage?.status==='provisional'?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>{last?dates[last.index]:''} {coverageLabel(lastCoverage)}</p>
+  <p role="status" className={`inline-flex rounded-full px-2.5 py-0.5 text-xs ${lastCoverage?.status==='complete'||lastCoverage?.status==='provisional'?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>{last?<>{dates[last.index]} 人選占比 · {coverageLabel(lastCoverage)}</>:'本期沒有一天具備所有人選的數值。下方「—」表示無法選定占比日。'}</p>
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{series.map((s,i)=>{
    const trend=new URLSearchParams({tagid:MAYOR_TAGIDS,tags:s.name});
    for(const key of ['type','days','from','to'])if(one(key))trend.set(key,one(key)!);
    return <article key={s.name} className={ui.panel+' space-y-3'}>
     <div className="flex items-center justify-between"><Link className="font-semibold hover:underline" href={`/mayor/cities/${encodeURIComponent(city)}/people/${encodeURIComponent(s.name)}`}>{s.name}</Link><span className="size-2.5 rounded-full" style={{background:color(s.name,i)}} aria-hidden="true"/></div>
-    <div className="grid grid-cols-2 gap-2"><div><strong className="block text-lg tabular-nums">{share(last?shares[i].points[last.index].value:null)}</strong><small className="text-xs text-zinc-500">媒體聲量占比{coverageTag(lastCoverage)}</small></div>
+    <div className="grid grid-cols-2 gap-2"><div><strong className="block text-lg tabular-nums">{share(last?shares[i].points[last.index].value:null)}</strong><small className="text-xs text-zinc-500">媒體聲量占比{lastCoverage && coverageTag(lastCoverage)}</small></div>
      <div><strong className="block text-lg tabular-nums">{last&&s.points[last.index]?.value!==null&&s.points[last.index]?.value!==undefined?count(s.points[last.index].value!):'—'}</strong><small className="text-xs text-zinc-500">近 7 日{s.unit}</small></div></div>
     <div className="flex flex-wrap gap-2 text-sm"><Link className={cardAction} href={`/mayor/cities/${encodeURIComponent(city)}/people/${encodeURIComponent(s.name)}`}>每日儀表板</Link>
      <Link className={cardAction} href={`/tags/compare?${trend}`}>關鍵字趨勢</Link></div>
@@ -110,7 +119,7 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
  const one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;},shareView=view==='share';
  const href=(key:string,params:Record<string,string|undefined>)=>{const query=new URLSearchParams();if(shareView)params={...params,view:'share'};for(const [k,v] of Object.entries(params))if(v)query.set(k,v);const text=query.toString();return `/mayor/cities/${encodeURIComponent(key)}${text?'?'+text:''}`;};
  const type=one('type'),days=one('days'),explicit=Boolean(one('from')||one('to')||one('today'));
- const base='inline-flex min-h-9 items-center rounded-md px-2.5 text-sm',idle=base+' text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',active=base+' bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900';
+ const base='inline-flex min-h-9 items-center rounded-md px-2.5 text-sm',idle=base+' text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',active=base+' bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-200';
  const chip=(on:boolean,label:string,to:string)=><Link key={to+label} href={to} aria-current={on?'page':undefined} className={on?active:idle}>{label}</Link>;
  const cityNav=(className:string)=><nav aria-label="縣市" className={'grid gap-2 sm:grid-cols-2 lg:grid-cols-5 '+className}>{REGIONS.map(([label,keys])=><div key={label} className="px-1 py-1"><p className="mb-1 px-1 text-xs font-semibold text-zinc-500">{label}</p><div className="flex flex-wrap gap-1">{keys.filter(key=>cities[key]).map(key=>chip(key===city,cities[key].label,href(key,{type,days,from:one('from'),to:one('to'),today:one('today')})))}</div></div>)}</nav>;
  return <div className="space-y-3">
@@ -122,13 +131,15 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
    <nav aria-label="指標" className="flex flex-wrap items-center gap-1 border-zinc-300 sm:border-l sm:pl-4 dark:border-zinc-700">{METRICS.map(([value,label])=>chip((type||'tags_views')===value,label,href(city,{type:value,days,from:one('from'),to:one('to'),today:one('today')})))}
     <a href="#mayor-metrics" className="ml-1 whitespace-nowrap text-sm text-brand-700 hover:underline dark:text-brand-400">指標說明 ⓘ</a></nav>
    {/* The custom range replaces the generic filter form, whose metric and day-count fields repeated the chips. */}
-   <form key={`${type}|${from}|${to}`} action={`/mayor/cities/${encodeURIComponent(city)}`} aria-label="自訂日期範圍" className="flex flex-wrap items-center gap-2 border-zinc-300 text-sm sm:border-l sm:pl-4 dark:border-zinc-700">
+   <form key={`${type}|${from}|${to}`} action={`/mayor/cities/${encodeURIComponent(city)}`} aria-label="自訂日期範圍" className="flex flex-wrap items-end gap-2 border-zinc-300 text-sm sm:border-l sm:pl-4 dark:border-zinc-700">
     {type&&<input type="hidden" name="type" value={type}/>}
     {shareView&&<input type="hidden" name="view" value="share"/>}
-    <span className="text-zinc-500">自訂</span>
+    <fieldset className="min-w-0 max-sm:w-full"><legend className="mb-1 text-[13px] text-zinc-600 dark:text-zinc-400">自訂日期（台北時間，格式依裝置）</legend>
+    <div className="grid grid-cols-2 gap-2 max-[360px]:grid-cols-1 [&_input]:min-w-0">
+    <label className={ui.label}>開始日期
     <input type="date" name="from" defaultValue={from} aria-label="開始日期" className={dateInput}/>
-    <span className="text-zinc-500" aria-hidden="true">–</span>
-    <input type="date" name="to" defaultValue={to} aria-label="結束日期" className={dateInput}/>
+    </label><label className={ui.label}>結束日期
+    <input type="date" name="to" defaultValue={to} aria-label="結束日期" className={dateInput}/></label></div></fieldset>
     <button className={ui.primary.replace('min-h-11','min-h-9').replace('px-4','px-3')}>套用</button>
    </form>
   </div>

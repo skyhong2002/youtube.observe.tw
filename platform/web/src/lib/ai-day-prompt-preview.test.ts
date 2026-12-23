@@ -1,5 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
+import {createRequire,registerHooks} from 'node:module';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {blockedReason,omittedReason,promptCondition,promptFilters,promptHref,promptPeriod,promptPeriodHref,shiftDay,taipeiDay} from './ai-day-prompt-preview';
 test('a preview period is Taipei days and custom periods keep condition, type and limit in the query',()=>{
  assert.deepEqual(promptPeriod({from:'2026-10-16T16:00:00.000Z',to:'2026-10-17T15:59:59.000Z'}),{from:'2026-10-17',to:'2026-10-17',custom:false});
@@ -22,4 +24,26 @@ test('switchers move date and condition into the TS path and keep type and limit
  assert.deepEqual(promptFilters('blue',{},1000),[['condition','blue'],['type','oneday'],['limit','1000']]);
  assert.equal(blockedReason('no_source_events'),'沒有符合條件的媒體事件（no_source_events）');
  assert.equal(blockedReason('other'),'other');
+});
+
+test('preview counts refer to current sources and link to the same day and condition only for a single day',async t=>{
+ const hook=registerHooks({
+  resolve(specifier,context,next){
+   return next(specifier,specifier==='server-only'?{...context,conditions:[...context.conditions,'react-server']}:context);
+  },
+ });
+ const {AiDayPromptBoard}:typeof import('../components/ai/AiDayPromptBoard')=createRequire(import.meta.url)('../components/ai/AiDayPromptBoard');
+ hook.deregister();
+ const period={from:'2026-10-10T16:00:00Z',to:'2026-10-11T15:59:59Z'};
+ t.mock.method(globalThis,'fetch',async()=>Response.json({
+  data:{period,media:[],sourceCount:0,sourceLimit:120,omitted:0,prompt:'',promptVersion:'test',schema:{},blocked:'no_source_events',notes:[]},
+  meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],requestedAt:'2026-10-11T05:00:00Z'},
+ }));
+ const render=async()=>renderToStaticMarkup(await AiDayPromptBoard({path:'/ai/days/prompt',apiPath:'ai/days/prompt',search:{condition:'blue'}}));
+ const html=await render();
+ assert.match(html,/按預覽當下的資料組裝.*至少須引用 1 支影片.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*目前納入 0 個媒體.*提示詞統計/s);
+ period.to='2026-10-13T15:59:59Z';
+ const custom=await render();
+ assert.match(custom,/跨日範圍僅供預覽/);
+ assert.doesNotMatch(custom,/>同日議題</);
 });

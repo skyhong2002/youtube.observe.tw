@@ -1,28 +1,27 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {loginHref,refreshSession,useSessionState} from '@/lib/session';
 import {commandId} from '@/lib/account-client';
 import type {AccountSession} from '../../../../../shared/account-contracts';
 import {DECISIONS,MAX_REASON,REVIEW_CONTEXTS,RULE_VERSIONS,VOCABULARY_QUERY_MAX,KeywordReviewError,applyVocabularyChoice,buildDecideCommand,buildSubmitCommand,contextLabels,decisionLabels,executeReviewCommand,fetchReviewDetail,fetchReviewList,fetchReviewStatus,keywordReviewMessage,lookupVocabulary,needsRepreview,previewReviewCommand,reasonProblem,submitInputProblem,vocabularyQuery,type KeywordReview,type ReviewCommand,type ReviewDetail,type ReviewExecution,type ReviewPreview,type ReviewStatusInfo,type SubmitInput,type VocabularyChoice} from '@/lib/keyword-review-client';
+import {ErrorNotice} from '@/components/reader/StateNotice';
 import RankingExclusions from './ranking-exclusions';
-import {ExecutionView,GateNotice,GateSummary,NotAppliedBadge,PreviewView,ReviewDetailView,ReviewTable,SelectedVocabulary,VocabularyResults,styles,type GateState,type VocabularySearchState} from './review-details';
+import {ExecutionView,GateNotice,GateSummary,PreviewView,ReviewDetailView,ReviewTable,RuleNote,SelectedVocabulary,VocabularyResults,approvalEffect,styles,type GateState,type VocabularySearchState} from './review-details';
 
 const NEXT='/admin/keywords';
 /** Session gate: Google administrator session only. No service-token input or storage exists here. */
 export default function KeywordReviewAccess(){
  const {session,loading,error}=useSessionState();
- const retry=<button type="button" className="ml-2 underline" onClick={()=>void refreshSession()}>重試</button>;
+ const retry=<button type="button" className={styles.button} onClick={()=>void refreshSession()}>重試</button>;
  let gate:GateState|null=null;
  if(loading&&!session)gate={kind:'loading'};
  else if(error)gate={kind:'session-error',message:error};
  else if(!session?.enabled)gate={kind:'login-disabled'};
  else if(!session.user)gate={kind:'signed-out',loginUrl:loginHref(NEXT)};
  else if(session.user.role!=='admin')gate={kind:'forbidden'};
- return <div className="grid gap-4">
-  <NotAppliedBadge/>
-  {gate||!session?.user?<GateNotice state={gate??{kind:'loading'}} action={retry}/>:<>
+ return <div className="grid min-w-0 gap-4">
+  {gate||!session?.user?<><GateNotice state={gate??{kind:'loading'}} action={retry}/><RuleNote/></>:<>
    <p className={styles.note}>操作帳號：{session.user.name??session.user.email}（{session.user.email}）· Google 管理員</p>
-   <RankingExclusions key={'exclusions:'+session.user.id+':'+(session.csrfToken??'')} session={session}/>
    <KeywordReviewConsole key={session.user.id+':'+(session.csrfToken??'')} session={session}/>
   </>}
  </div>;
@@ -43,6 +42,8 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
  const[submit,setSubmit]=useState<SubmitInput>(emptySubmit);
  const[decideAction,setDecideAction]=useState<'approve'|'reject'>('approve'),[decideReason,setDecideReason]=useState('');
  const[pending,setPending]=useState<Pending|null>(null),[result,setResult]=useState<ReviewExecution|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ // Outcomes are shown beside the form that caused them: the page is far taller than a phone's screen.
+ const[origin,setOrigin]=useState<ReviewCommand['action']>('submit'),feedback=useRef<HTMLDivElement>(null),detailBox=useRef<HTMLElement>(null),previewBox=useRef<HTMLDivElement>(null);
  // Proposal target: primary path is a selected public-vocabulary result; manual entry is an explicit advanced mode.
  const[vocabQuery,setVocabQuery]=useState(''),[vocabSearch,setVocabSearch]=useState<VocabularySearchState>({kind:'idle'});
  const[chosen,setChosen]=useState<{version:string;choice:VocabularyChoice}|null>(null),[manual,setManual]=useState(false);
@@ -74,6 +75,11 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
   catch(e){handleAuth(e);setStatus({kind:'error',message:keywordReviewMessage(e)});}
  },[handleAuth,loadList]);
 
+ useEffect(()=>{if(pending)previewBox.current?.focus();},[pending?.preview]);
+ useEffect(()=>{if(result)feedback.current?.focus();},[result]);
+ // The list can be fifty rows long; choosing one moves on to its details below.
+ useEffect(()=>{if(selectedId&&!result)detailBox.current?.focus();},[selectedId]);
+
  useEffect(()=>{void loadStatus();return()=>{listAbort.current?.abort();detailAbort.current?.abort();previewAbort.current?.abort();vocabAbort.current?.abort();};},[loadStatus]);
 
  /** Reject any in-flight vocabulary response (query edit, selection, new search, unmount/session change). */
@@ -96,7 +102,7 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
   if(busy||vocabSearch.kind!=='ready')return;
   const lookup=vocabSearch.lookup;
   let next:SubmitInput;
-  try{next=applyVocabularyChoice(submit,lookup,choice);}catch(e){setMessage(keywordReviewMessage(e));return;}
+  try{next=applyVocabularyChoice(submit,lookup,choice);}catch(e){setOrigin('submit');setMessage(keywordReviewMessage(e));return;}
   cancelSearch();invalidate();setResult(null);setMessage('');
   setSubmit(next);setChosen({version:next.vocabularyVersion,choice});setManual(false);
  }
@@ -115,7 +121,7 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
  const selected=detail.kind==='ready'&&detail.detail.review.id===selectedId?detail.detail.review:null;
 
  async function runPreview(kind:'submit'|'decide'){
-  invalidate();setResult(null);setMessage('');
+  invalidate();setResult(null);setMessage('');setOrigin(kind==='submit'?'submit':decideAction);
   let command:ReviewCommand;
   try{
    if(kind==='decide'&&!selected)throw new KeywordReviewError('REVISION_REQUIRED');
@@ -144,68 +150,73 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
   }finally{setBusy(false);}
  }
 
- if(status.kind==='loading')return <p role="status" className={styles.note}>載入覆核功能狀態…</p>;
- if(status.kind==='error')return <GateNotice state={{kind:'status-error',message:status.message}} action={<button type="button" className="ml-2 underline" onClick={()=>void loadStatus()}>重試</button>}/>;
- const info=status.info;
- if(info.status==='disabled')return <GateNotice state={{kind:'feature-disabled'}}/>;
- if(info.status==='schema-unavailable')return <GateNotice state={{kind:'schema-unavailable'}}/>;
+ const info=status.kind==='ready'?status.info:null;
+ // The current state comes first. The exclusion list has its own source, so it stays (and stays mounted)
+ // whatever happens to the review status.
+ const layout=(top:ReactNode,rest?:ReactNode)=><div className="grid min-w-0 gap-6">{top}<RankingExclusions key="exclusions" session={session} checking={status.kind==='loading'} writeEnabled={info?info.status==='ready'&&info.writeEnabled:undefined} rankingApplied={info?.rankingOverlayEnabled}/>{rest}</div>;
+ if(status.kind==='loading')return layout(<p role="status" className={styles.note}>載入覆核功能狀態…</p>);
+ if(status.kind==='error')return layout(<GateNotice state={{kind:'status-error',message:`無法讀取目前狀態與覆核紀錄。${status.message}`}} action={<button type="button" className={styles.button} onClick={()=>void loadStatus()}>重新讀取狀態與紀錄</button>}/>);
+ if(!info||info.status==='disabled')return layout(<GateNotice state={{kind:'feature-disabled'}}/>);
+ if(info.status==='schema-unavailable')return layout(<GateNotice state={{kind:'schema-unavailable'}}/>);
  const writeEnabled=info.writeEnabled,decideProblem=reasonProblem(decideReason);
  const identityProblem=!manual&&!chosen?'請先搜尋並從結果選擇詞彙。':null,submitProblem=identityProblem??submitInputProblem(submit);
  // The server resolves the stored original term; if it differs from the selected row, do not allow execution.
  const p=pending?.preview,termMismatch=!!(p&&p.command.action==='submit'&&chosen&&(p.after.evidence.rawTerm!==chosen.choice.term||p.after.evidence.vocabularyVersion!==chosen.version||p.after.evidence.termKey!==chosen.choice.key));
- const execLabel=pending?.uncertain?'以相同請求重試執行':'確認寫入覆核紀錄（不套用）';
- const executeBar=pending&&<div className="grid gap-2">
+ const execLabel=pending?.uncertain?'以相同請求重試':{submit:'確認送出提案（待核准）',approve:'確認核准提案',reject:'確認駁回提案'}[p?.command.action??'submit'];
+ const executeBar=pending&&<div ref={previewBox} tabIndex={-1} className="grid min-w-0 scroll-my-24 gap-2">
   <PreviewView preview={pending.preview} writeEnabled={writeEnabled}/>
   {termMismatch&&<p role="alert" className={styles.alert}>伺服器解析的原始詞彙／版本／詞彙鍵與所選結果不一致，已停止執行；請重新搜尋並選擇後再預覽。</p>}
   {pending.uncertain&&<p role="alert" className={styles.alert}>上次執行結果不確定。重試會送出完全相同的請求編號與預覽雜湊；修改任何輸入將放棄此請求。</p>}
-  <div className="flex flex-wrap gap-2"><button type="button" className={styles.primary} disabled={busy||!writeEnabled||termMismatch} onClick={()=>void runExecute()}>{execLabel}</button><button type="button" className={styles.button} disabled={busy} onClick={()=>{invalidate();setMessage('');}}>放棄預覽</button></div>
+  <div className="flex flex-wrap gap-2"><button type="button" className={styles.primary} disabled={busy||!writeEnabled||termMismatch} onClick={()=>void runExecute()}>{busy?'處理中…':execLabel}</button><button type="button" className={styles.button} disabled={busy} onClick={()=>{invalidate();setMessage('');}}>放棄預覽</button></div>
  </div>;
 
- return <div className="grid gap-6">
-  <GateSummary info={info}/>
-  {message&&<p role="alert" className={styles.alert}>{message}</p>}
-  {result&&<ExecutionView result={result}/>}
+ const feedbackView=(message||result)&&<div ref={feedback} tabIndex={-1} className="grid scroll-my-24 gap-2">{message&&<p role="alert" className={'mb-0 '+styles.alert}>{message}</p>}{result&&<ExecutionView result={result}/>}</div>;
 
-  <section className={styles.card+' grid gap-3'} aria-label="覆核紀錄">
+ return layout(<div className="grid min-w-0 gap-3"><GateSummary info={info}/><RuleNote open={writeEnabled}/></div>,<>
+
+  <section className={styles.card+' grid min-w-0 gap-3'} aria-label="覆核紀錄">
    <h2 className="text-lg font-semibold">覆核紀錄</h2>
+   {rows.length>0&&<p className={'mb-0 '+styles.note}>{writeEnabled?'選一筆看明細；「待覆核」的提案可以核准或駁回。':'選一筆看明細。現在不能核准或駁回，只能預覽決定。'}</p>}
    <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const v=versionInput.trim()||undefined;setVersionFilter(v);void loadList(1,v);}}>
     <label className="grid gap-1">詞彙版本（選填）<input className={styles.field} maxLength={100} value={versionInput} onChange={e=>setVersionInput(e.target.value)}/></label>
     <button className={styles.button} disabled={list.kind==='loading'}>套用篩選</button>
    </form>
    {list.kind==='loading'&&<p role="status" className={styles.note}>載入清單…</p>}
-   {list.kind==='error'&&<p role="alert" className={styles.note}>{list.message}<button type="button" className="ml-2 underline" onClick={()=>void loadList(page,versionFilter)}>重試</button></p>}
-   {list.kind==='ready'&&<ReviewTable rows={rows} selectedId={selectedId} onSelect={select} disabled={busy}/>}
-   <div className="flex gap-2"><button type="button" className={styles.button} disabled={page<=1||list.kind==='loading'} onClick={()=>void loadList(page-1,versionFilter)}>上一頁</button><span className={styles.note}>第 {page} 頁（每頁最多 50 筆）</span><button type="button" className={styles.button} disabled={!hasMore||page>=1000||list.kind==='loading'} onClick={()=>void loadList(page+1,versionFilter)}>下一頁</button></div>
+   {list.kind==='error'&&<ErrorNotice className="" message={`無法讀取覆核清單。${list.message}`} onRetry={()=>void loadList(page,versionFilter)} retryLabel="重新讀取覆核清單"/>}
+   {list.kind==='ready'&&<ReviewTable rows={rows} selectedId={selectedId} onSelect={select} disabled={busy} version={versionFilter} onClear={()=>{setVersionInput('');setVersionFilter(undefined);void loadList(1,undefined);}}/>}
+   {(page>1||hasMore)&&<div className="flex flex-wrap items-center gap-2"><button type="button" className={styles.button} disabled={page<=1||list.kind==='loading'} onClick={()=>void loadList(page-1,versionFilter)}>上一頁</button><span className={styles.note}>第 {page} 頁（每頁最多 50 筆）</span><button type="button" className={styles.button} disabled={!hasMore||page>=1000||list.kind==='loading'} onClick={()=>void loadList(page+1,versionFilter)}>下一頁</button></div>}
   </section>
 
-  {selectedId&&<section className={styles.card+' grid gap-3'} aria-label="覆核明細">
+  {selectedId&&<section ref={detailBox} tabIndex={-1} className={styles.card+' grid min-w-0 scroll-my-24 gap-3'} aria-label="覆核明細">
    <h2 className="text-lg font-semibold">覆核明細</h2>
    {detail.kind==='loading'&&<p role="status" className={styles.note}>載入明細…</p>}
-   {detail.kind==='error'&&<p role="alert" className={styles.note}>{detail.message}<button type="button" className="ml-2 underline" onClick={()=>void loadDetail(selectedId)}>重試</button></p>}
+   {detail.kind==='error'&&<ErrorNotice className="" message={`無法讀取覆核明細。${detail.message}`} onRetry={()=>void loadDetail(selectedId)} retryLabel="重新讀取明細"/>}
    {detail.kind==='ready'&&<ReviewDetailView detail={detail.detail}/>}
-   {selected?.status==='pending'&&<fieldset disabled={busy} className="grid gap-2">
+   {selected?.status==='pending'&&<fieldset disabled={busy} className="grid min-w-0 gap-2">
     <legend className="font-semibold">覆核決定（以修訂 {selected.revision} 為準）</legend>
-    <label className="grid gap-1">決定<select className={styles.field} value={decideAction} onChange={e=>{invalidate();setDecideAction(e.target.value==='reject'?'reject':'approve');}}><option value="approve">核准提案（只記錄）</option><option value="reject">駁回提案</option></select></label>
+    <label className="grid gap-1">決定<select className={styles.field} value={decideAction} onChange={e=>{invalidate();setDecideAction(e.target.value==='reject'?'reject':'approve');}}><option value="approve">核准提案</option><option value="reject">駁回提案</option></select></label>
+    <p className={'mb-0 '+styles.note}>{decideAction==='approve'?approvalEffect(selected.context,info.rankingOverlayEnabled):'駁回後這筆提案結束，排行不會改變；紀錄會保留。'}{!writeEnabled&&<strong className="font-medium">現在只能預覽，不能送出。</strong>}</p>
     <label className="grid gap-1">理由（必填，最多 2000 字）<textarea className={styles.field} rows={3} maxLength={MAX_REASON} value={decideReason} onChange={e=>{invalidate();setDecideReason(e.target.value);}}/></label>
-    <div><button type="button" className={styles.button} disabled={busy||!!decideProblem||!!pending} onClick={()=>void runPreview('decide')}>預覽決定</button></div>
+    <div><button type="button" className={styles.button} disabled={busy||!!decideProblem||!!pending} onClick={()=>void runPreview('decide')}>{busy?'處理中…':'預覽決定'}</button>{decideProblem&&decideReason&&<p className={'mb-0 mt-2 '+styles.note}>{decideProblem}</p>}</div>
    </fieldset>}
-   {selected&&selected.status!=='pending'&&<p className={styles.note}>此覆核已完成決定；如需不同結論，請另提新提案（保留原紀錄）。</p>}
+   {selected&&selected.status!=='pending'&&<p className={styles.note}>這筆提案已經決定。需要不同結論時，請在下方另提新提案；原紀錄會保留。</p>}
    {pending&&pending.preview.command.action!=='submit'&&executeBar}
+   {origin!=='submit'&&feedbackView}
   </section>}
 
-  <section className={styles.card+' grid gap-3'} aria-label="提出保留或排除提案">
-   <h2 className="text-lg font-semibold">提出保留／排除提案</h2>
-   <p className={styles.note}>先搜尋公開詞彙快照並選擇結果；版本與詞彙鍵會原樣帶入。也可到<a className="mx-1 text-brand-700 underline dark:text-brand-300" href="/vocabulary">原始詞彙池</a>瀏覽。伺服器會解析並保存原始詞彙，預覽時顯示解析結果。提案寫入後只是覆核紀錄，不會立即改變排行或文字比對。</p>
+  <section className={styles.card+' grid min-w-0 gap-3'} aria-label="提出保留或排除提案">
+   <h2 className="text-lg font-semibold">提出保留／排除提案{!writeEnabled&&'（目前只能預覽）'}</h2>
+   <p className={styles.note}>搜尋並選擇詞彙，選保留或排除、寫下理由，再按「預覽提案」。{writeEnabled?'確認送出後會成為「待覆核」提案，核准前不會改變排行。':'現在不能送出，預覽不會留下紀錄。'}不確定用哪個詞，可先到<a className="mx-1 text-brand-700 underline dark:text-brand-300" href="/vocabulary">原始詞彙池</a>瀏覽。</p>
    {!manual&&<div className="grid gap-2">
     <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(!busy)void runSearch(vocabQuery);}}>
-     <label className="grid flex-1 gap-1">搜尋詞彙<input type="search" className={styles.field} maxLength={VOCABULARY_QUERY_MAX} value={vocabQuery} disabled={busy} onChange={e=>changeQuery(e.target.value)}/></label>
+     <label className="grid min-w-0 flex-1 basis-48 gap-1">搜尋詞彙<input type="search" className={styles.field} maxLength={VOCABULARY_QUERY_MAX} value={vocabQuery} disabled={busy} onChange={e=>changeQuery(e.target.value)}/></label>
      <button className={styles.button} disabled={busy||vocabSearch.kind==='loading'||vocabularyQuery(vocabQuery)===null}>搜尋</button>
     </form>
     <VocabularyResults state={vocabSearch} selectedKey={chosen?.choice.key??null} onSelect={chooseVocabulary} onRetry={vocabSearch.kind==='idle'||vocabSearch.kind==='loading'?undefined:()=>void runSearch(vocabSearch.query)} disabled={busy}/>
     {chosen?<SelectedVocabulary version={chosen.version} choice={chosen.choice}/>:<p className={styles.note}>尚未選擇詞彙。</p>}
    </div>}
-   <div><button type="button" className="text-sm underline" disabled={busy} onClick={()=>setManualMode(!manual)}>{manual?'返回搜尋選擇詞彙':'進階：手動輸入已知快照的精確版本與詞彙鍵'}</button></div>
-   <fieldset disabled={busy} className="grid gap-2">
+   <div><button type="button" className="min-h-8 text-left text-sm underline underline-offset-4" disabled={busy} onClick={()=>setManualMode(!manual)}>{manual?'返回搜尋選擇詞彙':'進階：手動輸入已知快照的精確版本與詞彙鍵'}</button></div>
+   <fieldset disabled={busy} className="grid min-w-0 gap-2">
     {manual&&<div className={styles.alert+' grid gap-2'}>
      <p>進階模式：只用於從已知快照<strong>原樣複製</strong>儲存的詞彙版本與詞彙鍵。請勿以顯示文字自行計算雜湊；不符合快照的值會在伺服器預覽時被拒絕。</p>
      <label className="grid gap-1">詞彙版本（原樣複製）<input className={styles.field} maxLength={100} spellCheck={false} autoComplete="off" value={submit.vocabularyVersion} onChange={e=>changeSubmit('vocabularyVersion',e.target.value)}/></label>
@@ -217,9 +228,10 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
     <label className="grid gap-1">提案<select className={styles.field} value={submit.decision} onChange={e=>changeSubmit('decision',e.target.value)}>{DECISIONS.map(v=><option key={v} value={v}>{decisionLabels[v]}</option>)}</select></label>
     <label className="grid gap-1">理由（必填，最多 2000 字）<textarea className={styles.field} rows={3} maxLength={MAX_REASON} value={submit.reason} onChange={e=>changeSubmit('reason',e.target.value)}/></label>
     {submitProblem&&(chosen||submit.vocabularyVersion||submit.termKey||submit.reason)&&<p className={styles.note}>{submitProblem}</p>}
-    <div><button type="button" className={styles.button} disabled={busy||!!submitProblem||!!pending} onClick={()=>void runPreview('submit')}>預覽提案</button></div>
+    <div><button type="button" className={styles.button} disabled={busy||!!submitProblem||!!pending} onClick={()=>void runPreview('submit')}>{busy?'處理中…':'預覽提案'}</button></div>
    </fieldset>
    {pending&&pending.preview.command.action==='submit'&&executeBar}
+   {origin==='submit'&&feedbackView}
   </section>
- </div>;
+ </>);
 }

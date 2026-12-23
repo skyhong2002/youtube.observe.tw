@@ -69,3 +69,28 @@ test('each linked channel opens the cited event, with snapshot or original fallb
  assert.match(html,/未核對頻道.*來源尚未核對/);
  assert.doesNotMatch(html,/href="\/channels\/1"/);
 });
+
+test('daily counts distinguish the source threshold from topic citations and preserve repeated references',()=>{
+ const stats={channels:2,channelsWithEvents:1,eventRows:1,videoRefs:2};
+ const html=render(createElement(AiDailyBoard,{data:day([{...topic,videoCount:3}],{sourceStats:stats}),dated:true}));
+ assert.match(html,/共讀取 2 個頻道的摘要/);
+ const visible=html.split('<details')[0]!;
+ assert.match(visible,/達門檻頻道／已讀頻道.*1 \/ 2.*有標題且引用至少 2 支影片/s);
+ assert.match(visible,/達門檻事件的影片引用.*>2<span.*來自 1 則頻道事件.*各議題合計 3 次影片引用/s);
+ assert.match(html,/<details class="[^"]*"><summary[^>]*>事件與議題的引用數怎麼算？<\/summary>.*兩種引用數不能相加.*<\/details>.*<article/s);
+ assert.match(html,/引用至少 2 支影片.*只列 1 支影片.*跨事件或跨議題可重複/s);
+ const regrouped=render(createElement(AiDailyBoard,{data:day([topic],{condition:'blue',source:'channel-summaries',sourceStats:stats}),dated:true}));
+ assert.doesNotMatch(regrouped,/引用至少 2 支影片/);
+ assert.match(regrouped.split('<details')[0]!,/事件有標題即可/);
+ assert.match(regrouped,/同一影片在同一議題只算一次/);
+});
+
+test('daily source explains stored evidence, missing snapshots and regrouped topics beside counts',()=>{
+ const source=(extra:Partial<AiDaysData>)=>render(createElement(AiDailyBoard,{data:day([topic],extra),dated:true})).split('<details')[0]!;
+ assert.match(source({}),/已存彙整.*當時的頻道名單.*href="\/ai\/days\/2026-10-20\/prompt".*最新單日摘要.*至少 2 支影片/);
+ assert.match(source({lineage:{state:'immutable-snapshot',runId:'abc'}}),/生成當時的摘要快照/);
+ assert.match(source({lineage:{state:'snapshot-unavailable',runId:null}}),/來源快照無法讀取/);
+ const grouped=source({source:'channel-summaries',dailyId:null,condition:'blue'});
+ assert.match(grouped,/重新分組.*href="\/ai\/days\/2026-10-20\/blue\/prompt".*至少 1 支影片/);
+ assert.doesNotMatch(grouped,/已存彙整/);
+});

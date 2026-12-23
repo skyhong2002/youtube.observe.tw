@@ -55,6 +55,7 @@ test('a profile listing counted results passes its real counts to the coverage n
  const rows=[row('AbCdEfGh123','第一部',10),row('BbCdEfGh123','第二部',null)];
  const html=renderToStaticMarkup(createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},createElement(KeywordProfile,{keyword:'交通',description:'範圍說明',data:{rows,total:1137,limit:50,offset:0,hasNext:true,totalStatus:'exact'},meta,notice:null,tabs:null,filters:null,pagination:null})));
  assert.match(html,/目前條件共 1,137 部符合・本頁顯示 2 部。/);
+ assert.match(html,/<details class="[^"]*"><summary[^>]*>.*篩選影片與日期<\/summary>.*<\/details>.*<details class="[^"]*"><summary[^>]*>.*標籤圖片與關聯<\/summary>.*data-relations-state=.*<\/details>.*符合共同標籤的影片/s);
  assert.doesNotMatch(html,/空列表|沒有符合這個共同標籤|目前沒有可呈現的符合影片/);
  // Coverage metrics the API did not send stay unknown.
  assert.ok(html.includes('<dt>符合標籤</dt><dd>未提供</dd>'));

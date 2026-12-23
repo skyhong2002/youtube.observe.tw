@@ -92,7 +92,7 @@ export async function AiEventBoard({apiPath,title,description,path,search}:{apiP
         <Tabs items={tabs} active={tabs[0]?.href||path}/>
         {/* Nothing to draw: one empty state with the ways out, instead of a status note and two empty sections. */}
         {!hasAi&&days.length<2&&!historyFailed?<div className={empty+" space-y-3"} role="status">
-            <p>這個議題還沒有 AI 事件分析，也沒有前一日的跨日對應。</p>
+            <p>已有每日彙整，尚無獨立的 AI 事件分析，也沒有前一日的跨日對應。</p>
             <p className="flex flex-wrap justify-center gap-x-4 gap-y-2">
                 <Link className={ui.link} href={dayHref} prefetch={reportLinkPrefetch(dayHref)}>← 回到{data.date?` ${data.date} `:""}每日議題</Link>
                 {tabs.slice(1).filter(t=>!t.href.includes("/people")).map(t=><Link className={ui.link} key={t.href} href={t.href} prefetch={reportLinkPrefetch(t.href)}>{t.label}</Link>)}
@@ -100,7 +100,7 @@ export async function AiEventBoard({apiPath,title,description,path,search}:{apiP
         </div>:<div className="space-y-4">
             <section aria-label="逐日事件線"><SectionHeading title="逐日事件線"/>{historyFailed?<p className={empty}>逐日事件線暫時無法讀取。</p>:<History days={days} href={tabs[1]?.href}/>}</section>
             <section className="space-y-4" aria-label="事件分析"><SectionHeading title="事件分析"/>
-                {p.summaries.length?p.summaries.map((s,i)=><Summary s={s} key={`${s.analysisId}-${i}`}/>):<p className={empty}>{hasAi?"目前沒有事件摘要分析。":"這個議題還沒有 AI 事件分析。"}</p>}
+                {p.summaries.length?p.summaries.map((s,i)=><Summary s={s} key={`${s.analysisId}-${i}`}/>):<p className={empty}>{hasAi?"目前沒有事件摘要分析。":"已有每日彙整，尚無獨立的 AI 事件分析。"}</p>}
             </section>
             {p.people&&<People people={p.people} date={data.date}/>}
         </div>}

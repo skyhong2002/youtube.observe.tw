@@ -10,7 +10,7 @@ import {DataNotice, Empty, Heading} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import {PeopleRanking} from "./PeopleRanking";
 import {PersonAvatar} from "./PersonAvatar";
-import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty, RangePicker, ToneBar, toneTotal} from "./ObservationControls";
 import {ObservationTrend} from "./ObservationTrend";
 import {PeopleEventCard} from "./PeopleEventCard";
 
@@ -102,7 +102,8 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
         </li>;
     };
 
-    if (!data.events) return <Empty title="這段期間尚無相關事件" description="請試試其他日期或姓名寫法，部分頻道可能還沒有發布分析。"/>;
+    if (!data.events) return <ObservationEmpty title="這段期間尚無相關事件" path={path} search={search}
+        date={data.coverage.to} days={data.coverage.days} channelId={channelId ? Number(channelId) : undefined}/>;
     return <>
         <PersonSummary data={data}/>
         <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">

@@ -5,11 +5,11 @@ import {count, first, share} from "@/lib/format";
 import {familyTabs} from "@/lib/report-navigation";
 import {queryString} from "@/lib/query-string";
 import {reportStyle as ui} from "@/lib/report-styles";
-import {DataNotice, Empty, Heading, Tabs} from "../ReportUI";
+import {DataNotice, Heading, Tabs} from "../ReportUI";
 import {ReportMethod} from "../ReportMethod";
 import Sparkline, {DIRECTION_TEXT, seriesDirection} from "../Sparkline";
 import {distributionColors} from "./distribution-colors";
-import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty, RangePicker, ToneBar, toneTotal} from "./ObservationControls";
 import {ObservationTrend} from "./ObservationTrend";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {PersonAvatar} from "./PersonAvatar";
@@ -224,8 +224,8 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
                 <PeopleRanking data={data} pictures={pictures}/>
                 <Timeline path={path} search={filters} data={data}/>
             </div>
-        </div> : <Empty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
-            description="請選擇其他日期或拉長觀測期間。也可以查看歷史模型評分，了解過去的分析紀錄。"/>}
+        </div> : <ObservationEmpty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
+            path={path} search={search} date={c.to} days={c.days} channelId={channelId}/>}
         <ReportMethod path={path} meta={meta} notes={notes}/>
     </div>;
 }

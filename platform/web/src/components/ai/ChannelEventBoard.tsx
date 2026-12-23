@@ -75,8 +75,14 @@ export function ChannelEventBoard({data,meta,path,search}:{
                     <h2 className="mb-3 text-base font-semibold">引用影片 <span className="ml-1 text-sm font-normal tabular-nums text-zinc-600 dark:text-zinc-400">{count(videos.length+event.invalidReferences)} 支</span></h2>
                     {available.length>0&&<ul className={"grid gap-x-4 gap-y-5 "+(available.length>1?"sm:grid-cols-2":"max-w-xl")}>
                         {available.map(({videoId,title})=><li key={videoId} className="min-w-0">
+                            <Link href={`/videos/${videoId}`} prefetch={false} className="group mb-2 block text-sm leading-relaxed wrap-anywhere">
+                                <span className="font-medium group-hover:underline">{title}</span>
+                                <span className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 text-[13px]">
+                                    <span className="min-w-0 text-zinc-600 dark:text-zinc-400">來源 · {event.channelTitle}</span>
+                                    <span className={ui.link+" whitespace-nowrap"}>開啟影片頁 →</span>
+                                </span>
+                            </Link>
                             <YouTubeFacade title={title!} videoId={videoId}/>
-                            <Link href={`/videos/${videoId}`} prefetch={false} className="block pt-2 text-sm leading-relaxed font-medium wrap-anywhere hover:underline">{title}</Link>
                             {event.evidence?.filter(item=>item.videoId===videoId).map(item=>
                                 <details key={item.name} className="mt-1 text-[13px] text-zinc-700 dark:text-zinc-300">
                                     <summary className="cursor-pointer py-2"><ToneDot tone={item.tone}/> {item.name} · 標題語氣{item.tone} · 信心{item.confidence}</summary>

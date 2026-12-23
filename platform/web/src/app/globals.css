@@ -298,6 +298,7 @@ th {
     border-bottom: 1px solid var(--line);
     vertical-align: top;
 }
+tbody tr:last-child th,
 tbody tr:last-child td {
     border-bottom: 0;
 }
@@ -347,6 +348,7 @@ tbody tr:hover {
 }
 .button {
     display: inline-flex;
+    min-height: 44px;
     align-items: center;
     justify-content: center;
     border: 1px solid var(--line);
@@ -354,7 +356,7 @@ tbody tr:hover {
     background: var(--panel);
     color: var(--foreground);
     padding: 8px 15px;
-    font-size: 12px;
+    font-size: 14px;
 }
 .button-primary {
     background: var(--accent);
@@ -413,7 +415,7 @@ tbody tr:hover {
 }
 .split {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
 }
 .panel {
@@ -483,14 +485,19 @@ tbody tr:hover {
 .board-editor {
     display: grid;
     gap: 12px;
-    max-width: 620px;
+    grid-template-columns: minmax(0, 1fr);
 }
 .board-editor label {
     display: grid;
     gap: 5px;
-    font-size: 12px;
+    font-size: 14px;
+    grid-template-columns: minmax(0, 1fr);
 }
+.board-editor small { line-height: 1.6; }
+.board-editor small a { color: var(--accent); text-decoration: underline; }
 .board-editor input {
+    min-width: 0;
+    min-height: 44px;
     padding: 8px 12px;
     border: 1px solid var(--line);
     background: var(--background);
@@ -502,6 +509,7 @@ tbody tr:hover {
 }
 .board-item {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 15px;
@@ -527,6 +535,13 @@ tbody tr:hover {
     }
     .metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .metrics > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+    .metrics > div {
+        padding: .625rem;
+        text-wrap: pretty;
     }
     .split {
         grid-template-columns: 1fr;
@@ -581,15 +596,6 @@ tbody tr:hover {
 .analytics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 @media (max-width: 800px) { .analytics-grid { grid-template-columns: 1fr; } }
 
-.editorial-console { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.editorial-console label { display: grid; gap: 8px; margin-block: 12px; min-width: 0; }
-.editorial-console input:not([type="checkbox"]),
-.editorial-console select, .editorial-console textarea { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
-.editorial-console textarea { font: inherit; color: var(--foreground); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; resize: vertical; }
-.editorial-console fieldset { min-width: 0; max-width: 100%; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
-.editorial-console legend { max-width: 100%; white-space: normal; }
-.editorial-console pre { max-width: 100%; overflow-x: auto; }
-.editorial-console > .button { margin: 4px 8px 4px 0; }
 
 .home-entry-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-block: 28px; }
 .home-entry-grid .panel { padding: 18px; min-width: 0; }
@@ -617,10 +623,11 @@ select:not([multiple]):not([size]) {
    Kept outside the cascade layers so these rules win over per-cell utilities. */
 .table-frame {
   --table-bg: var(--background);
-  --table-head-bg: var(--background);
-  --table-hover-bg: var(--color-zinc-50);
+  --table-head-bg: var(--color-zinc-50);
+  --table-hover-bg: var(--color-brand-50);
 }
 [data-theme="dark"] .table-frame {
+  --table-head-bg: var(--color-zinc-900);
   --table-hover-bg: var(--color-zinc-900);
 }
 .table-frame.table-card {
@@ -742,3 +749,97 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 /* The start edge fades less: TabRowScroll lands the row on a whole tab, which should stay readable. */
 .scroll-fade[data-fade="both"] { mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 2.5rem), transparent); }
 .scroll-fade[data-fade="start"] { mask-image: linear-gradient(to right, transparent, #000 1.25rem); }
+
+/* Keyboard focus must clear the sticky masthead and following table header. */
+@layer base {
+  :where(main, footer) :focus-visible { scroll-margin-block: 5rem 1rem; }
+  .table-scroller tbody :focus-visible { scroll-margin-top: 8rem; }
+  :where(main, footer) :is(h1,h2,h3,p,dd) { overflow-wrap: anywhere; }
+}
+.table-scroller th[aria-sort="descending"],
+.table-scroller th[aria-sort="ascending"] { color: var(--accent); font-weight: 600; }
+.table-scroller tbody tr:focus-within,
+.table-scroller tbody tr:focus-within .table-lead { background: var(--table-hover-bg); }
+[data-site-header] nav a[aria-current] { box-shadow: inset 0 -2px var(--accent); }
+[data-site-header] { background-color: color-mix(in srgb, var(--background) 95%, transparent); }
+@media (max-width: 639px) {
+  /* Avoid iOS focus zoom, which can hide the picker and the form actions. */
+  main input:is([type="date"],[type="search"],[type="number"],[type="text"],:not([type])),
+  main textarea { font-size: 1rem; min-width: 0; max-width: 100%; }
+}
+
+@media (min-width: 640px) {
+  .board-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-editor > :is(small, label:has(input:not([type="date"])), .flex) { grid-column: 1 / -1; }
+  .board-editor > .relative { width: 100%; }
+}
+
+/* One compact row on the live board when the controls fit. */
+.live-controls input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
+@media (max-width: 639px) {
+  .live-controls input[type=search] { max-width: none; }
+}
+
+/* A desktop preference must not change the phone view after rotation. */
+@media (width >= 40rem) {
+    .channel-table:has(> label input:not(:checked)) .channel-unobserved { display: none; }
+}
+@media (width < 40rem) {
+    .channel-table > label { display: none; }
+}
+/* Keep the two current selections visible together. Expand links across the
+   full row so long preset names are never clipped in a half-width menu. */
+@media (width < 40rem) {
+    .paired-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+        gap: 0.5rem;
+    }
+    .paired-tabs > nav { margin: 0; width: 100%; }
+    .paired-tabs > nav:not(:has(> button[aria-expanded="false"])) { grid-column: 1 / -1; }
+    .paired-tabs > nav > button { flex-wrap: wrap; row-gap: 0; }
+    .paired-tabs > nav > button > span:first-child { width: 100%; font-size: 0.8125rem; }
+    .paired-tabs > nav > button > span:nth-child(2) { margin-left: 0; flex: 1; }
+}
+@layer base {
+    input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+}
+
+/* Keep the compared channels distinguishable even after the metrics scroll.
+   Let the whole name wrap, retaining the rank in place of a repeated avatar. */
+@media (width < 40rem) {
+    .channel-table .table-scroller .table-lead-box {
+        width: clamp(8rem, 39vw, 10rem);
+        max-width: none;
+        align-items: first baseline;
+    }
+    .channel-table .table-lead-box > .table-lead-extra { display: inline; }
+    .channel-table .table-lead-box a > :first-child { display: none; }
+    .channel-table .table-lead-box a > .truncate {
+        display: block;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        overflow: visible;
+    }
+}
+
+.channel-table .table-scroller[data-scroll-x] {
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: var(--channel-lead, 0px);
+}
+.channel-table thead th.number { scroll-snap-align: start; }
+.channel-table .table-lead::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    border-right: 1px solid var(--line);
+}
+/* Extend only the scroll range so the last page can start at a whole column.
+   Padding the table itself would change the widths being measured. */
+.channel-table .table-scroller::after {
+    content: "";
+    display: block;
+    width: calc(100% + var(--channel-end, 0px));
+}

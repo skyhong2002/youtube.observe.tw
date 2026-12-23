@@ -38,7 +38,7 @@ test('live family tabs keep only each destination’s supported scope and same-p
  for(const [path,own] of cases){
   const tabs=familyTabs(path,{...selection,...(path==='/live/tags'?{type:'tags_views'}:{})});
   assert.deepEqual(query(tabs.find(t=>t.href.split('?')[0]===path)!.href),{tagid:'1',or:'2,3',not:'4',...(path==='/live/tags'?{}:{q:'交通'}),from:'2026-10-01',to:'2026-10-11',...own},path);
-  assert.deepEqual(query(tabs.find(t=>t.label==='分類')!.href),{tagid:'1',or:'2,3',not:'4',from:path==='/live/channels'?'2026-10-05':'2026-10-01',to:path==='/live/channels'?'2026-10-05':'2026-10-11',...(path==='/live/tags'?own:{})},path+' → 分類');
+  assert.deepEqual(query(tabs.find(t=>t.label==='直播詞彙')!.href),{tagid:'1',or:'2,3',not:'4',from:path==='/live/channels'?'2026-10-05':'2026-10-01',to:path==='/live/channels'?'2026-10-05':'2026-10-11',...(path==='/live/tags'?own:{})},path+' → 分類');
  }
 });
 test('live transitions handle daily year, endpoint-only dates and incompatible range budgets',()=>{
@@ -171,4 +171,14 @@ test('live view tabs follow nav_live.php: the menu opens the news scope, 排除�
  assert.equal(liveScopeLead({or:'1,2,12,13,14,81',q:'颱風'}),'社論、政治人物、電視台、新聞、政黨、廣播頻道');
  assert.equal(liveScopeLead({}),undefined);
  assert.equal(liveScopeLead({tagid:'5'}),undefined);
+});
+
+test('nested reports have one current destination, independent of the wall variant selector',async()=>{
+ const {currentTab}=await import('./report-navigation');
+ for (const path of ['/live/walls/news','/live/walls/china','/live/walls/alternate','/live/groups/media/hours','/live/videos/FixtureLive/trend','/tags/live/videos','/tags/9/live/videos']) {
+  const selected=familyTabs(path).filter(t=>currentTab(t.href,path));
+  assert.equal(selected.length,1,path);
+  assert.equal(selected[0]?.href,path);
+  if(path.includes('walls'))assert.equal(wallVariantTabs().filter(t=>currentTab(t.href,path)).length,1);
+ }
 });

@@ -55,3 +55,13 @@ test('the gateway fallback shortcuts match both canonical live destinations', ()
     assert.match(fallback, /<a href="\/live\/upcoming">直播預告<\/a>/);
     assert.equal([...fallback.matchAll(/<a href="\/live\/current\?or=1,2,12,13,14,81">直播<\/a>/g)].length, 2);
 });
+
+test('scriptless gateway links the full research navigation on desktop and phones',async()=>{
+ const {NAV_GROUPS,RESEARCH_LINKS}=await import('./site-nav');
+ const fallback=readFileSync(new URL('../../public/errors/unavailable.html',import.meta.url),'utf8').split('</header>')[0]!;
+ for(const {href} of [...NAV_GROUPS.flatMap(group=>group.links),...RESEARCH_LINKS]){
+  assert.equal(fallback.split('<li><a href="'+href+'"').length-1,2,href);
+ }
+ assert.match(fallback,/href="\/login">登入/);
+ assert.doesNotMatch(fallback,/<script|<form/);
+});

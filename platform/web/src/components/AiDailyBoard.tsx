@@ -9,6 +9,7 @@ import {YouTubeFacade} from "@/components/ai/YouTubeFacade";
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {count} from "@/lib/format";
+import {promptHref} from "@/lib/ai-day-prompt-preview";
 import type {AiDaysData,TopicRow} from "@/lib/api";
 
 /** The Laravel /ai/days content and order (date and condition switchers, coverage, numbered
@@ -26,7 +27,7 @@ export function aiDailyTitle(date:string|null,condition:string){
 }
 function shiftDate(date:string,days:number){const d=new Date(date+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 function taipeiToday(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei"}).format(new Date());}
-const dayHref=(date:string,condition:string)=>`/ai/days/${date}${condition==="all"?"":"/"+encodeURIComponent(condition)}`;
+export const dayHref=(date:string,condition:string)=>`/ai/days/${date}${condition==="all"?"":"/"+encodeURIComponent(condition)}`;
 const conditionLabel=(key:string)=>AI_DAILY_CONDITIONS.find(([k])=>k===key)?.[1]??key;
 
 /** Topic chips read at 13px: the counts are compared across topics, not glanced at. */
@@ -47,7 +48,7 @@ const EMPTY_SUMMARY:NonNullable<TopicRow["summary"]>={keywords:[],people:[],part
 function Topic({topic,index,condition,date}:{topic:TopicRow;index:number;condition:string;date:string|null}){
     const s=topic.summary??EMPTY_SUMMARY,href=`/ai/days/${topic.dailyId}/events?event=${encodeURIComponent(topic.title)}`;
     const rows:[string,React.ReactNode][]=[
-        ["媒體數",<span className="tabular-nums [&>span]:whitespace-nowrap" key="m" title={topic.networks?.join("、")}>{typeof topic.networkCount==="number"&&<><span>{count(topic.networkCount)} 個媒體集團</span> · </>}<span>{count(topic.channelCount)} 個頻道</span> · <span>{count(topic.videoCount)} 則影片</span></span>],
+        ["媒體數",<span className="tabular-nums [&>span]:whitespace-nowrap" key="m" title={topic.networks?.join("、")}>{typeof topic.networkCount==="number"&&<><span>{count(topic.networkCount)} 個媒體集團</span> · </>}<span>{count(topic.channelCount)} 個頻道</span> · <span>{topic.grouping ? `${count(topic.videoCount)} 支影片` : `${count(topic.videoCount)} 次影片引用`}</span></span>],
         ["關鍵字",<Counts rows={s.keywords} key="k"/>],
         ["人物",<Counts rows={s.people} people date={date} key="p"/>],
         // A camp, angle or party row where both sides are 0 says nothing about this topic; it is left out.
@@ -103,14 +104,31 @@ function Topic({topic,index,condition,date}:{topic:TopicRow;index:number;conditi
         </div>
     </article>;
 }
+function DailySource({data, condition}: {data: AiDaysData; condition: string}) {
+    if (data.source === "none") return null;
+    const stored = data.source === "daily-cache";
+    const source = !stored ? "取自目前已發布的頻道摘要。"
+        : data.lineage?.state === "immutable-snapshot" ? "頻道統計取自生成當時的摘要快照。"
+        : data.lineage?.state === "snapshot-unavailable" ? "生成時的來源快照無法讀取。"
+        : "按當時的頻道名單核對目前可讀的摘要。";
+    const preview = data.date && AI_DAILY_CONDITIONS.some(([key]) => key === condition)
+        ? promptHref(data.date, condition) : null;
+    return <p className="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+        <strong className="text-zinc-800 dark:text-zinc-200">{stored ? "已存彙整" : "重新分組"}</strong> · {source}
+        {preview && <><Link prefetch={false} className={ui.link+" underline underline-offset-2 whitespace-nowrap"} href={preview}>同日提示詞預覽</Link>採最新單日摘要，須符合格式並引用至少 {condition === "all" ? 2 : 1} 支影片，數量可能不同。</>}
+    </p>;
+}
+
 export function AiDailyBoard({data,dated}:{data:AiDaysData;dated:boolean}){
-    const condition=data.condition||"all",anchor=data.date??taipeiToday(),prev=shiftDate(anchor,-1),next=shiftDate(anchor,1),stats=data.sourceStats??{channels:data.sourceChannels,channelsWithEvents:0,eventRows:0,videoRefs:0};
+    const condition=data.condition||"all",anchor=data.date??taipeiToday(),prev=shiftDate(anchor,-1),next=shiftDate(anchor,1),stats=data.sourceStats;
+    const readChannels=count(stats?.channels??data.sourceChannels);
+    const threshold=condition==="all"?"有標題且引用至少 2 支影片":"事件有標題即可";
     const summaryRefs=data.rows.reduce((n,t)=>n+t.videoCount,0);
     // The stored record id and data type are kept for support as a tooltip, not as reader-facing copy.
     const record=data.dailyId?`紀錄 #${data.dailyId}${data.dataType?` · 資料類型 ${data.dataType}`:""}`:"由頻道摘要重新分組";
     const conditionHref=(key:string)=>dated&&data.date?dayHref(data.date,key):key==="all"?"/ai/days":`/ai/days?condition=${key}`;
-    return <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+    return <div className="space-y-2 sm:space-y-4">
+        <div className="paired-tabs flex flex-wrap items-center gap-x-4 gap-y-2">
             <SectionTabs label="日期" tabs={[
                 {href:dayHref(prev,condition),label:`← ${prev}`},
                 ...(data.date?[{href:dayHref(data.date,condition),label:data.date,current:true}]:[]),
@@ -118,13 +136,20 @@ export function AiDailyBoard({data,dated}:{data:AiDaysData;dated:boolean}){
             ]}/>
             <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:conditionHref(key),label,current:condition===key}))}/>
         </div>
-        {/* How the day was assembled, in reading order: channels read → videos cited → topics formed. */}
-        <section className={`grid gap-2 sm:gap-3 ${data.rawVideoRows===null?"grid-cols-3":"grid-cols-2 sm:grid-cols-4"}`} aria-label="這一天的整理範圍" title={record}>
-            {data.rawVideoRows!==null&&<Metric label="當日收錄影片" value={count(data.rawVideoRows)} unit="支" detail="來源頻道當天發布"/>}
-            <Metric label="分析的頻道" value={`${count(stats.channelsWithEvents)} / ${count(stats.channels)}`} unit="個" detail={`整理出 ${count(stats.eventRows)} 則頻道事件`}/>
-            <Metric label="引用的影片" value={count(stats.videoRefs)} unit="則" detail="AI 摘要引用的來源影片"/>
-            <Metric label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`共 ${count(summaryRefs)} 則影片引用`}/>
-        </section>
+        <div>
+            <section className={`grid gap-2 sm:gap-3 max-sm:[&>div]:p-2 max-sm:[&>div]:text-pretty ${data.rawVideoRows===null?"grid-cols-3":"grid-cols-2 sm:grid-cols-4"}`} aria-label="這一天的整理範圍" title={record}>
+                {data.rawVideoRows!==null&&<Metric label={data.date?"當日收錄影片":"期間收錄影片"} value={count(data.rawVideoRows)} unit="支" detail={`名單內 ${count(data.channels)} 個頻道發布`}/>}
+                <Metric label="達門檻頻道／已讀頻道" value={`${count(stats?.channelsWithEvents)} / ${readChannels}`} unit="個" detail={threshold}/>
+                <Metric label="達門檻事件的影片引用" value={count(stats?.videoRefs)} unit={stats?"次":undefined} detail={stats?`來自 ${count(stats.eventRows)} 則頻道事件`:"未提供事件統計"}/>
+                <Metric label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`各議題合計 ${count(summaryRefs)} 次影片引用`}/>
+            </section>
+            <DailySource data={data} condition={condition}/>
+            <details className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                <summary className="cursor-pointer py-2 font-medium">事件與議題的引用數怎麼算？</summary>
+                <p>共讀取 {readChannels} 個頻道的摘要。{condition==="all"?"頻道統計只算有標題且引用至少 2 支影片的事件。議題也可納入只列 1 支影片的事件。":"頻道統計涵蓋所有有標題的事件。議題只計入能對應到來源事件的引用。"}兩種引用數不能相加。</p>
+                <p className="mt-1">{data.source==="channel-summaries"?"同一影片在同一議題只算一次，跨議題可重複計入。":"同一影片在同一事件只算一次，跨事件或跨議題可重複計入。"}摘要列出的影片編號未必都能開啟。</p>
+            </details>
+        </div>
         {data.rows.length?<div className="space-y-4">{data.rows.map((topic,index)=><Topic key={topic.id} topic={topic} index={index} condition={condition} date={data.date}/>)}</div>
             :<div className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400" role="status">
                 <p className="text-base font-medium text-zinc-900 dark:text-zinc-100">{data.date?`${data.date} `:"這一天"}{condition==="all"?"":`「${conditionLabel(condition)}」條件`}還沒有整理好的跨頻道議題</p><p className="mt-1">議題由 AI 讀過當天來源影片後整理；尚未產出不代表沒有公共討論。</p>

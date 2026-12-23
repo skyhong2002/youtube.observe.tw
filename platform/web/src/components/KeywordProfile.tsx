@@ -18,6 +18,7 @@ import type {KeywordMetadata} from '@/lib/keyword-metadata';
 
 /** Layout from tag.observe.tw tag/[tag] and ArticleResults at afe0a653.
  * Keep API ranking and scope; a page of videos cannot establish global facets. */
+const disclosure='flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-zinc-300 [&::-webkit-details-marker]:hidden';
 type Period={from:string|null;to:string|null;days:string|null;since?:string|null;until?:string|null};
 const periodLabel=(p:Period|undefined)=>p?.since&&p?.until?`發布時間 ${dateTime(p.since)} 至 ${dateTime(p.until)}（不含截止時間，台北時間）`:p?.from||p?.to?`發布日期 ${p.from??'不限'} 至 ${p.to??'不限'}（台北時間）`:p?.days&&/^\d+$/.test(p.days)?`往前 ${p.days} 日發布（含今天共 ${Number(p.days)+1} 個台北日曆日）`:p?.days?`往前 ${p.days} 日發布`:'全部已收錄期間';
 export function KeywordProfile({keyword,description,data,meta,notice,tabs,filters,pagination,period,metadata}:{
@@ -25,19 +26,14 @@ export function KeywordProfile({keyword,description,data,meta,notice,tabs,filter
  notice:ReactNode;tabs:ReactNode;filters:ReactNode;pagination:ReactNode;period?:Period;metadata?:KeywordMetadata;
 }){
  const pictureless=metadata?.illustration?.kind==='empty'||metadata?.illustration?.kind==='unavailable'||metadata?.illustration?.kind==='disabled';
- return <div className="space-y-6">
-  <header className="flex flex-wrap items-baseline justify-between gap-3">
+ return <div className="space-y-3 lg:space-y-4">
+  <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
    <div className="min-w-0 space-y-1">
     <div className="flex flex-wrap items-center gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]"><span className="text-zinc-500">#</span>{keyword}</h1><FollowButton kind="tag" target={keyword}/><KeywordExcludeButton terms={[keyword]} label={keyword}/></div>
     <p className="text-sm text-zinc-600 dark:text-zinc-400">更新於 {dateTime(meta.updatedAt)} · 台北時間 · <MethodLink/></p>
    </div>
    <div className="flex gap-4 text-sm"><Link href="/keywords" className="inline-flex items-center gap-1 text-brand-700 hover:underline dark:text-brand-400">熱門標籤排行 →<LinkPending/></Link></div>
   </header>
-  {/* A tag without a picture gives its column to the relations instead of a 「尚未收錄」 placeholder. */}
-  <section className={`grid min-w-0 items-start gap-4${pictureless?'':' sm:grid-cols-[10rem_minmax(0,1fr)]'}`} aria-label="標籤圖片與關聯">
-   {!pictureless&&<KeywordIllustration key={keyword} keyword={keyword} initialView={metadata?.illustration}/>}
-   <KeywordRelations key={keyword} keyword={keyword} initialView={metadata?.relations}/>
-  </section>
   {notice}
   {tabs}
   {/* One compact line, as tag.observe.tw's ranking subtitle; the method text is in 本頁的資料來源與計算方式. */}
@@ -45,15 +41,23 @@ export function KeywordProfile({keyword,description,data,meta,notice,tabs,filter
    <Link className="text-brand-700 hover:underline dark:text-brand-400" href="/vocabulary">{TAG_SOURCE_ATTRIBUTION}</Link>
    <span>{periodLabel(period)}</span>
   </p>
-  <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]" aria-label="共同標籤影片與比對範圍">
-   {/* The controls a reader uses come first; the coverage counts follow, their details folded. */}
-   <aside className="min-w-0 space-y-4 lg:order-2">
-    <details className="group rounded-xl border border-zinc-300 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-4 py-3 text-sm font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-zinc-300 [&::-webkit-details-marker]:hidden"><span aria-hidden="true" className="text-xs transition-transform group-open:rotate-90">▶</span>篩選影片與日期</summary>
-     <div className="min-w-0 px-1 [&_form]:my-0 [&_form]:rounded-none [&_form]:border-0 [&_form]:pt-1 [&_label]:w-full [&_input]:w-full [&_select]:w-full">{filters}</div>
-    </details>
-    <section className="space-y-3" aria-label="影片來源範圍">
-     <h2 className="text-sm font-medium text-zinc-600 dark:text-zinc-400">收錄與比對範圍</h2>
+  <section className="grid grid-cols-1 gap-3 lg:gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]" aria-label="共同標籤影片與比對範圍">
+   <aside className="min-w-0 space-y-2 lg:order-2 lg:space-y-4">
+    <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
+     <details className="group min-w-0 rounded-xl border border-zinc-300 bg-white open:col-span-full dark:border-zinc-800 dark:bg-zinc-900">
+      <summary className={disclosure}><span aria-hidden="true" className="text-xs transition-transform group-open:rotate-90">▶</span>篩選影片與日期</summary>
+      <div className="min-w-0 px-1 [&_form]:my-0 [&_form]:rounded-none [&_form]:border-0 [&_form]:pt-1 [&_label]:w-full [&_input]:w-full [&_select]:w-full">{filters}</div>
+     </details>
+     <details className="group min-w-0 rounded-xl border border-zinc-300 bg-white open:col-span-full dark:border-zinc-800 dark:bg-zinc-900">
+      <summary className={disclosure}><span aria-hidden="true" className="text-xs transition-transform group-open:rotate-90">▶</span>{pictureless?'標籤關聯':'標籤圖片與關聯'}</summary>
+      <section className="grid min-w-0 gap-2 p-2 pt-0" aria-label="標籤圖片與關聯">
+       {!pictureless&&<KeywordIllustration key={keyword} keyword={keyword} initialView={metadata?.illustration}/>}
+       <KeywordRelations key={keyword} keyword={keyword} initialView={metadata?.relations}/>
+      </section>
+     </details>
+    </div>
+    <section className="lg:space-y-3" aria-label="影片來源範圍">
+     <h2 className="max-lg:sr-only text-sm font-medium text-zinc-600 dark:text-zinc-400">收錄與比對範圍</h2>
      <KeywordEvidenceNotice coverage={meta.coverage} subject={keyword} compact visibleCount={data.rows.length} total={data.total}/>
     </section>
    </aside>

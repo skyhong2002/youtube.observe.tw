@@ -41,12 +41,14 @@ export async function TopicRelatedVideos({dailyId,title,path,search}:{dailyId:nu
         <SectionHeading title="其他頻道相關影片"/>
         <div className={ui.panel+" space-y-3"}>
             <p className="text-sm"><strong className="text-brand-700 dark:text-brand-400">{count(c.channels)} 個頻道在談</strong>
-                <span className="text-zinc-600 dark:text-zinc-400">（AI 引用 {count(c.aiChannels)} 個頻道{c.networks!==null&&<>，共 {count(c.networks)} 個媒體集團</>}）· 另有 {count(c.videos)} 支相關影片，依觀看排序</span></p>
-            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-                規則比對 {d.date} 全部頻道的影片：標題同時出現議題人物與事件詞才算（沒有具名人物的議題需兩個事件詞）。這不是 AI 判讀，可能有誤判；AI 已引用的影片不重複列出。
+                <span className="text-zinc-600 dark:text-zinc-400">（每日彙整引用 {count(c.aiChannels)} 個頻道{c.networks!==null&&<>，共 {count(c.networks)} 個媒體集團</>}）{c.videos>0&&<> · 另有 {count(c.videos)} 支相關影片，依觀看排序</>}</span></p>
+            <Link href={`/ai/events/${dailyId}/wall?${new URLSearchParams({event:title})}`} prefetch={false} className={ui.link+" inline-flex min-h-8 items-center text-sm"}>核對每日彙整與事件分析的來源影片 →</Link>
+            <details className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                <summary className="cursor-pointer py-1">如何比對其他影片？規則比對可能有誤判</summary>
+                規則比對 {d.date} 全部頻道的影片：標題同時出現議題人物與事件詞才算（沒有具名人物的議題需兩個事件詞）。這不是 AI 判讀，可能有誤判；每日彙整已引用的影片不重複列出。
                 {d.terms.people.length>0&&<> 人物：{d.terms.people.join("、")}。</>}{d.terms.events.length>0&&<> 事件詞：{d.terms.events.join("、")}。</>}
-            </p>
-            {d.rows.length?<VideoList rows={d.rows}/>:<p className={empty}>{page>1?"這一頁沒有資料。":"除了 AI 引用的影片，沒有其他頻道的影片符合比對條件。"}</p>}
+            </details>
+            {d.rows.length?<VideoList rows={d.rows}/>:<p className={empty}>{page>1?"這一頁沒有資料。":"除每日彙整引用外，未找到符合規則的其他影片。"}</p>}
             {pages>1&&<nav className="flex flex-wrap items-center justify-between gap-3 text-sm" aria-label="相關影片頁碼">
                 <span className="text-zinc-600 dark:text-zinc-400">第 {count(page)} / {count(pages)} 頁</span>
                 <span className="flex gap-5">{page>1&&<Link className={ui.link} href={href(page-1)} scroll={false}>← 上一頁</Link>}{page<pages&&<Link className={ui.link} href={href(page+1)} scroll={false}>下一頁 →</Link>}</span>

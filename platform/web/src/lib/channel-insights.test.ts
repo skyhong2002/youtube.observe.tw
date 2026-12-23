@@ -74,3 +74,21 @@ test("empty dates, one-day views and filtered labels have safe, recoverable rend
     assert.match(single,/&lt;script&gt;/);
     assert.doesNotMatch(single,/逐日趨勢|<script>/);
 });
+
+test("unknown distributions remain visible and trends label observations without filling gaps", () => {
+    const trend = fixture.trend.map((point,i) => ({...point,events:i===4?0:i===5?1:null}));
+    const html = render({events:1,trend,camps:[{label:"無法判斷",events:1,videos:1}]});
+    assert.match(html,/bg-zinc-600 dark:bg-zinc-300" style="width:100%"/);
+    assert.match(html,/選取日.*其他日期.*虛線表示缺少分析/);
+    assert.deepEqual([...html.matchAll(/bottom-full[^>]+>(\d+)<\/span>/g)].map(m=>m[1]), ["0","1"]);
+    assert.match(html,/aria-valuetext="2026-12-12 1 則"/);
+    assert.match(html,/href="\/channels\/39\/ai\/days\?date=2026-12-12"/);
+});
+
+test("empty channel recovery keeps the selected channel and event filters", () => {
+    const html = render({events:0},{camp:"中立",angle:"台灣",category:"地方",offset:"40"});
+    const wider = links(html).find(u=>u.searchParams.get("days")==="90" && u.searchParams.has("date"));
+    assert.equal(wider?.pathname,"/channels/39/insights");
+    assert.deepEqual(Object.fromEntries(wider!.searchParams),{camp:"中立",angle:"台灣",category:"地方",days:"90",date:fixture.coverage.to});
+    assert.match(html,/href="\/channels\/39\/ai\/days">查閱頻道每日分析/);
+});

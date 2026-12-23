@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
+import {MayorShare,MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
 import {TimeChart} from '../components/Charts';
 import {coverageCount,coverageSeries,coverageTag,incompleteCoverageNote,type BucketCoverage} from './bucket-coverage';
 
@@ -119,4 +119,18 @@ test('pending buckets make a fully covered date provisional, drawn dashed like o
  assert.equal(coverageLabel(coverage[1]),coverageLabel(coverage[0]));
  const [solid,...runs]=coverageSeries('甲',[1,2,3],coverage,'#000');
  assert.deepEqual(solid.data,[1,null,null]);assert.equal(runs.length,1);assert.equal(runs[0]!.lineStyle.type,'dashed');
+});
+
+test('an absent share date is distinct from a known date with unknown coverage',()=>{
+ const render=(part:'chart'|'candidates',value:number|null,observedBuckets:number|null)=>renderToStaticMarkup(createElement(MayorShare,{
+  part,city:'taipei',view:'raw',search:{},series:[series('甲',[value])],rows:[{date:dates[0],observedBuckets}]
+ }));
+ const chart=render('chart',null,0);
+ assert.match(chart,/1 天來源未完整/);
+ assert.doesNotMatch(chart,/0 個日期涵蓋未知|0 天未提供涵蓋數/);
+ const empty=render('candidates',null,0);
+ assert.match(empty,/無法選定占比日/);
+ assert.doesNotMatch(empty,/涵蓋未知|0\.0%/);
+ assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*媒體聲量占比（涵蓋未知）/);
+ assert.match(render('candidates',0,19),/媒體聲量占比（未完整）/);
 });

@@ -1,10 +1,34 @@
-import {familyTabs} from '@/lib/report-navigation';
-import {api,type Search} from '@/lib/api';
-import {Heading,DataNotice,Unavailable,Tabs} from './ReportUI';
-import {ReportMethod} from './ReportMethod';
-interface Preview {title:string;promptVersion:string;prompt:string;schema:unknown;sourceCount:number;sourceLimit:number;omitted:number;blocked:string|null;notes:string[]}
+import {familyTabs} from "@/lib/report-navigation";
+import {api,type Search} from "@/lib/api";
+import {count,first} from "@/lib/format";
+import {promptPeriod} from "@/lib/ai-day-prompt-preview";
+import {Heading,DataNotice,Unavailable,Tabs,Metric} from "./ReportUI";
+import {ReportMethod} from "./ReportMethod";
+import {PromptDetails,PromptStatus,promptTypeName,type Preview} from "./ai/PromptDetails";
+
 export async function PromptPreview({apiPath,search,path}:{apiPath:string;search:Search;path:string}){
- const result=await api<Preview>(apiPath,search);if(!result.ok)return <Unavailable status={result.status} title="提示詞預覽"/>;
- const {data,meta}=result.response;
- return <><Heading title={data.title} meta={meta}/><DataNotice meta={meta}/><Tabs items={familyTabs(path,search,meta.coverage)} active={path}/><p>提示詞版本：{data.promptVersion} · 來源筆數：{data.sourceCount} · 來源上限：{data.sourceLimit} · 未納入：{data.omitted}</p>{data.blocked&&<p className="notice">這份來源目前不能執行生成：{data.blocked}</p>}<h2>提示詞</h2><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{data.prompt}</pre><details><summary>輸出資料格式</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(data.schema,null,2)}</pre></details><ReportMethod path={path} meta={meta} notes={data.notes}/></>;
+    const result=await api<Preview>(apiPath,search);
+    if(!result.ok)return <Unavailable status={result.status} title="提示詞預覽" path={path} search={search}/>;
+    const {data,meta}=result.response;
+    const period=promptPeriod(data.period),type=first(search.type)||"oneday";
+    const {channelTitle,channelId}=meta.coverage;
+    const title=channelTitle ? `${channelTitle} · 頻道提示詞預覽` : data.title;
+    const filters:[string,string][]=[["type",type],["limit",String(data.sourceLimit)]];
+    if(channelId)filters.unshift(["channelId",String(channelId)]);
+    return <>
+        <Heading title={title} meta={meta} lead={period&&`${period.from} 00:00:00 至 ${period.to} 23:59:59 · 台北時間`}/>
+        <DataNotice meta={meta}/>
+        <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
+        <div className="space-y-4">
+            <p className="text-sm leading-relaxed">預覽{promptTypeName(type)}摘要的提示詞。依這個頻道在所選期間發布的影片標題整理事件，按累計觀看由高到低選取，每則事件都要引用來源影片。此頁只預覽，不會呼叫模型或寫入資料。</p>
+            <section className="grid gap-3 sm:grid-cols-3" aria-label="提示詞統計">
+                <Metric label="期間收錄影片" value={count(data.sourceCount)} unit="支" detail={`來源上限 ${count(data.sourceLimit)} 支`}/>
+                <Metric label="納入提示詞" value={count(data.sourceCount-data.omitted)} unit="支" detail={`未納入 ${count(data.omitted)} 支`}/>
+                <Metric label="要求輸出的事件數" value={data.bounds?`${data.bounds.min} – ${data.bounds.max}`:"—"} unit="則" detail="每則至少引用 1 支影片"/>
+            </section>
+            <PromptStatus data={data} channel/>
+            <PromptDetails data={data} filters={filters}/>
+        </div>
+        <ReportMethod path={path} meta={meta} notes={data.notes}/>
+    </>;
 }

@@ -23,6 +23,7 @@ function scopeKeys(path:string):string[]{
  if(/^\/channels(?:\/\d+)?$/.test(path)||/^\/tags\/\d+\/channels$/.test(path))return [...taxonomy,'q'];
  if(/(?:^\/videos$|^\/channels\/\d+\/videos$|^\/(?:tags|keywords)(?:\/[^/]+)?\/videos$)/.test(path))return [...taxonomy,...period,'q','channelId','channelIds'];
  if(path==='/live/current')return [...taxonomy,'q'];
+ if(/^\/tags(?:\/\d+)?\/live\/videos$/.test(path))return [...taxonomy,...period,'q','date','days'];
  // Taxonomy hourly live is one day; group/period/view selectors of ranking/trends do not apply.
  if(liveGroupHours.test(path))return ['date'];
  // Daily trends compare fixed groups and reject channel/text filters.
@@ -39,6 +40,7 @@ function samePageKeys(path:string):string[]{
  if(path==='/live/hours'||path==='/live/tags')return ['days','today','type'];
  if(path==='/live/continuous')return ['date','days','today','hours'];
  if(/^\/channels\/\d+\/ai$/.test(path))return []; // This tab always returns to the overview, not its legacy daily alias.
+ if(/^\/tags(?:\/\d+)?\/live\/videos$/.test(path))return [];
  if(/\/videos$/.test(path)||path==='/videos')return ['column','hours','days','min'];
  if(path==='/channels'||/\/channels$/.test(path))return ['column','min'];
  if(/^\/channels\/\d+\/trends$/.test(path))return ['mode','orig','each','videos','days','all'];
@@ -94,12 +96,20 @@ export function familyTabs(path:string,search:Search={},coverage?:ReportMeta['co
  const dated=path.match(/^\/ai\/days\/(\d{4}-\d{2}-\d{2})(?:\/([^/]+))?/);if(dated)search={...search,date:dated[1],...(dated[2]&&dated[2]!=='prompt'?{condition:decodeSegment(dated[2])}:{})};
  const liveDate=path.match(/^\/live\/days\/(\d{4}-\d{2}-\d{2})$/),channelDate=path.match(/^\/channels\/\d+\/ai\/days\/(\d{4}-\d{2}-\d{2})$/);if(liveDate)search={...search,from:liveDate[1],to:liveDate[1]};if(channelDate)search={...search,date:channelDate[1]};
  const [,family,id]=path.split('/');let base='',parts:[string,string][]=[];
- if(family==='channels'&&/^\d+$/.test(id??'')){base=`/channels/${id}`;const hideProfile=coverage?.channelId===Number(id)&&coverage.channelProfileAvailable===false;parts=[...(hideProfile?[]:[['','概覽'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','關鍵詞'],['trends','趨勢'],['people','人物'],['insights','報導分析'],['ai/days','每日分析'],['prompt','AI 讀取資料']];}
- if(family==='tags'){base=/^\d+$/.test(id??'')?`/tags/${id}`:'/tags';parts=[...(base==='/tags'?[]:[['channels','頻道'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','關鍵詞'],['days','逐日'],['trends','趨勢']];}
- if(family==='keywords'&&id){base=`/keywords/${id}`;parts=[['videos','影片'],['cloud','關鍵詞'],['days','逐日'],['groups/trends','群組趨勢'],['live/trends','直播趨勢']];}
+ if(family==='channels'&&/^\d+$/.test(id??'')){base=`/channels/${id}`;const hideProfile=coverage?.channelId===Number(id)&&coverage.channelProfileAvailable===false;parts=[...(hideProfile?[]:[['','概覽'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','文字雲'],['trends','趨勢'],['people','人物'],['insights','報導分析'],['ai/days','AI 每日分析'],['prompt','AI 讀取資料']];}
+ if(family==='tags'){base=/^\d+$/.test(id??'')?`/tags/${id}`:'/tags';parts=[...(base==='/tags'?[]:[['channels','頻道'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','文字雲'],['days','逐日'],['trends','趨勢']];}
+ if(family==='keywords'&&id){base=`/keywords/${id}`;parts=[['videos','影片'],['cloud','文字雲'],['days','逐日'],['groups/trends','群組趨勢'],['live/trends','直播趨勢']];}
  if(family==='groups'&&id){base=`/groups/${id}`;parts=[['','群組內容'],...(Object.hasOwn(groupDefinitions,id)?[['ranking','排行'],['trends','趨勢']] as [string,string][]:[])];}
- if(family==='live'){base='/live';parts=[['current','即時排行'],['days','每日直播'],['periods','期間'],['hours','逐時'],['channels','頻道'],['tags','分類'],['continuous','連續直播'],['trends/daily','每日趨勢'],['walls/news','直播電視牆']];}
+ if(family==='live'){base='/live';parts=[['current','即時排行'],['days','每日直播'],['periods','期間'],['hours','逐時'],['channels','頻道'],['tags','直播詞彙'],['continuous','連續直播'],['trends/daily','每日趨勢'],['walls/news','直播電視牆']];}
  if(family==='ai'){base='/ai';parts=[['days','每日議題'],['hours','每小時'],['periods','跨日議題'],['aspects','觀點比較'],['days/prompt','AI 讀取資料']];}
+ // The wall's family link follows the current variant. Its own switcher
+ // still distinguishes the three walls, including when deep-linked.
+ if(family==='live'){
+  if(/^\/live\/walls\/(china|alternate)$/.test(path))parts=parts.map(([part,label])=>[part==='walls/news'?path.slice(6):part,label]);
+  if(liveGroupHours.test(path))parts.push([path.slice(6),'群組逐時']);
+  if(/^\/live\/videos\/[^/]+\/trend$/.test(path))parts.push([path.slice(6),'單支直播趨勢']);
+ }
+ if(family==='tags'&&path===base+'/live/videos')parts.push(['live/videos','直播來源']);
  const tabs=parts.map(([part,label])=>({href:reportHref(base+(part?'/'+part:''),search,path),label}));
  // /groups/:name/live has content tag-set semantics; taxonomy groups link to their hourly live report.
  if(family==='groups'&&id&&Object.hasOwn(groupDefinitions,id))tabs.push({href:reportHref(`/live/groups/${encodeURIComponent(id)}/hours`,search,path),label:'每小時直播'});

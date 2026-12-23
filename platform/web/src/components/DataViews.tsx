@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import {ChannelAvatar} from "./ChannelAvatar";
 import {VideoThumbnail} from "./VideoThumbnail";
-import {VideoResults} from "./VideoResults";
+import {VideoReportNote,VideoResults,VideoResultTitle} from "./VideoResults";
 import Sparkline, { DIRECTION_TEXT, seriesDirection } from "./Sparkline";
 import type {
     ChannelRow,
@@ -25,8 +25,8 @@ type Tag = ChannelRow["tags"][number];
 /** Categories on one clipped line; the full list stays in the title. In the
  *  lead it gives way first and hides once the table is scrolled on phones. */
 function TagLine({ tags, href, lead=false, narrow=false, twoLines=false }: { tags: Tag[]; href: (tag: Tag) => string; lead?: boolean; narrow?: boolean; twoLines?: boolean }) {
-    return <span className={lead ? `${table.leadWide} ${table.leadText} shrink-3 pl-8 text-xs text-zinc-500 sm:max-w-xs` : twoLines ? 'line-clamp-2 w-34 whitespace-normal text-xs leading-5 text-zinc-500 [overflow-wrap:anywhere]' : `${narrow?table.clip.replace('max-w-xs','max-w-36'):table.clip} text-xs text-zinc-500`} title={tags.map((tag) => tag.name).join("、")}>
-        {tags.map((tag, index) => <Fragment key={tag.id}>{index > 0 && "、"}<Link className="hover:underline" href={href(tag)}>{tag.name}</Link></Fragment>)}
+    return <span className={lead ? `${table.leadWide} ${table.leadText} shrink-3 pl-8 text-xs text-zinc-600 dark:text-zinc-400 sm:max-w-xs` : twoLines ? 'line-clamp-2 w-34 whitespace-normal text-xs leading-5 text-zinc-500 [overflow-wrap:anywhere]' : `${narrow?table.clip.replace('max-w-xs','max-w-36'):table.clip} text-xs text-zinc-500`} title={tags.map((tag) => tag.name).join("、")}>
+        {tags.map((tag, index) => <Fragment key={tag.id}>{index > 0 && "、"}<Link className={lead ? "inline-flex min-h-6 items-center hover:underline" : "hover:underline"} href={href(tag)}>{tag.name}</Link></Fragment>)}
     </span>;
 }
 /** Channel attribution as its own one-line column. */
@@ -51,24 +51,40 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
     // As tag.observe.tw's ranking: the sorted metric sits right after the name, so phones see it
     // without scrolling; every other metric follows in its usual order, none dropped or repeated.
     const sorts = ranking ? [...CHANNEL_SORTS.filter(([key]) => key === ranking.column), ...CHANNEL_SORTS.filter(([key]) => key !== ranking.column)] : [];
+    // Keep the selected metric even when this page has no observations.
+    // The checkbox restores every column without changing the ranking URL.
+    const missing = new Set<string>();
+    if (ranking && responsive) {
+        for (const [key] of sorts) {
+            if (key !== ranking.column && rows.every(row => row[channelColumns[key]] == null)) missing.add(key);
+        }
+        if (rows.every(row => row.monthlyEstimateGap == null)) missing.add("monthlyEstimateGap");
+    }
+    const optionalColumn = (key:string) => missing.has(key) ? "number channel-unobserved" : "number";
     return (
-        <>
-        {responsive&&<ol className="divide-y divide-zinc-200 dark:divide-zinc-800 sm:hidden" aria-label="頻道排行列表">{rows.map((row,index)=>{
+        <div className={responsive ? "group/channels" : undefined}>
+        {responsive&&<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:hidden">
+            <input type="checkbox" className="channel-compare size-4 accent-brand-700"/>改用表格比較所有指標
+        </label>}
+        {responsive&&<ol className="divide-y divide-zinc-200 group-has-[.channel-compare:checked]/channels:hidden dark:divide-zinc-800 sm:hidden" aria-label="頻道排行列表">{rows.map((row,index)=>{
           const selected=ranking?CHANNEL_SORTS.find(([key])=>key===ranking.column):undefined;
           return <li key={row.id} className="py-4">
             <div className="flex min-w-0 items-start gap-2"><span className="pt-1 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{String(offset+index+1).padStart(2,'0')}</span><Link href={`/channels/${row.id}`} className="flex min-w-0 items-start gap-2 font-medium hover:underline"><ChannelAvatar avatar={row.avatar} title={row.title} size={24}/><span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">{row.title||'頻道名稱尚未取得'}</span></Link></div>
             <dl className="mt-2"><dt className="text-sm text-zinc-600 dark:text-zinc-400">{selected?.[1]??'訂閱人數'}</dt><dd className="mt-1 break-all text-xl font-semibold tabular-nums">{count(selected?row[channelColumns[selected[0]]]:row.subscribers)}</dd></dl>
-            <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">資料最後記錄：{dateTime(row.updatedAt)}；不代表各項統計同時更新。</p>
-            <details className="mt-2 text-sm"><summary className="flex min-h-11 cursor-pointer items-center font-medium">其他指標與分類</summary><dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-sm">{(ranking?CHANNEL_SORTS.filter(([key])=>key!==ranking.column).map(([key,label])=>[label,count(row[channelColumns[key]])]):[['近七日觀看增量',count(row.weeklyViews)],['累計影片',count(row.videoCount)]]).map(([label,value])=><div key={label} className="contents"><dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}{ranking&&<div className="contents"><dt className="text-zinc-600 dark:text-zinc-400">近月估計差距</dt><dd className="text-right tabular-nums">{count(row.monthlyEstimateGap)}</dd></div>}</dl><p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">頻道分類：{row.tags.length?row.tags.map((tag,i)=><span key={tag.id}>{i>0?'、':''}<Link href={`/tags/${tag.id}/channels`} className="underline">{tag.name}</Link></span>):'尚未收錄'}</p></details>
+            <p className="mt-2 text-[13px] text-zinc-600 dark:text-zinc-400">資料最後記錄：{dateTime(row.updatedAt)}；不代表各項統計同時更新。</p>
+            <details className="mt-2 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium text-brand-800 dark:text-brand-200">其他指標與分類</summary><dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-sm">{(ranking?CHANNEL_SORTS.filter(([key])=>key!==ranking.column).map(([key,label])=>[label,count(row[channelColumns[key]])]):[['近七日觀看增量',count(row.weeklyViews)],['累計影片',count(row.videoCount)]]).map(([label,value])=><div key={label} className="contents"><dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}{ranking&&<div className="contents"><dt className="text-zinc-600 dark:text-zinc-400">近月估計差距</dt><dd className="text-right tabular-nums">{count(row.monthlyEstimateGap)}</dd></div>}</dl><p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">頻道分類：{row.tags.length?row.tags.map((tag,i)=><span key={tag.id}>{i>0?'、':''}<Link href={`/tags/${tag.id}/channels`} className="underline">{tag.name}</Link></span>):'尚未收錄'}</p></details>
           </li>;
         })}</ol>}
-        <div className={responsive?'hidden sm:block':undefined}>
-        <TableScroller label="頻道排行表，可左右捲動" showScrollHint={responsive}>
+        <div className={responsive?'hidden sm:block group-has-[.channel-compare:checked]/channels:block channel-table':undefined}>
+        {missing.size>0&&<label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
+            <input type="checkbox" className="size-4 accent-brand-700"/>顯示本頁全無觀測值的欄位（{missing.size} 欄）
+        </label>}
+        <TableScroller label="頻道排行表，可左右捲動" showScrollHint={responsive} channelColumns={responsive}>
             <table className={`${table.nowrap} w-full`}>
                 <thead>
                     <tr>
                         <th className={table.leadHead}>頻道</th>
-                        {ranking ? <>{sorts.map(([key,label])=><th key={key} className="number" aria-sort={ranking.column===key?'descending':undefined}>{label}{ranking.column===key&&<span aria-hidden="true"> ↓</span>}</th>)}<th className="number">近月估計差距</th></> : <><th className="number">訂閱人數</th><th className="number">近七日觀看增量</th><th className="number">累計影片</th></>}
+                        {ranking ? <>{sorts.map(([key,label])=><th key={key} className={optionalColumn(key)} aria-sort={ranking.column===key?'descending':undefined}>{label}{ranking.column===key&&<span aria-hidden="true"> ↓</span>}</th>)}<th className={optionalColumn("monthlyEstimateGap")}>近月估計差距</th></> : <><th className="number">訂閱人數</th><th className="number">近七日觀看增量</th><th className="number">累計影片</th></>}
                     </tr>
                 </thead>
                 <tbody>
@@ -77,7 +93,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
                             <td className={table.lead}>
                               {/* Phones show only the avatar and name (as tag.observe.tw media rows), the name wrapping to two lines; rank and categories appear from sm up. */}
                               <div className={`${table.leadBox} flex items-center gap-2`}>
-                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
+                                <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
                                 {/* Categories sit under the name so the sticky lead stays narrow and the scrolled metrics keep the width. */}
                                 <span className="flex min-w-0 flex-col">
                                 <Link className="flex min-w-0 items-center gap-2 font-medium hover:underline" href={`/channels/${row.id}`} title={row.title || undefined}><ChannelAvatar avatar={row.avatar} title={row.title} size={24}/>
@@ -87,17 +103,17 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
                                 </span>
                               </div>
                             </td>
-                            {ranking ? <>{sorts.map(([key])=><td key={key} className="number">{count(row[channelColumns[key]])}</td>)}<td className="number">{count(row.monthlyEstimateGap)}</td></> : <><td className="number">{compact(row.subscribers)}</td><td className="number">{compact(row.weeklyViews)}</td><td className="number">{count(row.videoCount)}</td></>}
+                            {ranking ? <>{sorts.map(([key])=><td key={key} className={optionalColumn(key)}>{count(row[channelColumns[key]])}</td>)}<td className={optionalColumn("monthlyEstimateGap")}>{count(row.monthlyEstimateGap)}</td></> : <><td className="number">{compact(row.subscribers)}</td><td className="number">{compact(row.weeklyViews)}</td><td className="number">{count(row.videoCount)}</td></>}
                         </tr>
                     ))}
                 </tbody>
             </table>
         </TableScroller>
         </div>
-        </>
+        </div>
     );
 }
-export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; responsive?:boolean }) {
+export function VideoTable({ rows, responsive=false, query }: { rows: VideoRow[]; responsive?:boolean; query?:string }) {
     if (!rows.length) return <Empty title="尚無符合條件的影片" />;
     // Without comment collection a channel listing shows the YouTube count like any other.
     const channelListing=rows.some(r=>r.listing?.scope==='channel'),channel=COMMENTS_PUBLISHED&&channelListing,taxonomy=rows.some(r=>r.listing?.scope==='taxonomy');
@@ -105,10 +121,12 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
     // A channel's own video list names the channel once in its breadcrumb, not on every row;
     // the freed width goes to the titles.
     const oneChannel=channelListing&&rows.every(r=>r.listing?.scope==='channel'&&r.channelId===rows[0]!.channelId);
+    const titleStyle=query?"min-w-0 whitespace-normal wrap-anywhere sm:min-w-52 sm:max-w-xs":oneChannel?videoName.replace('sm:max-w-xs','sm:max-w-xl'):videoName;
     return (
         <>
-        {responsive&&<div className="sm:hidden"><VideoResults rows={rows} report channel={oneChannel}/></div>}
+        {responsive&&<div className="sm:hidden"><VideoResults rows={rows} report channel={oneChannel} query={query}/></div>}
         <div className={responsive?'hidden sm:block':undefined}>
+        <VideoReportNote query={query}/>
         <TableScroller label="影片觀測表，可左右捲動" showScrollHint={responsive}>
             <table className={table.nowrap}>
                 <thead>
@@ -119,6 +137,7 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
                         <th className="number">觀看數</th>
                         <th className="number">喜歡</th>
                         <th className="number">{channel?'留言（收錄／YouTube）':'留言'}</th>
+                        <th>資料最後記錄</th>
                         {taxonomy&&<><th className="number">每千次觀看留言</th><th>頻道分類</th></>}
                         {channelListing&&<th className="number">喜歡占互動</th>}{channel&&<><th className="number">收錄作者</th><th className="number">收錄回覆</th><th className="number">留言獲讚</th></>}
                     </tr>
@@ -129,11 +148,11 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
                             <td className={table.lead}>
                               <div className={videoLead}>
                                 <span className={`${table.leadExtra} shrink-0`}><VideoThumbnail videoId={row.id} width={48} height={27}/></span>
-                                <Link className={`${oneChannel?videoName.replace('sm:max-w-xs','sm:max-w-xl'):videoName} font-medium hover:underline`}
-                                    title={row.title || undefined}
+                                <Link className={`${titleStyle} font-medium hover:underline`}
+                                    prefetch={false} title={row.title || undefined}
                                     href={`/videos/${encodeURIComponent(row.id)}`}
                                 >
-                                    {row.title || "影片標題尚未取得"}
+                                    <VideoResultTitle title={row.title} description={row.description} query={query}/>
                                 </Link>
                               </div>
                             </td>
@@ -144,6 +163,7 @@ export function VideoTable({ rows, responsive=false }: { rows: VideoRow[]; respo
                             <td className="number">{compact(row.views)}</td>
                             <td className="number">{count(row.likes)}</td>
                             <td className="number">{channel?`${count(row.listing?.recordedComments??null)} ／ ${count(row.listing?.providerComments??null)}`:count(row.comments)}{channel&&<small className="ml-1.5">{row.listing?.commentStatus==='complete'?(row.listing.recordedComments===null?'完整批次無總數，顯示 YouTube':'完整收錄'):row.listing?.commentStatus==='pending'?'收錄未完成，顯示 YouTube':'未收錄，顯示 YouTube'}</small>}</td>
+                            <td><small><time dateTime={row.updatedAt??undefined}>{dateTime(row.updatedAt)}</time></small></td>
                             {taxonomy&&<><td className="number">{ratio(row.listing?.commentsPerThousandViews,'‰')}</td><td>{row.listing?.tags.map(tag=><Link className="badge" key={tag.id} href={`/tags/${tag.id}/videos`}>{tag.name}</Link>)}</td></>}
                             {channelListing&&<td className="number">{ratio(row.listing?.likeSharePercent,'%')}</td>}{channel&&<><td className="number">{count(row.listing?.commentAuthors??null)}</td><td className="number">{count(row.listing?.commentReplies??null)}</td><td className="number">{count(row.listing?.commentLikes??null)}</td></>}
                         </tr>
@@ -223,7 +243,7 @@ const LIVE_COLUMNS:LiveSortColumn[]=[
     {key:'current',label:'同時在線',numeric:true,className:'number'},
     {key:'todayPeak',label:'今日高峰',numeric:true,className:'number'},
     {key:'trend',label:'今日走勢',hint:'依走勢起訖的增減比例排序'},
-    {key:'allTimePeak',label:'歷史高峰',numeric:true,className:'number'},
+    {key:'allTimePeak',label:'主檔高峰',numeric:true,className:'number'},
     {key:'channel',label:'頻道',text:true},
     {key:'tags',label:'頻道分類',text:true},
     {key:'start',label:'開播時間'},
@@ -245,7 +265,12 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
         );
     // Long video titles and eight metrics do not fit a phone's sticky lead, so phones get
     // tag's single-column cards; the desktop table fits the 1152px content column.
-    return <LiveSortable columns={LIVE_COLUMNS} complete={complete} rowClassName={table.row} tableClassName={`${table.nowrap} w-full [&_td]:py-1 [&_td]:align-middle`} rows={rows.map((row,index)=>({
+    const differentPeaks = rows.some(row => row.allTimePeak != null && row.todayPeak > row.allTimePeak);
+    return <>
+    {differentPeaks && <p className="mb-3 border-l-2 border-brand-600 pl-3 text-[13px] leading-5 text-zinc-700 dark:text-zinc-300">
+        今日高峰取目前在線人數、今日取樣與日誌峰值中的最大值。主檔高峰來自直播主檔，更新時間不同，可能低於今日高峰。
+    </p>}
+    <LiveSortable columns={LIVE_COLUMNS} complete={complete} rowClassName={table.row} tableClassName={`${table.nowrap} w-full [&_td]:py-1 [&_td]:align-middle`} rows={rows.map((row,index)=>({
         key:row.id,
         values:{rank:offset+index,current:row.currentViewers,todayPeak:row.todayPeak,trend:trendChange(row),allTimePeak:row.allTimePeak,channel:row.channelTitle||null,tags:row.tags.map(tag=>tag.name).join('、')||null,start:liveStart(row)?Date.parse(liveStart(row)!):null},
         card:<>
@@ -266,7 +291,7 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
               <dl className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
                 <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">同時在線</dt><dd className="m-0 text-lg font-semibold leading-6 tabular-nums text-zinc-950 dark:text-zinc-50">{count(row.currentViewers)}</dd></div>
                 <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">今日高峰</dt><dd className="m-0 text-sm tabular-nums">{count(row.todayPeak)}{row.partialLogEvidence&&<span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">部分取樣</span>}</dd></div>
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">歷史高峰</dt><dd className="m-0 text-sm tabular-nums">{count(row.allTimePeak)}</dd></div>
+                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">主檔高峰</dt><dd className="m-0 text-sm tabular-nums">{count(row.allTimePeak)}</dd></div>
               </dl>
               <div className="shrink-0"><LiveTrend row={row}/></div>
             </div>
@@ -302,7 +327,8 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
                             <td>{row.tags.length > 0 ? <TagLine tags={row.tags} href={(tag) => `/live/current?tagid=${tag.id}`} twoLines/> : "—"}</td>
                             <td><small><time dateTime={liveStart(row) ?? undefined} title={`更新於 ${dateTime(row.updatedAt)}`}>{shortDateTime(liveStart(row))}</time></small></td>
                         </>,
-    }))}/>;
+    }))}/>
+    </>;
 }
 export function TopicCards({
     rows,

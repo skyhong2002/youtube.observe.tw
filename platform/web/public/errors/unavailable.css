@@ -203,7 +203,7 @@ body {
     max-width: 100%;
 }
 
-/* The same eight sections as the site header: a row on wide screens, a no-script <details> menu on phones. */
+/* The same sections as the site header: a row on wide screens, a no-script <details> menu on phones. */
 .site-nav ul,
 .menu ul {
     display: flex;
@@ -284,6 +284,8 @@ body {
     outline-offset: 2px;
 }
 
+.research { display: none; }
+.sign-in, .research summary { font-size: 0.875rem; white-space: nowrap; text-decoration: none; }
 .menu summary {
     list-style: none;
 }
@@ -316,6 +318,12 @@ body {
         display: none;
     }
 
+    .research { display: block; }
+    .research summary { width: auto; padding: 0 .5rem; }
+    .research nav { left: auto; right: 1rem; }
+    .research ul { flex-direction: column; }
+    .site-nav a { padding: 0 .5rem; }
+    .bar-inner { gap: .5rem; }
     .search {
         justify-content: space-between;
         gap: 2rem;

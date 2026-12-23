@@ -1,0 +1,90 @@
+import type {Search} from '@/lib/api';
+import type {ReportData} from '@/lib/report-contract';
+import {reportStyle as ui} from '@/lib/report-styles';
+import {FilterPicker} from './FilterPicker';
+import {ReportFilterForm} from './ReportFilterForm';
+import {periodModel} from '@/lib/live-period-fields';
+import {LivePeriodFields} from './LivePeriodFields';
+
+type Fields = NonNullable<ReportData['filters']>;
+const taxonomy:Record<string,string> = {tagid:'分類全符合',or:'分類任一符合',not:'排除分類'};
+
+export function filterDates(text:string) {
+    return text.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span key={i} className="whitespace-nowrap">{part}</span>:part);
+}
+
+export function ExpandedFilters({path,search,filters}:{path:string;search:Search;filters:Fields}) {
+    const known = new Set(filters.map(f => f.key));
+    const period = periodModel(path,filters,search);
+    const fields = filters.filter(f => !period?.keys.includes(f.key));
+    const groupMetric = /^\/groups\/[^/]+\/(ranking|trends)$/.test(path);
+    const channelTrend = /^\/channels\/\d+\/trends$/.test(path);
+    const tagTrend = /^\/tags(?:\/\d+)?\/trends$/.test(path);
+    const liveTags = path==='/live/tags';
+    let from = fields.find(f=>f.key==='from')?.value;
+    let to = fields.find(f=>f.key==='to')?.value;
+    const offset = fields.find(f=>f.key==='today')?.value || '0';
+    const year = fields.some(f=>f.key==='days' && f.value==='year');
+    const reordered = (groupMetric || tagTrend) && !year && from && to && from > to;
+    if (reordered) [from,to] = [to,from];
+    const applied = fields.filter(f=>f.value && !(f.key==='today' && f.value==='0' && f.type==='number')).map(f=>{
+        const selection=f.options?.find(option=>option.value===f.value)?.label || f.value;
+        if ((channelTrend || liveTags || ((groupMetric || tagTrend) && !year)) && from && to) {
+            if (f.key==='from') return from+' 至 '+to;
+            if (f.key==='to' || f.key==='all') return;
+            if (f.key==='mode') return selection;
+        }
+        if (path==='/live/continuous' && f.key==='hours') return '持續超過 '+f.value+' 小時';
+        if (liveTags && f.key==='limit') return '最多 '+f.value+' 筆';
+        if ((liveTags || tagTrend) && f.key==='type') return selection;
+        if (tagTrend && f.key==='today') return to ? undefined : '結束日往前 '+f.value+' 天';
+        if (tagTrend && f.key==='days') {
+            if (f.value==='year') return '從年初開始';
+            if (from) return;
+            // With only an explicit end, the API still derives the start from shifted today.
+            if (to) return '起日為今天往前 '+(Number(f.value)+Number(offset))+' 天';
+            return '含結束日共 '+(Number(f.value)+1)+' 天';
+        }
+        if (groupMetric && f.key==='days' && from && f.value!=='year') return;
+        if (taxonomy[f.key]) return taxonomy[f.key]+' '+f.value.split(',').length+' 項';
+        if(f.key==='days' && /^\/tags(?:\/\d+)?\/days$/.test(path)) return '往前 '+f.value+' 日';
+        return f.label+' '+selection;
+    }).filter(Boolean);
+    if (period) applied.unshift(period.description);
+    const form = <ReportFilterForm path={path} alignEnd>
+        {Object.entries(search).filter(([key]) => !known.has(key) && key!=='offset' && !period?.keys.includes(key))
+            .flatMap(([key,value]) => [value].flat().map((v,i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
+        {period && <LivePeriodFields model={period}/>}
+        {fields.map(filter=>taxonomy[filter.key] ? (
+            <FilterPicker key={filter.key} name={filter.key} label={taxonomy[filter.key]} layout="pill" kind="tags"
+                value={Array.isArray(search[filter.key]) ? search[filter.key] : filter.value ?? ''}/>
+        ) : (
+            <label className={ui.label} key={filter.key}>
+                {filter.label}
+                {filter.type==='select' ? (
+                    <select className={ui.input} name={filter.key} defaultValue={filter.value}>
+                        {filter.options?.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
+                    </select>
+                ) : <input className={ui.input} type={filter.type} name={filter.key} defaultValue={filter.value}/>}
+            </label>
+        ))}
+        <span className="flex items-center gap-3 self-end"><button type="submit" className={ui.primary}>套用</button>
+            <a className="inline-flex min-h-11 items-center px-2 text-zinc-600 underline underline-offset-4 dark:text-zinc-400" href={path}>清除</a>
+        </span>
+        {reordered && <p className="basis-full">查詢時已依日期先後排列，欄位保留原始輸入。</p>}
+        {groupMetric && <p className="basis-full leading-relaxed text-zinc-600 dark:text-zinc-300">
+            從開始日期的次日算起，含結束日。起訖相同時只看當日。「今年起」以結束日當年的 1 月 1 日為起點。
+        </p>}
+    </ReportFilterForm>;
+    const key=JSON.stringify([path,search,filters]);
+    return filters.length > 3 || period
+        ? <details key={key} className="group mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
+                <span className="shrink-0 font-semibold text-brand-700 dark:text-brand-300">篩選條件</span>
+                <span className="min-w-0 text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</span>
+                <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
+            </summary>
+            {form}
+        </details>
+        : <div key={key}>{form}</div>;
+}

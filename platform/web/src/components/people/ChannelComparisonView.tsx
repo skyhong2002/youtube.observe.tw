@@ -4,10 +4,10 @@ import {reportStyle as ui} from "@/lib/report-styles";
 import {queryString} from "@/lib/query-string";
 import type {ReportMeta, Search} from "@/lib/api";
 import {familyTabs} from "@/lib/report-navigation";
-import {DataNotice, Heading, Tabs, Empty} from "@/components/ReportUI";
+import {DataNotice, Heading, Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import type {ChannelComparison} from "../../../../shared/people";
-import {RangePicker} from "./ObservationControls";
+import {ObservationEmpty, RangePicker} from "./ObservationControls";
 import {ChannelAvatar} from "../ChannelAvatar";
 
 import {distributionColors as colors} from "./distribution-colors";
@@ -44,8 +44,8 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
                     className={"rounded-md px-3 py-2.5 "+(key===dimension?"bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-300":minor+" hover:underline")}
                     aria-current={key===dimension?"page":undefined}>{label}</Link>)}</nav>
         </div>
-        <p className={minor+" my-3"}>長條顯示全部事件的分布。點選分類可核對事件與影片，分類只描述該則報導。</p>
-        {!channels.length ? <Empty title="這段期間沒有可比較的頻道事件"/> :
+        {channels.length > 0 && <p className={minor+" my-3"}>長條顯示全部事件的分布。點選分類可核對事件與影片，分類只描述該則報導。</p>}
+        {!channels.length ? <ObservationEmpty title="這段期間沒有可比較的頻道事件" path={path} search={search} date={c.to} days={c.days}/> :
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {channels.map(channel => {
                 const base = `/channels/${channel.channelId}/insights`;

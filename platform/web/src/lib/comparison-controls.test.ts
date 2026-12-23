@@ -16,3 +16,17 @@ test('comparison preserves repeated scope parameters and exposes ambiguous edita
 test('accepted comparison metric aliases display and submit the effective API metric',()=>{
  for(const [type,expected] of [['count_videos','tags_video'],['tags_view','tags_views'],['total_views','tags_views']]){const html=renderToStaticMarkup(createElement(ComparisonControls,{search:{type}}));assert.match(html,new RegExp('<option value="'+expected+'" selected=""'));}
 });
+
+test('comparison terms show each distinct item and the exact submitted text',()=>{
+ const html=renderToStaticMarkup(createElement(ComparisonControls,{search:{tags:'甲,甲,乙'}}));
+ assert.match(html,/已選 2 個/);
+ assert.match(html,/name="tags"[^>]*value="甲,甲,乙"/);
+ assert.equal((html.match(/aria-label="移除 /g)??[]).length,2);
+});
+
+test('blank comparison uses the default terms and retains the date, metric and taxonomy',()=>{
+ const html=renderToStaticMarkup(createElement(ComparisonControls,{search:{tags:'',from:'2026-10-01',to:'2026-10-02',type:'tags_video',or:'8'}}));
+ assert.match(html,/留空將比較預設詞彙「蔡英文、柯文哲、賴清德、侯友宜」/);
+ assert.doesNotMatch(html,/<input[^>]*name="tags"[^>]*required/);
+ assert.match(html,/name="from"[^>]*value="2026-10-01".*value="tags_video" selected="".*name="or" value="8"/);
+});

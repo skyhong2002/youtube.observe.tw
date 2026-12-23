@@ -49,3 +49,11 @@ test("comparison labels, coverage, denominator and filtered channel deep links",
     assert.match(angle,/已分析 6 \/ 7 天/);
     assert.doesNotMatch(angle,/NaN|Infinity/);
 });
+
+test("empty comparisons retain their dimension across the full 90-day search",()=>{
+    const data={coverage:{...channel.coverage,observedDays:0},channels:[]};
+    const html=renderToStaticMarkup(createElement(ChannelComparisonView,{data,meta,search:{by:"angle"}}));
+    assert.match(html,/href="\/ai\/aspects\?by=angle&amp;date=2026-12-13&amp;days=90"/);
+    assert.match(html,/href="\/ai\/days">查閱每日議題/);
+    assert.doesNotMatch(html,/長條顯示/);
+});

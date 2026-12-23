@@ -2,7 +2,10 @@ import {withObservationLinks} from "@/lib/observation-links";
 import {ChannelEventBoard} from './ai/ChannelEventBoard';
 import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
 import {ComparisonControls} from './ComparisonControls';
-import {FilterPicker} from './FilterPicker';
+import {groupDefinitions} from '../../../api/src/reports/group-definitions';
+import {DailyTrendControls, ReportSwitches} from './DailyTrendControls';
+import {ExpandedFilters} from './ExpandedFilters';
+import {filterOptionsMatch, type FilterOptions} from '../../../shared/filter-options';
 import {familyTabs} from '@/lib/report-navigation';
 import {ObservationValue} from './ObservationValue';
 import {ReportTable} from './ReportTable';
@@ -12,12 +15,11 @@ import {liveCoverageNotes} from './LiveCoverageNotice';
 import {ReportMethod} from './ReportMethod';
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { api, rejectMalformedPayload, type Search } from "@/lib/api";
+import { api, rejectMalformedPayload, type Search, type VideoData, type ReportMeta } from "@/lib/api";
 import { count, first, share } from "@/lib/format";
 import {
     type ReportData,
     safeReportHref,
-    reportLinkPrefetch,
 } from "@/lib/report-contract";
 import {
     Heading,
@@ -29,10 +31,10 @@ import {
     SectionHeading,
     Tabs,
 } from "./ReportUI";
-import { TimeChart } from "./Charts";
+import { ChannelViewSwitch, ChartValues, TimeChart } from "./Charts";
 import { SeriesCompareChart } from "./SeriesCompareChart";
 import { compareOnOneAxis, COMPARE_MAX_ENCODED, encodeOnOneAxis } from "@/lib/series-compare";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { MayorShare, MayorShareLive, MayorSwitcher, MayorSwitcherLive } from "./MayorShare";
 import { searchView } from "@/lib/mayor-view";
 import { cities } from "../../../shared/city-definitions";
@@ -48,6 +50,291 @@ const sectionPreview = "[&:not(:has(details[open]))_tbody>tr:nth-child(n+31)]:hi
 // they follow the AI summaries, folded, instead of standing between the reader and them.
 const provenanceSection = (section: { key?: string }) => section.key === "sources" || section.key === "references";
 const coverageSection = (section: { key?: string; title: string }) => section.key === "window-coverage" || section.key === "daily-source-totals" || /涵蓋|覆蓋/.test(section.title);
+
+/** Use the same bounded, public taxonomy lookup on every category subpage. */
+export async function categoryLabel(id?: string) {
+    if (!id) return;
+    const key = String(Number(id));
+    const result = await api<FilterOptions>("filter-options/tags", {ids:key}, {optional:true});
+    const name = result.ok && filterOptionsMatch(result.response.data, {kind:"tags", ids:[key], limit:20})
+        ? result.response.data.rows[0]?.label : undefined;
+    return name ? `${name}（#${id}）` : `分類 #${id}（名稱無法取得）`;
+}
+
+type DateRange = {from:string; to:string};
+type DatedReport = ReportData & {
+    period?: DateRange;
+    sourceAvailability?: {date:string; status:string}[];
+};
+function calendarDay(value:unknown): value is string {
+    if (typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const time=Date.parse(value);
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0,10)===value;
+}
+
+// Group boundaries and the last usable value are different facts. A rolling
+// point can include earlier days, and a ranking has no daily series at all.
+function reportDates(path:string, data:DatedReport, meta:ReportMeta) {
+    const people=/^\/channels\/\d+\/people$/.test(path);
+    const group=/^\/groups\/[^/]+\/(trends|ranking)$/.test(path);
+    if (!people && !group) return;
+    const {coverage}=meta;
+    const matrix=people ? data.sections?.find(section=>section.key==="people-matrix")?.rows
+        .map(row=>row.date).filter(calendarDay).sort() : undefined;
+    const from=coverage.from ?? data.period?.from ?? matrix?.[0];
+    const to=coverage.to ?? data.period?.to ?? matrix?.at(-1);
+    if (!calendarDay(from) || !calendarDay(to) || from>to) return;
+    const exclusive=group && coverage.startBoundary==="exclusive" && from<to;
+    const start=exclusive ? new Date(Date.parse(from)+86400000).toISOString().slice(0,10) : from;
+    const days=(Date.parse(to)-Date.parse(start))/86400000+1;
+    let cutoff:string;
+    if (people) {
+        const last=data.sourceAvailability?.filter(day=>day.status==="observed" || day.status==="partial")
+            .map(day=>day.date).filter(calendarDay).sort().at(-1);
+        cutoff=last ? "可用分析截至 "+last : coverage.observedDays===0 ? "期間內無可用分析" : "分析截止日未提供";
+    } else if (path.endsWith("/trends")) {
+        const points=data.series?.flatMap(series=>series.points);
+        const last=points?.filter(point=>Number.isFinite(point.value)).map(point=>point.time).filter(calendarDay).sort().at(-1);
+        cutoff=last ? "有值的七日趨勢截至 "+last : points?.length ? "期間內無有效趨勢值" : "趨勢截止日未提供";
+    } else {
+        // Only a full count proves that the end date also has a value.
+        const throughEnd=data.rows.some(row=>row.viewsKnownDays===days || row.videosKnownDays===days);
+        const empty=data.rows.length>0 && data.rows.length===data.total && data.rows.every(row=>row.viewsKnownDays===0 && row.videosKnownDays===0);
+        cutoff=throughEnd ? "排行資料截至 "+to : empty ? "期間內無有效排行數值" : "未提供最後有值日期";
+    }
+    return <span className="leading-relaxed tabular-nums">
+        <span className="block font-medium text-zinc-800 dark:text-zinc-200">
+            {people?"分析期間":path.endsWith("/trends")?"趨勢日期":"排行期間"} {start} 至 {to} · 共 {days} 日
+        </span>
+        {!meta.updatedAt && meta.timezone==="Asia/Taipei" && "台北時間 · "}{cutoff}
+    </span>;
+}
+
+function categoryRange(data: ReportData & {periods?:{short?:DateRange;long?:DateRange}}, coverage:ReportMeta["coverage"]) {
+    // The matrix has the complete date axis, including missing days and pages beyond the first.
+    const dates = data.sections?.find(s=>s.key==="daily-metrics")?.rows.map(r=>r.date);
+    if (dates?.length) return `${dates[0]} 至 ${dates.at(-1)} · 共 ${dates.length} 天`;
+    if (coverage.from && coverage.to) return coverage.from === coverage.to ?
+        `觀測日期 ${coverage.from}` : `${coverage.from} 至 ${coverage.to}`;
+    if (coverage.days && coverage.longDays) {
+        const span = (range?:DateRange) => range?.from && range.to ? `（${range.from} 至 ${range.to}）` : "";
+        return `短期 ${coverage.days} 天${span(data.periods?.short)} · 長期 ${coverage.longDays} 天${span(data.periods?.long)}`;
+    }
+}
+
+function DailyRankingNote({data, coverage}: {data: ReportData; coverage: ReportMeta["coverage"]}) {
+    // The full date axis includes withheld and unparseable dates, even on a paginated report.
+    const days = data.sections?.find(section => section.key === "daily-metrics")?.rows;
+    if (!days?.length || typeof coverage.appliedDiff !== "boolean") return null;
+    const valid = days.filter(day => day.status === "available").length;
+    const missing = days.length - valid;
+    return <p className="mb-2 flex flex-wrap gap-x-3 text-sm leading-relaxed tabular-nums text-zinc-600 dark:text-zinc-400">
+        <span className="font-medium text-zinc-800 dark:text-zinc-200">{coverage.appliedDiff
+            ? `差值 = 當日原值 −（該詞期間合計 ÷ ${days.length} 天）`
+            : coverage.requestedDiff ? "無法跨日比較，僅顯示當日原值。" : "按當日原值排名。"}</span>
+        <span>有效資料 {valid} / {days.length} 天{missing > 0 &&
+            `，缺少的 ${missing} 天${coverage.appliedDiff ? "仍計入分母，" : ""}不代表零。`}</span>
+    </p>;
+}
+
+// A reviewed group is a usable display alias only when its entire condition
+// is one tag. Never infer a category from a multi-tag group or a conflicting alias.
+const aliases = new Map<string, string | null>();
+for (const {groups} of Object.values(groupDefinitions)) {
+    for (const {name, filters} of groups) {
+        const id = filters.tagid;
+        if (Object.keys(filters).length !== 1 || !/^\d+$/.test(id)) continue;
+        aliases.set(id, aliases.has(id) && aliases.get(id) !== name ? null : name);
+    }
+}
+
+function identifyMissingTags(data: ReportData, path:string) {
+    let missing = false, usedAlias = false;
+    const label = (id:string, chart=false) => {
+        if (!/^\d+$/.test(id)) return id;
+        missing = true;
+        const alias = aliases.get(id);
+        if (!alias) return `分類 #${id}（名稱無法取得）`;
+        usedAlias = true;
+        return chart ? alias : `${alias}（#${id}）`;
+    };
+    if (/^\/groups\/[^/]+$/.test(path)) {
+        data = {...data, rows:data.rows.map(row => typeof row.filter === "string"
+            ? {...row,filter:row.filter.replace(/分類 #(\d+)/g,(_,id)=>label(id))} : row)};
+    } else if (path === "/live/trends/daily") {
+        const rows = (items:ReportData["rows"]) => items.map(row=>{
+            const tag = row.tag;
+            if (typeof tag === "string") return {...row,tag:label(tag)};
+            return tag && typeof tag === "object" && typeof tag.value === "string"
+                ? {...row,tag:{...tag,value:label(tag.value)}} : row;
+        });
+        data = {...data,rows:rows(data.rows),sections:data.sections?.map(s=>({...s,rows:rows(s.rows)})),
+            series:data.series?.map(s=>({...s,name:label(s.name,true)}))};
+    }
+    return {data, missing, usedAlias};
+}
+
+function TrendDates({data,coverage,live}:{data:ReportData;coverage:ReportMeta["coverage"];live:boolean}) {
+    const points=data.series?.[0]?.points;
+    const {from,to}=coverage;
+    if (!points?.length || typeof from!=="string" || typeof to!=="string") return null;
+    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+    if (!Number.isInteger(days) || days<1) return null;
+    const last=points.at(-1)!.time;
+    const endExcluded=live && last<to;
+    return <div className="my-3 border-l-2 border-brand-600 pl-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+        <p>查詢日期 {from} 至 {to} · 含首尾共 {days} 日</p>
+        <p>圖表 {points[0].time} 至 {last} · {points.length} 個時點</p>
+        <p className="leading-relaxed">{live
+            ? endExcluded ? "摘要含結束日，圖表未納入結束日。" : "摘要與圖表均含結束日。"
+            : "起訖兩天都繪圖，每個時點涵蓋當日與前 6 天。"}缺值保留時點。</p>
+    </div>;
+}
+
+function sectionEmpty(path:string, key?:string) {
+    if (/^\/channels\/\d+\/cloud$/.test(path) && (key==="short" || key==="long")) {
+        return {title:`尚無可顯示的${key==="short"?"短期":"長期"}詞彙權重`,
+            description:"這段期間沒有可用的原始權重，無法據此比較詞彙熱度。"};
+    }
+    if (/^\/ai\/(events\/\d+|days\/\d+\/events)\/history$/.test(path)) {
+        return {title:"尚無經編輯審核的事件關聯",description:"跨日來源脈絡依 AI 分析的對應整理，只有經編輯確認的關聯才會列在這裡。"};
+    }
+    return {title:"這個項目尚無觀測資料"};
+}
+
+async function liveVideoTitle(id:string, title:string) {
+    if (title && title !== id) return title;
+    const result = await api<VideoData>(`videos/${id}`, {}, {optional:true});
+    const video = result.ok ? result.response.data.video : undefined;
+    return video?.id === id && video.title && video.title !== id ? video.title : undefined;
+}
+
+// liveDayMetrics groups samples by video and hour. hourlyPeak then selects
+// one hour per day, before live-comparison sums the seven daily values.
+const liveMetrics = {
+    tags_views:"七日在線峰值加總",
+    tags_video:"七日直播影片數峰值加總",
+};
+function liveComparison(data:ReportData): ReportData {
+    const videos = data.filters?.find(f=>f.key==="type")?.value === "tags_video";
+    return {...data,
+        filters:data.filters?.map(f=>f.key!=="type" ? f : {...f,options:f.options?.map(o=>
+            o.value==="tags_views" || o.value==="tags_video" ? {...o,label:liveMetrics[o.value]} : o)}),
+        columns:data.columns.map(c=>c.key==="value" ? {...c,label:videos?liveMetrics.tags_video:liveMetrics.tags_views,unit:videos?"部":"人次"}
+            : c.key==="observedDays" ? {...c,label:"近 7 天有資料日數"} : c),
+    };
+}
+function LiveComparisonGuide({data}:{data:ReportData}) {
+    const points = data.series?.[0]?.points;
+    if (!points?.length) return null;
+    const videos = data.filters?.find(f=>f.key==="type")?.value === "tags_video";
+    return <div className={ui.note}>
+        <p className="font-medium text-zinc-900 dark:text-zinc-100">{points[0].time} 至 {points.at(-1)?.time} · 每天 1 點，共 {points.length} 個時點</p>
+        <details>
+            <summary className="cursor-pointer py-1">每點回看 7 天，加總每日峰值 · 計算與缺值說明</summary>
+            <p>{videos?"每小時計算標題含該詞的直播影片數":"每小時先取標題含該詞的各場直播在線人數峰值，再加總"}，每天只取最高的一小時。每個點加總當日與前 6 天的每日峰值。{videos?"同一影片跨日可重複計入。":"同一觀眾可重複計入，無法換算為同時在線人數或累計觀看。"}</p>
+            <p>只加總有資料的日期。當天資料完整但沒有該詞時記為 0，整個時段沒有可用值則顯示「—」。</p>
+        </details>
+    </div>;
+}
+
+type Series = NonNullable<ReportData["series"]>[number];
+const observed = (series:Series) => series.points.some(point=>Number.isFinite(point.value));
+
+// Some charts show only the first 12 terms or just one of several metrics.
+// Check the actual page too. Zero covered days is metadata, not a measurement.
+function emptyObservations(data:ReportData) {
+    const metrics = data.columns.filter(c=>!["date","hour","group","term","tag"].includes(c.key));
+    const coverage = (key:string)=>["observedDays","viewsKnownDays","videosKnownDays"].includes(key) || key.endsWith("：日數");
+    return metrics.some(c=>!coverage(c.key)) && data.rows.every(row=>metrics.every(({key})=>{
+        const cell=row[key];
+        const value=cell!==null && typeof cell==="object" ? cell.value : cell;
+        return value==null || (coverage(key) && value===0);
+    }));
+}
+
+function ObservationRows({data,fold,title,children}:{data:ReportData;fold:boolean;title:string;children:ReactNode}) {
+    if (!fold) return <><SectionHeading title={title}/>{children}</>;
+    const days=data.columns.filter(c=>c.key==="observedDays" || c.key.endsWith("：日數"));
+    // Daily live summaries count days across the entire query, not per point.
+    const noDays=data.columns.some(c=>c.key==="date") && days.length>0 && data.rows.every(row=>days.every(c=>row[c.key]===0));
+    return <details className="mt-6 min-w-0">
+        <summary className="cursor-pointer py-2 text-base font-semibold">
+            觀測明細
+            <span className="ml-2 text-sm font-normal text-zinc-600 dark:text-zinc-400">
+                {data.total>data.rows.length?"本頁 ":""}{count(data.rows.length)} 筆
+            </span>
+            {noDays && <span className="block text-sm font-normal text-zinc-600 dark:text-zinc-400">每點回看 7 天，其中有資料 0 天</span>}
+        </summary>
+        {children}
+    </details>;
+}
+
+function MissingCharts({series, hourly, mixed}:{series:Series[]; hourly:boolean; mixed:boolean}) {
+    const names=series.map(item=>item.name);
+    return <details className={ui.panel+" group/missing mt-4 text-sm leading-relaxed"}>
+        <summary className="cursor-pointer [overflow-wrap:anywhere]">
+            <span className="font-semibold">{mixed?"另有":"所列"} {series.length} 組在整段期間均無有效觀測</span>
+            <span className="mt-1 block text-zinc-600 dark:text-zinc-300">{names.slice(0,8).join("、")}{names.length>8?" 等":""}</span>
+            <span className={ui.link+" group-open/missing:hidden"}>展開查看各組與{hourly?"逐時":"逐日"}數值</span>
+            <span className={ui.link+" hidden group-open/missing:inline"}>收合數值明細</span>
+        </summary>
+        <div className="mt-2 divide-y divide-zinc-200 border-t border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
+            {series.map((item,index)=>item.points.length
+                ? <ChartValues key={index} {...item} label={item.name} summary={item.name} observed={0}/>
+                : <p key={index} className="py-2">{item.name} · 無觀測時點</p>)}
+        </div>
+    </details>;
+}
+
+function ChannelEstimate({data,series,path,search}:{data:ReportData;series:Series;path:string;search:Search}) {
+    const days=(label:string)=>data.metrics?.find(metric=>metric.label===label)?.value;
+    const cumulative=days("有效累計觀看觀測");
+    const points=data.rows.flatMap(row=>calendarDay(row.date)
+        ? [{time:row.date,value:typeof row.views==="number"?row.views:null}] : []);
+    const paged=data.total>data.rows.length;
+    const alternatives=[["observed","相鄰日實測差"],["pred","估計可用"]] as const;
+    return <section className={ui.panel+" mt-4 text-sm leading-relaxed"}>
+        <h2 className="text-base font-semibold">{series.name}暫無可用數值</h2>
+        <p className="mt-1 text-zinc-600 dark:text-zinc-300">
+            {cumulative!=null && cumulative>0 && <>這段期間有 {count(cumulative)} 日累計觀看紀錄。</>}
+            累計值是截至觀測當下的觀看總數。相鄰兩天都有紀錄才能算出實測差，七日移動估計則需要連續 7 天都有有效的每日估計。
+        </p>
+        {paged && cumulative && cumulative>0 && !points.some(point=>Number.isFinite(point.value))
+            ? <p className="mt-2">有累計實測觀看的日期在其他頁，可用下方分頁查看。</p>
+            : <ChannelViewSwitch points={points} paged={paged}/>}
+        {alternatives.map(([mode,label])=>(days(label)??0)>0 &&
+            <Link key={mode} className={ui.link+" mr-4 inline-flex min-h-11 items-center underline underline-offset-4"}
+                href={path+queryString({...search,mode})}>切換至{mode==="pred"?"估計每日觀看":"相鄰日實測觀看差"}</Link>)}
+        <ChartValues {...series} label={series.name} summary={series.name+"數值表格"} observed={0}/>
+    </section>;
+}
+
+function ReportCharts({data,path,search}:{data:ReportData;path:string;search:Search}) {
+    const series=data.series;
+    if (!series?.length) return null;
+    const available:Series[]=[], missing:Series[]=[];
+    for (const item of series) (observed(item)?available:missing).push(item);
+    if (!available.length && series.length===1 && /^\/channels\/\d+\/trends$/.test(path)
+        && ["moving","observed","orig","pred"].includes(data.filters?.find(filter=>filter.key==="mode")?.value??""))
+        return <ChannelEstimate data={data} series={series[0]} path={path} search={search}/>;
+    const shown=series.length===1 ? series : available;
+    return <>
+        {shown.length>0 && <div className={shown.length>1 ? "lg:grid lg:grid-cols-2 lg:gap-x-6" : undefined}>
+            {shown.map((item,index)=>(
+                <section key={item.name+index} className="min-w-0 [overflow-wrap:anywhere]">
+                    <SectionHeading title={item.name} />
+                    <div className={ui.panel}>
+                        {item.points.length ? <TimeChart points={item.points} label={item.name} unit={item.unit} compact={shown.length>1} hourly={path.endsWith("/hours")}/>
+                            : <Empty title="這個期間尚無觀測點" />}
+                    </div>
+                </section>
+            ))}
+        </div>}
+        {series.length>1 && missing.length>0 && <MissingCharts series={missing} hourly={path.endsWith("/hours")} mixed={available.length>0}/>}
+    </>;
+}
+
 export async function ExpandedReport({
     apiPath,
     path,
@@ -66,19 +353,46 @@ export async function ExpandedReport({
     const historical = /^\/channels\/\d+\/ai$/.test(path);
     const request = {...search};
     if (historical) delete request.history;
-    const result = await api<ReportData>(apiPath, request);
+    const [result, category] = await Promise.all([
+        api<ReportData>(apiPath, request),
+        categoryLabel(path.match(/^\/tags\/(\d+)\//)?.[1]),
+    ]);
     if (!result.ok) {
         if (result.status === 404) notFound();
         const allTimeCapacity = /^\/channels\/\d+\/trends$/.test(path) && first(search.all) === '1' && result.status === 422;
         const rangeHref = allTimeCapacity ? path + queryString({ mode: first(search.mode) ?? 'moving', all: '0', days: '366' }) : undefined;
-        return <Unavailable status={result.status} title={title} capacity={allTimeCapacity} rangeHref={rangeHref} />;
+        return <Unavailable path={path} search={search} status={result.status} title={title} capacity={allTimeCapacity} rangeHref={rangeHref} />;
     }
     const {data: raw, meta} = result.response;
     if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows)) {
         rejectMalformedPayload();
-        return <Unavailable status={502} title={title} />;
+        return <Unavailable path={path} search={search} status={502} title={title} />;
     }
-    const data = withObservationLinks(raw, path);
+    const comparison = /^\/(groups\/[^/]+\/live|keywords\/[^/]+\/live\/trends)$/.test(path);
+    const {data,missing,usedAlias} = identifyMissingTags(comparison ? liveComparison(raw) : withObservationLinks(raw, path), path);
+    const dailyTrend = path === "/live/trends/daily";
+    const tagTrend = /^\/tags(?:\/\d+)?\/trends$/.test(path);
+    const liveTags = path === "/live/tags";
+    const systemGroup = /^\/groups\/[^/]+$/.test(path) && data.columns.some(c=>c.key==="filter");
+    const eventHistory = /^\/ai\/(events\/\d+|days\/\d+\/events)\/history$/.test(path);
+    const mobileCards = eventHistory || comparison || dailyTrend || liveTags || tagTrend || systemGroup
+        || /^\/live\/(days(?:\/.*)?|periods|channels|continuous)$/.test(path)
+        || /^\/tags(?:\/\d+)?\/live\/videos$/.test(path);
+    const hasObservations = data.series?.some(observed);
+    const termTrend = path==="/tags/compare" || /^\/keywords\/[^/]+\/groups\/trends$/.test(path);
+    const groupTrend = /^\/groups\/[^/]+\/trends$/.test(path);
+    const hourly = /^\/live\/(?:groups\/[^/]+\/)?hours$/.test(path);
+    const foldRows = Boolean(data.series?.length) && !hasObservations
+        && (comparison || termTrend || groupTrend || hourly || tagTrend || dailyTrend) && emptyObservations(data);
+    const videoId = path.match(/^\/live\/videos\/([A-Za-z0-9_-]{1,32})\/trend$/)?.[1];
+    const videoTitle = videoId ? await liveVideoTitle(videoId, data.title) : undefined;
+    const liveDay = /^\/live\/days(?:\/|$)/.test(path);
+    const reportTitle = data.title || title;
+    const heading = category ? `${category} · ${reportTitle}` : historical ? "歷史分析 · "+reportTitle
+        : liveDay ? "每日直播排行" : videoId ? `${videoTitle || videoId} · 直播趨勢` : reportTitle;
+    const lead = category && !(tagTrend && data.series?.[0]?.points.length) ? categoryRange(data,meta.coverage)
+        : videoId ? <Link href={`/videos/${videoId}`} className={ui.link+" underline underline-offset-2"}>返回影片 · {videoId}</Link>
+        : liveDay || path === "/live/periods" ? data.description : reportDates(path,data,meta);
     if (/^\/channels\/\d+\/ai\/days$/.test(path) && search.event !== undefined)
         return <ChannelEventBoard data={data} meta={meta} path={path} search={search}/>;
     const daily = channelDailyList(path, data);
@@ -87,12 +401,15 @@ export async function ExpandedReport({
     const uncachedKeyword = /^\/keywords\/[^/]+\/(cloud|days)$/.test(path) && !data.rows.length && !data.words?.length && !data.sections?.some((section) => section.rows.length);
     const keywordEmpty = { title: "這個關鍵字沒有預先計算的報表", description: "文字雲與逐日排行只為「標籤與關鍵字」排行前 50 名預先計算，每天更新兩次。這不代表來源沒有相關影片。" };
     const mayorCity = path === "/mayor" ? String((Array.isArray(search.city) ? search.city[0] : search.city) || "taipei").trim().toLowerCase() : path.match(/^\/mayor\/cities\/([^/]+)$/)?.[1]?.toLowerCase();
-    const filters = data.filters || [],
-        known = new Set(filters.map((filter) => filter.key));
+    const filters = data.filters || [];
+    const sourceDays = data.sections?.find(s=>s.key==="daily-source-totals")?.rows;
+    const observedDays = typeof meta.coverage.observedDays==="number" ? meta.coverage.observedDays
+        : sourceDays?.filter(row=>row.state==="已觀測").length;
     return (
         <>
             <Heading
-                title={historical ? "歷史分析 · "+(data.title || title) : data.title || title}
+                title={heading}
+                lead={lead}
                 meta={meta}
                 // The group directory and a word group's page date the hand-maintained list, not an observation.
                 updatedLabel={/^\/groups(?:\/[^/]+)?$/.test(path) ? "名單最後編修" : undefined}
@@ -107,75 +424,21 @@ export async function ExpandedReport({
                 const href = safeReportHref(item.href);
                 return href ? [{ href, label: item.label, active: item.active === true }] : [];
             })} /> : null}
-            {/* The page's own switches (period, metric, group) sit apart from the section
-                tabs above by extra space; each is its own tab group, side by side and wrapping on narrow screens. */}
-            {data.tabRows?.length ? <div className="mt-6 flex flex-wrap items-start gap-x-6">{data.tabRows.map(row => <div key={row.label} className="min-w-0 max-w-full"><Tabs label={row.label} active={path} items={row.items.flatMap(item => {
-                const href = safeReportHref(item.href);
-                return href ? [{ href, label: item.label, active: item.active === true }] : [];
-            })} /></div>)}</div> : null}
-            {/* Mayor pages put their filters in MayorSwitcher's single row: period and metric chips plus a custom date range. */}
-            {filters.length > 0 && !mayorCity && (
-                <form key={JSON.stringify([filterPath||path,search,filters])} className={ui.form} action={filterPath || path}>
-                    {Object.entries(search)
-                        .filter(([key]) => !known.has(key) && key !== "offset")
-                        .flatMap(([key, value]) =>
-                            (Array.isArray(value)
-                                ? value
-                                : value === undefined
-                                  ? []
-                                  : [value]
-                            ).map((value, index) => (
-                                <input className={ui.input}
-                                    key={`${key}-${index}`}
-                                    type="hidden"
-                                    name={key}
-                                    value={value}
-                                />
-                            )),
-                        )}
-                    {filters.map((filter) => ['tagid','or','not'].includes(filter.key) ? (
-                        <FilterPicker
-                            key={filter.key}
-                            name={filter.key}
-                            label={filter.label}
-                            kind="tags"
-                            multiple
-                            // Effective values can include a path tag or route defaults.
-                            // Preserve ambiguous repeated parameters for explicit correction.
-                            value={Array.isArray(search[filter.key]) ? search[filter.key] : filter.value ?? ''}
-                        />
-                    ) : (
-                        <label className={ui.label} key={filter.key}>
-                            {filter.label}
-                            {filter.type === "select" ? (
-                                <select className={ui.input}
-                                    name={filter.key}
-                                    defaultValue={filter.value}
-                                >
-                                    {filter.options?.map((option) => (
-                                        <option
-                                            value={option.value}
-                                            key={option.value}
-                                        >
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            ) : (
-                                <input className={ui.input}
-                                    type={filter.type}
-                                    name={filter.key}
-                                    defaultValue={filter.value}
-                                />
-                            )}
-                        </label>
-                    ))}
-                    <button className={ui.primary}>套用篩選</button>
-                    <Link className={ui.button} href={filterPath || path} prefetch={reportLinkPrefetch(filterPath || path)}>
-                        清除
-                    </Link>
-                </form>
-            )}
+            {dailyTrend && data.tabRows?.length ? (
+                <DailyTrendControls path={path} rows={data.tabRows} filters={filters} search={search} coverage={meta.coverage}/>
+            ) : <>
+                {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
+                {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} />}
+            </>}
+            {(dailyTrend || tagTrend) && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
+            {missing && <p className={ui.note}>
+                部分分類在來源資料中只有編號。{usedAlias && "可核對的名稱採用本站群組設定，表格保留原編號。"}
+                <a href={path+queryString(search)} className={ui.link+" ml-1 underline underline-offset-2"}>重新讀取分類</a>
+            </p>}
+            {liveTags && !data.rows.length && data.total===0 && <Empty
+                title="這段期間沒有可排行的直播詞彙"
+                description={`排行詞彙共 0 個。${sourceDays?.length ? `查詢 ${sourceDays.length} 日，來源已觀測 ${observedDays} 日。展開下方明細可查看每天的來源狀態。` : "可調整日期或分類再查詢。"}`}
+            />}
             {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
             {!daily && data.metrics?.length ? (
                 <div className="metrics">
@@ -197,70 +460,61 @@ export async function ExpandedReport({
                 </>
             ) : null}
             {mayorCity && data.series?.length ? <MayorShare part="candidates" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} /> : null}
+            {comparison && <LiveComparisonGuide data={data} />}
+            {termTrend && data.series?.[0]?.points.length ? <p className={ui.note}>
+                {data.series[0].points[0].time} 至 {data.series[0].points.at(-1)?.time} · 共 {data.series[0].points.length} 個時點，每點加總當日與前 6 天的數值。
+            </p> : null}
             {/* Mayor pages show every candidate in the one share chart above, so no per-person raw charts. */}
             {/* A term comparison and the daily live categories draw every series on one shared axis
                 (the legend toggles lines). Other reports with several series (one per group or
                 category, on their own scales) sit two to a row as shorter charts. */}
-            {!mayorCity && path === "/tags/compare" && data.series && compareOnOneAxis(data.series) ? (
+            {!mayorCity && path === "/tags/compare" && hasObservations && data.series && compareOnOneAxis(data.series) ? (
                 <section>
                     <SectionHeading title="趨勢比較" />
                     <div className={ui.panel}><SeriesCompareChart series={data.series} label={data.title || title} /></div>
                 </section>
-            ) : !mayorCity && path === "/live/trends/daily" && data.series && encodeOnOneAxis(data.series) ? (
+            ) : !mayorCity && path === "/live/trends/daily" && hasObservations && data.series && encodeOnOneAxis(data.series) ? (
                 <section>
                     <SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} shareHeading="每日趨勢" />
                 </section>
-            ) : mayorCity ? null : <div className={(data.series?.length ?? 0) > 1 ? "lg:grid lg:grid-cols-2 lg:gap-x-6" : undefined}>{data.series?.map((series, index, all) => (
-                <section key={`${series.name}-${index}`} className="min-w-0">
-                    <SectionHeading title={series.name} />
-                    <div className={ui.panel}>
-                        {series.points.length ? (
-                            <TimeChart
-                                points={series.points}
-                                label={series.name}
-                                unit={series.unit}
-                                compact={all.length > 1}
-                            />
-                        ) : (
-                            <Empty title="這個期間尚無觀測點" />
-                        )}
-                    </div>
-                </section>
-            ))}</div>}
+            ) : mayorCity ? null : <ReportCharts data={data} path={path} search={search}/>}
             {/* Narrow sections (term/weight lists) keep to a readable width, sit side by side on wide
                 screens and show their first rows; the rest stay in the same table behind a native toggle. */}
             <div className={data.sections && data.sections.length > 1 && data.sections.every((section) => section.columns.length <= NARROW_SECTION_COLUMNS) ? "lg:grid lg:grid-cols-2 lg:gap-x-6" : undefined}>
             {data.sections?.filter((section) => !provenanceSection(section)).map((section, index) => coverageSection(section) && section.rows.length ? (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">
-                    <summary className="cursor-pointer py-2 text-base font-semibold">{section.title}<span className="ml-2 text-sm font-normal text-zinc-500">{count(section.rows.length)} 筆</span></summary>
-                    <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} foldUniform/>
+                    <summary className="cursor-pointer py-2 text-base font-semibold">{section.key==="window-coverage"?"各群組每點回看 7 天的資料涵蓋情形":section.title}<span className="ml-2 text-sm font-normal text-zinc-500">{count(section.rows.length)}{section.key==="daily-source-totals"?" 個查詢日":" 筆"}</span></summary>
+                    <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform/>
                 </details>
             ) : (
                 <section key={`${section.title}-${index}`} className={section.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-xl min-w-0" : undefined}>
                     <SectionHeading title={section.title} />
+                    {section.key === "rank-matrix" && <DailyRankingNote data={data} coverage={meta.coverage}/>}
                     {section.rows.length ? section.columns.length <= NARROW_SECTION_COLUMNS && section.rows.length > SECTION_PREVIEW_ROWS ? (
                         <div className={sectionPreview}>
-                            <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)}/>
+                            <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory}/>
                             <details className="group">
                                 <summary className={"mt-1 cursor-pointer py-3 text-sm " + ui.link}><span className="group-open:hidden">顯示全部 {count(section.rows.length)} 筆</span><span className="hidden group-open:inline">只顯示前 {SECTION_PREVIEW_ROWS} 筆</span></summary>
                             </details>
                         </div>
-                    ) : <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} foldUniform/> : <Empty {...(uncachedKeyword ? keywordEmpty : { title: "這個項目尚無觀測資料" })} />}
+                    ) : <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform/> : <Empty {...(uncachedKeyword ? keywordEmpty : sectionEmpty(path,section.key))} />}
                 </section>
             ))}
             </div>
             {daily ? <ChannelDailyList list={daily}/> : data.rows.length > 0 ? (
-                <>
-                    <SectionHeading title="觀測資料" />
+                <ObservationRows data={data} fold={foldRows} title={liveTags?`直播詞彙排行 · 共 ${count(data.total)} 個詞彙`:"觀測資料"}>
                     {/* A list of three columns or fewer (group, basis, count) keeps to a readable width;
                         wider tables use the whole column. */}
-                    <div className={data.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-3xl" : undefined}>
-                        <ReportTable columns={data.columns} rows={data.rows} label={data.title||title} showMobileScrollHint={Boolean(mayorCity)} foldUniform/>
+                    <div className={path==="/groups"
+                        ? "max-w-3xl [&_td:first-child_.truncate]:whitespace-normal [&_td:first-child_.truncate]:[overflow-wrap:anywhere] [&_td:first-child_.truncate]:overflow-visible"
+                        : eventHistory ? "max-sm:[&_td:nth-child(2)]:order-first max-sm:[&_td:nth-child(2)]:col-span-full max-sm:[&_td:nth-child(2)]:font-semibold"
+                        : data.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-3xl" : undefined}>
+                        <ReportTable columns={data.columns} rows={data.rows} label={data.title||title} mobileCards={mobileCards} showMobileScrollHint={Boolean(mayorCity)} foldUniform/>
                     </div>
-                </>
-            ) : !data.words?.length &&
-              !data.series?.some((series) => series.points.length) ? (
-                uncachedKeyword && data.sections?.length ? null : <Empty {...(uncachedKeyword ? keywordEmpty : {})} />
+                </ObservationRows>
+            ) : !liveTags && !data.words?.length &&
+              !data.series?.length ? (
+                data.sections?.some(section => !provenanceSection(section)) ? null : <Empty {...(uncachedKeyword ? keywordEmpty : {})} />
             ) : null}
             {data.sections?.filter((section) => provenanceSection(section) && section.rows.length).map((section, index) => (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">

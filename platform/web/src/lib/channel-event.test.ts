@@ -25,7 +25,8 @@ test('channel source page offers a dated return to the originating topic and ren
     assert.match(html,/href="#event-videos">看 1 支影片/);
     assert.match(html,/id="event-videos"/);
     assert.match(html,/人物甲，查看人物動向/);
-    assert.match(html,/播放影片：可核對影片/);
+    const citations=html.slice(html.indexOf('id="event-videos"'));
+    assert.match(citations,/href="\/videos\/AbCdEfGh123"[^>]*>.*可核對影片.*來源 · 甲台.*開啟影片頁.*<\/a>.*播放影片：可核對影片/s);
     assert.match(html,/href="\/videos\/AbCdEfGh123"/);
     assert.doesNotMatch(html,/href="\/videos\/AbCdEfGh124"|<iframe/);
     assert.match(html,/另有 2 則引用無法核對.*本地來源缺漏/);

@@ -8,7 +8,7 @@ export const NAV_GROUPS: Array<{ label: string; links: NavLink[] }> = [
     { href: '/keywords', label: '標籤與關鍵字', short: '關鍵字' },
     { href: '/tags', label: '頻道分類', short: '分類' },
     { href: '/live/current?'+LIVE_NEWS_SCOPE, label: '即時直播', short: '直播' },
-    { href: '/ai/days', label: 'AI 議題', short: '議題' },
+    { href: '/ai/days', label: 'AI 議題', short: 'AI 議題' },
     { href: '/people', label: '人物動向', short: '人物' },
     { href: '/groups', label: '頻道群組', short: '群組' },
     { href: '/channels', label: '頻道來源', short: '頻道' },
@@ -16,3 +16,20 @@ export const NAV_GROUPS: Array<{ label: string; links: NavLink[] }> = [
     { href: '/videos', label: '最新影片', short: '影片' },
   ] },
 ];
+
+/** Public research tools are available even when account services are disabled. */
+export const RESEARCH_LINKS = [
+  { href: '/boards', label: '我的看板' },
+  { href: '/compare/titles', label: '影片標題用語比較' },
+  { href: '/vocabulary', label: '共同標籤詞彙' },
+  { href: '/about', label: '資料來源與計算方式' },
+];
+
+export function navigationMatch(pathname: string, href: string) {
+  const base = href.split('?')[0]!;
+  if (pathname === base || pathname === base + '/') return 'page';
+  if (pathname.startsWith(base + '/') ||
+      (base === '/live/current' && pathname.startsWith('/live/')) ||
+      (base === '/ai/days' && pathname.startsWith('/ai/'))) return 'location';
+  return undefined;
+}
