@@ -10,7 +10,7 @@ type GateState={session:AccountSession|null;loading:boolean;error:string};
  * session (of the right role) gets a notice; the server still authorizes every request on its own. */
 export function gateNotice(state:GateState,next:string,admin:boolean,onRetry:()=>void):ReactNode|null{
  const {session}=state,home=<Link className={button} href="/">回首頁看公開觀測</Link>;
- if(state.loading&&!session)return <LoadingNotice/>;
+ if(state.loading&&!session)return <div className="my-4 flex flex-wrap items-center gap-x-4 gap-y-2"><LoadingNotice>載入中…正在確認登入狀態，若 12 秒內無回應可重試。</LoadingNotice>{home}</div>;
  if(state.error)return <ErrorNotice message={state.error} onRetry={onRetry}>{home}</ErrorNotice>;
  if(!session?.enabled)return <EmptyNotice title="登入功能尚未開放" actions={home}>公開觀測不需要登入，仍可瀏覽。</EmptyNotice>;
  if(!session.user)return admin

@@ -176,7 +176,7 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                 </section>
                 <p className="mt-3">「則」是頻道事件，「次」是影片引用，「支」是不重複的影片。同一支影片被兩則事件引用，算 2 次、1 支。關鍵字與人物旁的數字是提到它的頻道事件則數。</p>
                 <p className="mt-1">共讀取 {readChannels} 個頻道的摘要。{condition==="all"?"頻道統計只算有標題且引用至少 2 支影片的事件。議題也可納入只列 1 支影片的事件。":"頻道統計涵蓋所有有標題的事件。議題只計入能對應到來源事件的引用。"}兩種引用數不能相加，因為統計範圍不同。跨議題也可能重複計入同一支影片。摘要列出的影片編號未必都能開啟。</p>
-                {preview&&<p className="mt-1"><Link prefetch={false} className={ui.link+" underline underline-offset-2 whitespace-nowrap"} href={preview}>同日提示詞預覽</Link>採最新單日摘要，須符合格式並引用至少 {condition==="all"?2:1} 支影片，數量可能不同。</p>}
+                {preview&&<p className="mt-1"><Link prefetch={false} className={ui.link+" underline underline-offset-2 whitespace-nowrap"} href={preview}>同日提示詞預覽</Link>採最新單日摘要，須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在該頁逐頻道對照。</p>}
             </details>
         </div>
         {data.rows.length?<div className={indexed?"grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6":""}>

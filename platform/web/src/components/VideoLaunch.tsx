@@ -6,7 +6,7 @@ import type { LaunchPoint, VideoLaunchData } from '../../../api/src/video-launch
 import { count } from '@/lib/format';
 import { reportStyle as ui } from '@/lib/report-styles';
 import { table } from '@/lib/table-styles';
-import { ageShift, dayLabel, launchLink, possibleAge, taipeiStart, verdict } from '@/lib/video-launch';
+import { ageShift, dayLabel, launchDay, launchLink, possibleAge, taipeiStart, verdict } from '@/lib/video-launch';
 import TableScroller from './TableScroller';
 import { VideoLaunchChart } from './VideoLaunchChart';
 
@@ -39,14 +39,17 @@ function Share({ href }: { href: string }) {
     </div>;
 }
 
-function Summary({ data, point }: { data: VideoLaunchData; point: LaunchPoint }) {
+type LaunchProps = {data: VideoLaunchData; requestedAt?: string};
+
+function Summary({ data, point, requestedAt }: LaunchProps & {point: LaunchPoint}) {
+    const {date,state}=launchDay(data,point,requestedAt);
     const { target, peers } = point;
     return <div className="min-w-0 space-y-2 tabular-nums" aria-live="polite" aria-atomic="true">
         <p className="text-sm text-(--muted)">{dayLabel(point.days)} · 累計觀看</p>
         {target && <p className="text-3xl font-semibold text-(--accent) wrap-anywhere">{count(target.views)}
             <span className="ml-1 text-sm font-normal">次</span></p>}
-        {!target && data.reason && <p className="text-sm">{point.closed ? '當天沒有觀看紀錄。' : '觀測日尚未結束。'}</p>}
-        <p className="font-semibold">{verdict(data, point)}</p>
+        {!target && data.reason && <p className="text-sm">{date??'觀測日'} {state}。</p>}
+        <p className="font-semibold">{verdict(data, point, requestedAt)}</p>
         {target && point.percentile != null && <p className="text-sm">百分等級 {rank(point)} · 高於 {peers.filter(p => p.views < target.views).length} 支，
             與 {peers.filter(p => p.views === target.views).length} 支持平</p>}
         {target && <p className="text-xs leading-relaxed text-(--muted)">
@@ -91,7 +94,7 @@ function PeerList({ point }: { point: LaunchPoint }) {
     </details>;
 }
 
-function LaunchTable({ points }: { points: LaunchPoint[] }) {
+function LaunchTable({ data, requestedAt }: LaunchProps) {
     return <details>
         <summary className={disclosure}>查看各時點數值表格</summary>
         <TableScroller label="各時點累計觀看與對照區間，左右捲動查看更多" showScrollHint>
@@ -103,14 +106,14 @@ function LaunchTable({ points }: { points: LaunchPoint[] }) {
                             <th key={label} className={table.num} scope="col">{label}</th>)}
                     </tr>
                 </thead>
-                <tbody>{points.map(p => <tr key={p.days} className={table.row}>
+                <tbody>{data.points.map(p => <tr key={p.days} className={table.row}>
                     <th className={table.lead} scope="row">{dayLabel(p.days)}</th>
-                    <td className={table.num}>{p.target ? count(p.target.views) : p.closed ? '無觀測' : '尚未結束'}</td>
+                    <td className={table.num}>{p.target ? count(p.target.views) : p.closed ? '無觀測' : launchDay(data,p,requestedAt).state}</td>
                     <td className={table.num}>{count(p.peers.length)}</td>
                     <td className={table.num}>{range(p)}</td>
                     <td className={table.num}>{count(p.median)}</td>
                     <td className={table.num}>{rank(p)}</td>
-                    <td className={table.num}>{p.target?.date ?? '—'}</td>
+                    <td className={table.num}>{p.target?.date ?? launchDay(data,p,requestedAt).date ?? '—'}</td>
                     <td className={table.num}>{p.target ? possibleAge(p.target) : '—'}</td>
                 </tr>)}</tbody>
             </table>
@@ -131,7 +134,7 @@ function Method({ data, point }: { data: VideoLaunchData; point: LaunchPoint }) 
     </details>;
 }
 
-export function VideoLaunch({ data }: { data: VideoLaunchData }) {
+export function VideoLaunch({ data, requestedAt }: LaunchProps) {
     const [hash, setHash] = useState('');
     useEffect(() => {
         const sync = () => setHash(window.location.hash);
@@ -176,15 +179,15 @@ export function VideoLaunch({ data }: { data: VideoLaunchData }) {
                     }}>{dayLabel(p.days)}</a>)}
             </nav>
             <div className={ui.panel + ' grid gap-6 lg:has-[figure]:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]'}>
-                <Summary point={point} data={data}/>
+                <Summary point={point} data={data} requestedAt={requestedAt}/>
                 <VideoLaunchChart points={data.points} current={point}/>
             </div>
             {data.truncated && <p className="mt-2 text-sm text-(--muted)">已達選片或讀取上限，僅比較部分歷史影片。</p>}
             <div className="mt-2 divide-y divide-(--line) border-b border-(--line)">
                 <PeerList point={point}/>
-                <LaunchTable points={data.points}/>
+                <LaunchTable data={data} requestedAt={requestedAt}/>
                 <Method data={data} point={point}/>
             </div>
-        </> : <p className={ui.note}>{verdict(data, point)}</p>}
+        </> : <p className={ui.note}>{verdict(data, point, requestedAt)}</p>}
     </div>;
 }

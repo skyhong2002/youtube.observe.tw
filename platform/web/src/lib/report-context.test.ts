@@ -134,7 +134,7 @@ test("live rankings retain the peak date, evidence and zero on mobile, including
     responses(t,{"live/periods":{...report,columns,rows,total:1}});
     const html=await render("/live/periods");
     assert.match(html,/max-sm:grid-cols-2/);
-    assert.match(html,/完整影片名稱.*data-label="實測峰值在線"[^>]*>0<.*data-label="頻道分類".*無觀測值.*data-label="峰值日期".*2026\/10\/11.*href="\/live\/videos\/X\/trend"/s);
+    assert.match(html,/完整影片名稱.*data-label="實測峰值在線"[^>]*>0<.*data-label="頻道分類".*無觀測值.*data-label="峰值日期".*2026-10-11.*href="\/live\/videos\/X\/trend"/s);
 });
 
 test("live vocabulary distinguishes requested days and usable source days from the ranking size",async t=>{
@@ -264,7 +264,7 @@ test("empty comparisons fold the original table and distinguish rolling coverage
         assert.match(html,/<details class="mt-6 min-w-0"><summary[^>]*>觀測明細.*?<\/summary>.*?<table.*?無觀測值.*?<\/table>.*?<\/details>/s,path);
         assert.doesNotMatch(html,/快取日數|<h2[^>]*>觀測資料/);
         if(path.includes("live/trends")||path.endsWith("/live")){
-            assert.match(html,/共 30 個時點.*觀測明細.*本頁 30 筆.*每點回看 7 天，其中有資料 0 天.*交通.*2026\/10\/11/s);
+            assert.match(html,/共 30 個時點.*觀測明細.*本頁 30 筆.*每點回看 7 天，其中有資料 0 天.*交通.*2026-10-11/s);
             assert.match(html,/offset=30/);
         } else if(path.includes("compare")||path.includes("keywords")) {
             assert.match(html,/共 30 個時點.*每點回看 7 天，其中有資料 0 天/s);
@@ -332,14 +332,14 @@ test("sparse rankings illustrate a sign reversal with API values and preserve th
     assert.equal(html.match(/<th [^>]*data-date-gap="true"/g)?.length,6);
     assert.equal(html.match(/<tr [^>]*data-date-gap="true"/g)?.length,6);
     assert.match(html,/<th [^>]*data-date-gap="true"[^>]*>2026-10-04<.*2026-10-10.*2026-10-11/s);
-    assert.match(html,/有效資料 2 \/ 8 天.*10\/10「交通」.*2 −（5 ÷ 8）＝ \+1\.375.*若只除以有資料的 2 天，差值約為 -0\.5，正負會相反/s);
-    assert.match(html,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 1\.375.*按 8 天.*期間合計 5.*當日原值 3.*差值 2\.375.*按 8 天/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*等同把缺日計為 0.*2026-10-10「交通」差值 \+1\.375，只除以有資料的 2 天則約為 -0\.5.*<details>.*2 −（5 ÷ 8）＝ \+1\.375/s);
+    assert.match(html,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 1\.375.*按 8 天.*缺 6 天等同計 0.*只除以 2 天約為 -0\.5，正負反轉.*期間合計 5.*當日原值 3.*差值 2\.375.*按 8 天/s);
     assert.match(html,/每日總量與缺漏.*缺少資料.*有資料.*差值按期間 8 天計算 · 有效資料 2 天/s);
     assert.match(html,/差值按期間 8 天計算.*data-label="當日原值"[^>]*>3<.*data-label="相對期間平均差"[^>]*>2\.375<.*data-label="當日原值"[^>]*>2</s);
     assert.doesNotMatch(html,/尚無快取|已有快取/);
     const missing = await render("/tags/4/days");
     assert.match(missing,/正負可能相反/);
-    assert.doesNotMatch(missing,/10\/10「交通」|差值約為/);
+    assert.doesNotMatch(missing,/2026-10-10「交通」|則約為/);
 });
 
 test("empty group rankings widen the exclusive period without dropping other filters or hiding a measured zero",async t=>{
@@ -383,7 +383,7 @@ test("candidate gaps keep the date, selected metric, safe navigation, cards and 
         assert.match(html,/2026-10-10 的 4 個分類都缺少觀測值.*影片引用無法與前一日比較.*近 7 天也沒有分類紀錄.*缺值不代表沒有人提及/s);
         assert.match(html,/href="\/mayor\/cities\/taipei\/people\/test\/days\/2026-10-09\?type=tags_video".*同日縣市觀測/s);
         assert.match(html,/<details [^>]*><summary[^>]*>觀測明細.*4 筆.*已觀測單日量.*0\/28 筆紀錄（4 類 × 7 天）.*本頁來源影片.*<table.*泛藍.*泛白.*<\/details>/s);
-        assert.match(html,/href="\/mayor\/cities\/taipei\/people\/test\/days\/2026-10-03\?type=tags_video".*上週同日 10\/03/s);
+        assert.match(html,/href="\/mayor\/cities\/taipei\/people\/test\/days\/2026-10-03\?type=tags_video".*上週同日 2026-10-03/s);
         assert.match(html,/href="\/mayor\/cities\/taipei\?type=tags_video&amp;from=2026-09-11&amp;to=2026-10-10".*30 天縣市觀測/s);
         assert.doesNotMatch(html,/javascript:alert|0\/28 個分類日桶|最近有資料/);
     }
@@ -391,7 +391,7 @@ test("candidate gaps keep the date, selected metric, safe navigation, cards and 
         const html=await render("/"+base+key);
         assert.doesNotMatch(html,/個分類都缺少觀測值|觀測明細/);
         assert.match(html,/<h2[^>]*>觀測資料<\/h2>.*<table/s);
-        assert.match(html,/aria-label="切換人物觀測日期".*上週同日 10\/03/s);
+        assert.match(html,/aria-label="切換人物觀測日期".*上週同日 2026-10-03/s);
         if(key==="video")assert.match(html,/href="\/videos\/abc"/);
     }
 });
@@ -404,7 +404,7 @@ test("rolling tables retain measured zeros and all dates, without counting cover
         {date:"2026-10-11",views:null,videos:2,observedDays:1}];
     responses(t,{"tags/3/trends":{...report,columns,rows,total:30},"tags/4/trends":{...report,columns,rows:[rows[0]],total:1}});
     const html=await render("/tags/3/trends");
-    assert.match(html,/只看有值日（2 \/ 3 天）.*<tr data-date-gap="true".*2026\/10\/09.*無觀測值.*2026\/10\/10.*data-label="累計觀看"[^>]*>0<.*2026\/10\/11/s);
+    assert.match(html,/只看有值日（2 \/ 3 天）.*<tr data-date-gap="true".*2026-10-09.*無觀測值.*2026-10-10.*data-label="累計觀看"[^>]*>0<.*2026-10-11/s);
     assert.equal(html.match(/<tr data-date-gap/g)?.length,1);
     assert.doesNotMatch(await render("/tags/4/trends"),/只看有值日/);
 });
@@ -461,7 +461,7 @@ test("implicit sparse ordering uses the raw API response for both tables, filter
     assert.equal(calls.length,2);
     assert.deepEqual(Object.fromEntries(calls[1].searchParams),{...search,diff:"0"});
     assert.match(html,/value="0" selected="">當日原值.*有缺日，預設按當日原值排名。.*or=4%2C5&amp;not=6.*diff=1".*改按差值排名/s);
-    assert.match(html,/有效資料 2 \/ 8 天.*差值分母含全部 8 天.*10\/11「原值詞」.*2 −（5 ÷ 8）＝ \+1\.375.*正負會相反/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*差值分母含全部 8 天.*正負可能相反.*2026-10-11「原值詞」差值 \+1\.375.*則約為 -0\.5.*2 −（5 ÷ 8）＝ \+1\.375/s);
     assert.match(html,/<table.*原值詞.*當日原值 2.*觀測資料.*原值詞.*offset=1&amp;diff=0/s);
     assert.equal(html.match(/data-label="當日原值"/g)?.length,1);
     assert.doesNotMatch(html,/差值詞|名次仍按差值/);
@@ -497,7 +497,7 @@ test("an empty day ranking links to the checked full interval only if ranked ter
     assert.match(html,/2026-10-04 至 2026-10-11.*有效資料 2 \/ 8 天.*沒有可排行的詞彙.*tagid=5&amp;or=1%2C3&amp;not=6&amp;diff=1&amp;limit=30&amp;from=2026-09-20&amp;to=2026-10-03.*2026-10-03 有詞彙排名.*每日總量與缺漏/s);
     assert.doesNotMatch(html,/這個項目尚無觀測資料/);
     const totals=await render("/keywords/test/days");
-    assert.match(totals,/試查逐日排行.*2026-09-04 至 2026-09-19/s);
+    assert.match(totals,/已核對 2026-09-20 至 2026-10-03，14 天中 2 天有詞彙資料，排行共 0 筆。.*試查逐日排行（尚未查詢）.*2026-09-04 至 2026-09-19/s);
     assert.doesNotMatch(totals,/有詞彙排名/);
     assert.equal(calls.length,4);
     assert.deepEqual(Object.fromEntries(calls[1].searchParams),{type:"tags_video",tagid:"5",or:"1,3",not:"6",diff:"1",limit:"1",from:"2026-09-20",to:"2026-10-03"});
@@ -576,11 +576,11 @@ test("the raw order lookup times out without waiting for the slower public API t
     assert.equal(calls,1);
 });
 
-test("a failed live probe gives a dated trial without claiming a result or losing the search",async t=>{
+test("a failed live probe gives a dated retry without claiming a result or losing the search",async t=>{
     const calls=recording(t,(_,q)=>q.has("limit") ? null
         : {data:report,coverage:{from:"2026-10-11",to:"2026-10-11"}});
     const html=renderToStaticMarkup(await ExpandedReport({...props("/live/days/2026-10-11"),search:{q:"one",date:"2026-10-11"}}));
-    assert.match(html,/href="\/live\/days\?q=one&amp;from=2026-10-04&amp;to=2026-10-10".*試查每日直播.*2026-10-04 至 2026-10-10/s);
+    assert.match(html,/2026-10-04 至 2026-10-10 未取得完整且相符的結果，無法確認。.*href="\/live\/days\?q=one&amp;from=2026-10-04&amp;to=2026-10-10".*重新查詢每日直播.*2026-10-04 至 2026-10-10/s);
     assert.doesNotMatch(html,/有影片峰值/);
     assert.equal(calls.length,2);
 });
@@ -594,4 +594,102 @@ test("long group trend recovery checks only 30 previous dates and keeps the sele
     const html=renderToStaticMarkup(await ExpandedReport({...props("/groups/main/trends"),search:{type:"count_videos",days:"366"}}));
     assert.match(html,/type=count_videos&amp;days=30&amp;from=2025-09-10&amp;to=2025-10-10.*有七日趨勢值.*2025-09-11 至 2025-10-10/s);
     assert.equal(calls.length,2);
+});
+
+test("channel trend rows count only displayed measurements and preserve links, estimates, zeros and negative differences",async t=>{
+    const columns=[{key:"date",label:"日期",kind:"date"},
+        ...["dailyViews","movingEstimate","movingDays","views","videos","videoChange"].map(key=>({key,label:key,kind:"number"}))];
+    const rows=datesOf("2026-10-06",6).map((date,i)=>({date,movingDays:i,
+        dailyViews:i===1?{value:2,detail:"估計"}:null,views:i===3?{value:0,href:"/channels/8"}:null,
+        videos:i===4?0:null,videoChange:i===5?-1:null,movingEstimate:null}));
+    responses(t,{"channels/8/trends":{...report,columns,rows,total:12}});
+    const html=await render("/channels/8/trends");
+    assert.match(html,/checked="".*本頁只看有值日（4 \/ 6 天）.*完整時間軸.*取消勾選看全部/s);
+    assert.equal(html.match(/<tr data-date-gap="true"/g)?.length,2);
+    assert.match(html,/2026-10-06.*2026-10-07.*估計.*2026-10-08.*2026-10-09.*href="\/channels\/8"[^>]*>0<.*2026-10-10.*data-label="videos"[^>]*>0<.*2026-10-11.*data-label="videoChange"[^>]*>-1</s);
+    for (const column of columns) assert.equal(html.split('data-label="'+column.label+'"').length-1,6);
+});
+
+test("daily totals and term details stay aligned in tables with shared status only on the filtered axis",async t=>{
+    const dates=datesOf("2026-10-04",8);
+    const calls=recording(t,()=>{
+        const result=dayResult(dates,true),totals=result.data.sections![1];
+        totals.columns=[{key:"date",kind:"date",label:"日期"},{key:"channels",kind:"number",label:"頻道數"},
+            {key:"videos",kind:"number",label:"影片數"},{key:"views",kind:"number",label:"影片累計觀看"},{key:"statusLabel",label:"來源狀態"}];
+        totals.rows=totals.rows.map((row,i)=>({...row,statusLabel:i<6?"尚無快取":"已有快取",videos:i<6?null:i-6,channels:null,views:i===7?1000000000:null}));
+        result.data.columns.unshift({key:"date",kind:"date",label:"日期"});
+        return result;
+    });
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search:{diff:"0"}}));
+    const totals=html.slice(html.indexOf("每日總量與缺漏"));
+    assert.match(totals,/只看有值日（2 \/ 8 天）.*有值日來源狀態 · 有資料.*<table.*頻道數.*影片數.*累計觀看.*data-shared-status="true".*缺少資料.*2026-10-10.*data-label="影片數"[^>]*>0<.*1,000,000,000.*觀測資料.*2026-10-11.*原值詞/s);
+    assert.doesNotMatch(totals,/max-sm:grid-cols-2|table-stack|2026\/10\//);
+    assert.equal(calls.length,1);
+});
+
+test("a prior group interval needs every group and every day to establish emptiness",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const from=q.get("from")??"2026-10-04",to="2026-10-11",days=q.has("limit")?30:7;
+        const times=datesOf(days===30?"2026-09-12":"2026-10-05",days);
+        if (path.includes("partial") && days===30) times.splice(7,1);
+        const series=["甲","乙"].map(name=>({name,unit:"次",points:times.map(time=>({time,value:null}))}));
+        return {data:{...report,series},coverage:{from,to,startBoundary:"exclusive",metric:"total_views",requestedDays:days}};
+    });
+    assert.match(await render("/groups/main/trends"),/已核對 2026-09-12 至 2026-10-11，2 組 × 30 天，七日趨勢有值 0 筆。.*試查群組趨勢（尚未查詢）.*2026-08-13 至 2026-09-11/s);
+    const partial=await render("/groups/partial/trends");
+    assert.match(partial,/2026-09-12 至 2026-10-11 回傳 58 筆，日期或序列不完整，無法確認整段是否有值。.*重新查詢群組趨勢/s);
+    assert.doesNotMatch(partial,/七日趨勢有值 0 筆|2026-08-13/);
+    assert.equal(calls.length,4);
+});
+
+test("a timeout cannot establish a missing ranking or an unchecked earlier window",async t=>{
+    let calls=0;
+    t.mock.method(globalThis,"fetch",async(url:string)=>{
+        calls++;
+        if (new URL(url).searchParams.has("limit")) return new Response(null,{status:504});
+        const {data,coverage}=dayResult(datesOf("2026-10-04",8),false,false);
+        return Response.json({data,meta:{schemaVersion:1,timezone:"Asia/Taipei",coverage,warnings:[],requestedAt:"2026-10-11T05:00:00Z"}});
+    });
+    const html=await render("/keywords/test/days");
+    assert.match(html,/2026-09-20 至 2026-10-03 查詢逾時，無法確認。.*重新查詢逐日排行/s);
+    assert.doesNotMatch(html,/已核對|尚未查詢|有詞彙排名|2026-09-04/);
+    assert.equal(calls,2);
+});
+
+test("a complete negative city check counts points and a same-date person anchor never claims an earlier search",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const type="tags_video",date="2026-10-11",filters=[{key:"type",value:type,label:"度量",type:"select"},{key:"date",value:date,label:"日期",type:"date"}];
+        if (path.includes("/people/")) {
+            const rows=["甲","乙","丙","丁"].map(name=>({name,kind:"分類日觀測",views:null,videos:null,importance:null,change:null}));
+            const metrics=[{label:"已觀測單日量",value:null},{label:"七日已觀測原始量",value:null},{label:"本頁來源影片",value:0}];
+            return {data:{...report,rows:q.has("limit")?rows.slice(0,1):rows,total:4,metrics,filters},
+                coverage:{date,metric:type,rollingObservedBuckets:0}};
+        }
+        const from=q.get("from")??date,to=q.get("to")??date;
+        const series=["甲","乙"].map(name=>({name,unit:"影片引用",points:datesOf(from,q.has("limit")?30:1).map(time=>({time,value:null}))}));
+        return {data:{...report,series,filters},coverage:{from,to,metric:type}};
+    });
+    const city=await render("/mayor/cities/taipei");
+    assert.match(city,/已核對 2026-09-11 至 2026-10-10，2 組 × 30 天，七日趨勢有值 0 筆。.*試查 90 天.*含未查日期/s);
+    assert.doesNotMatch(city,/有七日趨勢值|重新查詢/);
+    const person=await render("/mayor/cities/taipei/people/test/days/2026-10-11");
+    assert.match(person,/已核對 2026-10-05 至 2026-10-11.*0 \/ 28 筆.*已核對人物預設日 2026-10-11，共 4 筆明細。與本頁同日，未另查其他單日報表。/s);
+    assert.doesNotMatch(person,/有單日觀測|有七日觀測/);
+    assert.equal(calls.length,4);
+});
+
+test("only a complete empty group ranking offers a new unchecked range",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const from=q.get("from")??"2026-10-04",days=q.has("limit")?30:7;
+        const rows=["甲","乙"].map(group=>({group,views:null,videos:null,viewsMedian:null,videosMedian:null,
+            viewsKnownDays:0,videosKnownDays:0,requestedDays:days}));
+        if (days===30 && path.includes("partial")) rows.pop();
+        return {data:{...report,rows,total:2},coverage:{from,to:"2026-10-11",startBoundary:"exclusive",requestedDays:days}};
+    });
+    const html=await render("/groups/main/ranking");
+    assert.match(html,/已核對 2026-09-12 至 2026-10-11，30 天共 2 組，排行有值 0 組。.*試查群組排行（尚未查詢）.*2026-08-13 至 2026-09-11/s);
+    const partial=await render("/groups/partial/ranking");
+    assert.match(partial,/回傳 1 \/ 2 組，無法確認整段是否有值。.*重新查詢群組排行/s);
+    assert.doesNotMatch(partial,/排行有值 0 組|2026-08-13/);
+    assert.equal(calls.length,4);
 });

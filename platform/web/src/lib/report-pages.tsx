@@ -195,8 +195,8 @@ async function ReportBody({
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
                 <ReportFilters mode="videos" search={search} path={path} collection={data} />
-                {data.rows.length > 0 ? <VideoTable rows={data.rows} query={first(search.q)} responsive/>
-                    : data.offset === 0 && <EmptyVideoResults path={path} search={search}/>}
+                {data.rows.length > 0 ? <VideoTable rows={data.rows} query={first(search.q)} sort={{path,search}} responsive/>
+                    : data.offset === 0 && <EmptyVideoResults path={path} search={search} apiPath={route.apiPath}/>}
                 <Pagination collection={data} search={search} path={path} />
                 <ReportMethod path={path} description={route.description} meta={meta}/>
             </>

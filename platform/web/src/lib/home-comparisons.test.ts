@@ -133,3 +133,14 @@ test('one observation gives its value, date and complete table without a mislead
  assert.match(html,/0 人.*2026.*唯一有效觀測.*查看數值表格/s);
  assert.doesNotMatch(html,/role="img"/);
 });
+
+test('a lone home topic lets readers compare one source summary per known channel', async t=>{
+ const exploration={keywords,categories:{status:'available',rows:[]}};
+ const evidence=[1,1,2,3,4].map((channelId,i)=>({channelId,channelTitle:'合成頻道'+channelId,event:'報導角度'+i,videoIds:[],keywords:[],people:[]}));
+ const topic={id:'one',dailyId:9,title:'交通',channelCount:4,videoCount:0,keywords:[],people:[],evidence,unresolvedReferences:[]};
+ responses(t,{home:{exploration,events:[topic],live:[],channels:[],summary:{channels:0,videos:0,liveChannels:0,liveViewers:0}}});
+ const home=renderToStaticMarkup(await HomePage());
+ assert.match(home,/來源頻道摘要.*合成頻道1.*合成頻道2.*合成頻道3/);
+ assert.equal(home.match(/報導角度\d/g)?.length,3);
+ assert.doesNotMatch(home,/報導角度4/);
+});

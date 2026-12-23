@@ -36,14 +36,17 @@ test('preview counts refer to current sources and link to the same day and condi
  hook.deregister();
  const period={from:'2026-10-10T16:00:00Z',to:'2026-10-11T15:59:59Z'};
  t.mock.method(globalThis,'fetch',async()=>Response.json({
-  data:{period,media:[],sourceCount:0,sourceLimit:120,omitted:0,prompt:'',promptVersion:'test',schema:{},blocked:'no_source_events',notes:[]},
+  data:{period,media:[],bounds:{min:3,max:25},sourceCount:0,sourceLimit:120,omitted:0,prompt:'',promptVersion:'test',schema:{},blocked:'no_source_events',notes:[]},
   meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],requestedAt:'2026-10-11T05:00:00Z'},
  }));
  const render=async()=>renderToStaticMarkup(await AiDayPromptBoard({path:'/ai/days/prompt',apiPath:'ai/days/prompt',search:{condition:'blue'}}));
  const html=await render();
  assert.match(html,/按預覽當下的資料組裝.*至少須引用 1 支影片.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*目前納入 0 個媒體.*提示詞統計/s);
+ assert.match(html,/要求模型產出 3–25 個議題.*提示詞統計/s);
+ assert.doesNotMatch(html.slice(html.indexOf('提示詞統計')),/輸出事件數|3 – 25/);
+ assert.match(html,/正在對照同日議題/);
  period.to='2026-10-13T15:59:59Z';
  const custom=await render();
  assert.match(custom,/跨日範圍僅供預覽/);
- assert.doesNotMatch(custom,/>同日議題</);
+ assert.doesNotMatch(custom,/>同日議題<|正在對照同日議題/);
 });

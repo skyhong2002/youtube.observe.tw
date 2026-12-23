@@ -29,7 +29,7 @@ test('live reports distinguish the scoped ranking from the unfiltered live link'
     const scope = {or: '1,2,12,13,14,81', hours: '24'};
     const ranking = familyTabs('/live/current', scope).find(tab => tab.href.split('?')[0] === '/live/current');
     assert.ok(ranking);
-    assert.equal(ranking.label, '即時排行');
+    assert.equal(ranking.label, '最新觀測排行');
     assert.deepEqual(Object.fromEntries(new URL(ranking.href, 'https://example.test').searchParams), scope);
 });
 

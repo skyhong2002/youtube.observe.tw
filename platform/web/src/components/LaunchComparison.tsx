@@ -7,7 +7,7 @@ import { reportStyle as ui } from '@/lib/report-styles';
 import { validLaunch } from '@/lib/video-launch';
 import { VideoLaunch } from './VideoLaunch';
 
-type Result = VideoLaunchData | 'loading' | 'missing' | 'unavailable';
+type Result = {data:VideoLaunchData; requestedAt:string} | 'loading' | 'missing' | 'unavailable';
 
 // Run after hydration so a slow comparison cannot delay the cached analytics
 // report, or cause its first ISR render to fail. The parent keys this by video ID.
@@ -28,7 +28,7 @@ export function LaunchComparison({id}: {id: string}) {
             const parsed = await readPublicResponse<VideoLaunchData>(response);
             if (!parsed.ok) return parsed.status === 404 ? 'missing' : 'unavailable';
             const data = parsed.response.data;
-            return validLaunch(data, id) ? data : 'unavailable';
+            return validLaunch(data, id) ? {data,requestedAt:parsed.response.meta.requestedAt} : 'unavailable';
         }
         void load().catch(() => 'unavailable' as const).then(value => {
             clearTimeout(timer);
@@ -37,7 +37,7 @@ export function LaunchComparison({id}: {id: string}) {
         return () => { clearTimeout(timer); controller.abort(); };
     }, [id, attempt]);
 
-    if (typeof result !== 'string') return <VideoLaunch data={result}/>;
+    if (typeof result !== 'string') return <VideoLaunch {...result}/>;
     return <div className="my-6">
         <h2 className="text-base font-semibold">影片起跑速度</h2>
         <p className={ui.note} role="status">

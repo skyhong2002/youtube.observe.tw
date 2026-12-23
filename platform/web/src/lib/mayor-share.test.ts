@@ -107,7 +107,8 @@ test('raw candidate chart shows a coverage column and note only when coverage is
  assert.match(html,/<th class="[^"]*">有資料的分類日<\/th>/);assert.match(html,/>28\/28</);assert.match(html,/27\/28<small class="ml-1.5">未完整<\/small>/);assert.match(html,/未知<small class="ml-1.5">涵蓋未知<\/small>/);
  assert.match(html,/2026-10-10 27\/28/);assert.match(html,/不代表聲量下降/);
  // Raw values are preserved: the observed zero and the missing value keep their own rendering.
- assert.equal(html.match(/<tr class="group/g)?.length,4);
+ assert.equal(html.match(/<tr [^>]*class="group/g)?.length,4);
+ assert.match(html,/checked="".*只看有值日（3 \/ 4 天）.*<tr data-date-gap="true"[^>]*>.*2026-10-11/s);
  const plain=renderToStaticMarkup(createElement(TimeChart,{points,label:'甲',unit:'觀看引用'}));
  assert.doesNotMatch(plain,/有資料的分類日|不代表聲量下降/);
 });
@@ -145,7 +146,7 @@ test('empty mayor windows offer dated queries anchored to the chart, retaining m
  assert.match(chart,/查前一期（2026-08-12 至 2026-09-10）/);
  assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=/);
  const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
- assert.match(people,/\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video.*10\/10 每日觀測.*關鍵字趨勢/s);
+ assert.match(people,/\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video.*2026-10-10 每日觀測.*關鍵字趨勢/s);
  assert.doesNotMatch(people,/<article|0\.0%|—/);
 });
 

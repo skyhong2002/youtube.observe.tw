@@ -430,7 +430,8 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 4px 12px;
+    gap: 2px 12px;
+    flex-direction: row;
   }
   .mastheadCloudFrame:has([data-keyword-window-pane]:empty) h1 {
     position: absolute;
@@ -439,5 +440,7 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { flex-basis: 100%; text-align: center; font-weight: 600; }
+  .mastheadCloud:has([data-keyword-window-pane]:empty) { gap: 4px; margin-bottom: 8px; }
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudLink { font-size: 12px; }
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { flex-basis: auto; text-align: center; font-weight: 600; }
 }

@@ -7,6 +7,7 @@ export default function NotFound() {
         actions={<>
             <Link className={ui.primary} href="/">回到總覽</Link>
             <Link className={statusSecondary} href="/videos">搜尋影片</Link>
+            <Link className={statusSecondary} href="/groups">全部群組</Link>
         </>}>
         <p>網址可能已變更，或這筆資料尚未收錄。可以用影片標題或頻道名稱重新查找。</p>
     </StatusCard>;

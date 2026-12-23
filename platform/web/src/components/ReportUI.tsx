@@ -18,7 +18,10 @@ import {StatusCard,statusSecondary} from './StatusCard';
 export function Heading({title,eyebrow,meta,method=true,lead,updatedLabel='更新於'}:{title:React.ReactNode;eyebrow?:string;meta?:ReportMeta;method?:boolean;lead?:React.ReactNode;updatedLabel?:string}){
  // A report without a recorded update time shows no 「更新於 未記錄」: a missing stamp is not a state.
  const updated=meta?.updatedAt?dateTime(meta.updatedAt):null;
- return <header className="mb-2 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-2 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="text-sm text-zinc-600 dark:text-zinc-400">{lead&&<>{lead}{(updated||method)&&' · '}</>}{updated&&<><span className="inline-block">{updatedLabel} {updated}</span> · 台北時間</>}{updated&&method&&' · '}{method&&<MethodLink/>}</p>}</div></header>;
+ return <header className="mb-2 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-2 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+    {lead&&<span className="min-w-0 wrap-anywhere">{lead}</span>}
+    {updated&&<span>{updatedLabel} {updated}（台北時間）</span>}
+    {method&&<MethodLink/>}</p>}</div></header>;
 }
 /** States the reader must see before the data: an archived channel and development data.
  * The envelope's scope warnings are method notes (ReportMethod metaNotes). */

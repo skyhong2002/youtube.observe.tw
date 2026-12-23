@@ -1,3 +1,8 @@
+import {videoFilters} from '@/lib/video-recovery';
+import {videoSorts} from '@/lib/list-summary';
+import {first} from '@/lib/format';
+import {queryString} from '@/lib/query-string';
+import type {Search} from '@/lib/api';
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import { CHANNEL_SORTS, type ChannelRanking } from '../../../shared/channel-ranking';
 import Link from "next/link";
@@ -114,7 +119,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
         </div>
     );
 }
-export function VideoTable({ rows, responsive=false, query }: { rows: VideoRow[]; responsive?:boolean; query?:string }) {
+export function VideoTable({ rows, responsive=false, query, sort }: { rows: VideoRow[]; responsive?:boolean; query?:string; sort?:{path:string;search:Search} }) {
     if (!rows.length) return <Empty title="尚無符合條件的影片" />;
     // Without comment collection a channel listing shows the YouTube count like any other.
     const channelListing=rows.some(r=>r.listing?.scope==='channel'),channel=COMMENTS_PUBLISHED&&channelListing,taxonomy=rows.some(r=>r.listing?.scope==='taxonomy');
@@ -134,10 +139,16 @@ export function VideoTable({ rows, responsive=false, query }: { rows: VideoRow[]
                     <tr>
                         <th className={table.leadHead}>影片</th>
                         {!oneChannel&&<th>頻道</th>}
-                        <th>發布時間</th>
-                        <th className="number">觀看數</th>
-                        <th className="number">喜歡</th>
-                        <th className="number">{channel?'留言（收錄／YouTube）':'留言'}</th>
+                        {videoSorts.map(([key],i)=>{
+                            const active=sort && (first(sort.search.column)||'publishedAt')===key;
+                            const label=['發布時間','觀看數','喜歡',channel?'留言（收錄／YouTube）':'留言'][i];
+                            return <th key={key} className={i?'number':undefined} aria-sort={active?'descending':undefined}>
+                                {!sort ? label : active ? <span className="font-semibold text-brand-700 dark:text-brand-300">{label} <span aria-hidden="true">↓</span></span>
+                                    : <Link prefetch={false} className="inline-flex min-h-11 items-center underline decoration-dotted underline-offset-4 hover:text-brand-700 dark:hover:text-brand-300"
+                                        aria-label={key==='publishedAt'?'依發布時間由新到舊':`依${label}由高到低`}
+                                        href={sort.path+queryString({...sort.search,column:key},videoFilters)}>{label}</Link>}
+                            </th>;
+                        })}
                         <th>資料最後記錄</th>
                         {taxonomy&&<><th className="number">每千次觀看留言</th><th>頻道分類</th></>}
                         {channelListing&&<th className="number">喜歡占互動</th>}{channel&&<><th className="number">收錄作者</th><th className="number">收錄回覆</th><th className="number">留言獲讚</th></>}

@@ -122,8 +122,16 @@ export function ReportFilters({
             {form}
         </details>;
     }
+    // Keep taxonomy names and exact windows visible in their original controls.
+    const compactQuery=mode==='videos' && collection && !keywordVideos && !exactWindow &&
+        !['or','not','tagid'].some(present) && first(search.q)?.trim();
     return <>
-    {form}
+    {compactQuery ? <details key={formKey} className="group/query my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm [&::-webkit-details-marker]:hidden">
+            <span className="wrap-anywhere font-medium">搜尋「{compactQuery}」</span>
+            <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open/query:hidden">修改條件 ▾</span><span className="hidden group-open/query:inline">收合條件 ▴</span></span>
+        </summary>{form}
+    </details> : form}
     {collection && <p className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400" role="status">
         <strong className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
             {collection.total !== null ? `共 ${count(collection.total)} 筆`

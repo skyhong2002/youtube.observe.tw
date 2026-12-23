@@ -289,3 +289,17 @@ test('a literal description match is shown only when the listing supplies eviden
  assert.doesNotMatch(html,/命中位置未確認|<script>/);
  assert.match(html,/&lt;script&gt;交通現場/);
 });
+
+test('video sort headers keep research filters and restart the page with the selected metric',()=>{
+ const search={q:'交通',min:'150',column:'viewCount',tagid:['2','4'],offset:'50',cursor:'drop',limit:'25'};
+ const html=render(createElement(VideoTable,{rows:[video],sort:{path:'/tags/9/videos',search}}));
+ assert.equal(html.match(/aria-sort="descending"/g)?.length,1);
+ assert.match(html,/aria-sort="descending"><span[^>]*>觀看數 /);
+ const links=[...html.matchAll(/href="(\/tags\/9\/videos\?[^"]+)"/g)].map(m=>new URL(m[1]!.replaceAll('&amp;','&'),'https://example.invalid').searchParams);
+ assert.deepEqual(links.map(q=>q.get('column')),['publishedAt','likeCount','commentCount']);
+ for(const q of links){
+  assert.deepEqual(q.getAll('tagid'),['2','4']);
+  for(const k of ['q','min','limit'] as const)assert.equal(q.get(k),search[k]);
+  assert.ok(!q.has('offset')&&!q.has('cursor'));
+ }
+});

@@ -1,5 +1,6 @@
 import type {ApiResponse, ReportMeta, Search} from "./api";
 import type {ReportData} from "./report-contract";
+import {count} from "./format";
 import {queryString} from "./query-string";
 import {RECOVERY_BUDGET_MS, type ReadApi} from "../components/people/observation-recovery";
 import {mayorDay as shift} from "../components/mayor-dates";
@@ -22,9 +23,11 @@ async function probe(read:ReadApi,path:string,search:Search,budget=RECOVERY_BUDG
             read<ReportData>(path,search,{optional:true}),
             new Promise<null>(resolve=>{timer=setTimeout(resolve,budget,null);}),
         ]);
-        if (!result?.ok) return;
+        if (result===null || (!result.ok && (result.status===408 || result.status===504))) return null;
+        if (!result.ok) return;
         const {data,meta}=result.response;
         if (!meta?.coverage || !Array.isArray(data?.rows) || !Array.isArray(data.columns) ||
+            !Number.isSafeInteger(data.total) || data.total<data.rows.length || (data.offset!==0 && search.offset===undefined) ||
             data.rows.some(row=>!row) || data.sections?.some(s=>!Array.isArray(s.rows) || s.rows.some(row=>!row)) ||
             data.series?.some(s=>!Array.isArray(s.points) || s.points.some(p=>!p)) ||
             data.filters?.some(f=>!f) || data.metrics?.some(m=>!m)) return;
@@ -64,7 +67,11 @@ export async function preferredRanking(read:ReadApi,apiPath:string,search:Search
     return raw;
 }
 
-export type Alternative = {href:string; range:string; evidence?:string};
+// Only provide a new, unchecked range after a complete negative result.
+// Null is reserved for the deadline. A failed or mismatched read proves nothing.
+export type Alternative = {href:string; range:string; note:string; evidence?:string; unchecked?:boolean};
+const unconfirmed=(result:Report|null|undefined,range:string)=>range+(result===null?" 查詢逾時，無法確認。":" 未取得完整且相符的結果，無法確認。");
+const finite=(value:unknown):value is number=>typeof value==="number" && Number.isFinite(value);
 function rangeQuery(search:Search,from:string,to:string) {
     return {...search,date:undefined,days:undefined,today:undefined,offset:undefined,from,to};
 }
@@ -83,17 +90,26 @@ export async function otherRanking(read:ReadApi,path:string,search:Search,data:R
     // Keep the whole checked range because the divisor and even the source
     // (published cache vs. computed evidence) can change with the boundaries.
     const axis=found && dateAxis(found.data), row=found?.data.rows[0];
-    const same=axis?.[0]?.date===from && axis.at(-1)?.date===to;
-    if (found && same && found.data.total>0 && row && day(row.date) && row.date>=from && row.date<=to
-        && Number.isFinite(row.dailyValue) && typeof row.term==="string" && row.term.trim()
-        && axis.some(d=>d.date===row.date && d.status==="available") && matrix(found.data)?.length
-        && field(found.data,"type")===field(data,"type")) {
-        return {href:path+queryString(query),range:period(from,to),evidence:row.date+" 有詞彙排名"};
+    const range=period(from,to), href=path+queryString(query);
+    const ranks=found && matrix(found.data);
+    if (found && ranks && axis?.length===14 && axis.every((d,i)=>d.date===shift(from,i) &&
+        ["available","unavailable","withheld","malformed-terms"].includes(String(d.status))) &&
+        field(found.data,"type")===field(data,"type") && field(found.data,"diff")===field(data,"diff")) {
+        const available=axis.filter(d=>d.status==="available");
+        const note=`已核對 ${range}，14 天中 ${available.length} 天有詞彙資料，排行共 ${count(found.data.total)} 筆。`;
+        const date=row?.date;
+        if (row && day(date) && finite(row.dailyValue) && typeof row.term==="string" && row.term.trim()
+            && available.some(d=>d.date===date) && ranks.some(rank=>{
+                const cell=rank[date];
+                return cell && typeof cell==="object" && cell.value===row.term;
+            })) {
+            return {href,range,note,evidence:`${date} 有詞彙排名 · ${row.term} 原值 ${count(row.dailyValue)}`};
+        }
+        const start=shift(first,-30),end=shift(from,-1);
+        if (!ranks.length && found.data.total===0 && start && end)
+            return {href:path+queryString(rangeQuery(search,start,end)),range:period(start,end),note,unchecked:true};
     }
-    // Do not send the reader back to a range we just verified was empty.
-    const start=shift(first,-30);
-    const alternative=same && found?.data.total===0 && start ? rangeQuery(search,start,shift(from,-1)!) : query;
-    return {href:path+queryString(alternative),range:period(alternative.from,alternative.to)};
+    return {href,range,note:unconfirmed(found,range)};
 }
 
 const liveStart="2022-11-19";
@@ -117,28 +133,56 @@ export async function otherLive(read:ReadApi,path:string,search:Search,coverage:
         start<=end ? probe(read,target.slice(1),{...query,limit:"1"}) : undefined,
         channels ? probe(read,"live/days",{...videoQuery,limit:"1"}) : undefined,
     ]);
-    const row=same?.data.rows[0], date=channels?row?.peakDate:row?.date;
-    const checked=same && matches(same.meta.coverage,start,end);
-    const valid=checked && same.data.total>0 && day(date) && date>=start && date<=end &&
-        typeof row?.peak==="number" && row.peak>0 && (!channels || same.meta.coverage.source==="stored-log-row-peaks");
-    const fallback=checked && same.data.total===0 && start>liveStart;
-    const a=fallback?earlier(30):start, b=fallback?shift(start,-1)!:end;
-    const primary:Alternative|undefined=a<=b ? {
-        href:target+queryString(rangeQuery(search,a,b)),range:period(a,b),
-        evidence:valid?date+(channels?" 有頻道峰值":" 有影片峰值"):undefined,
-    } : undefined;
-    const sample=video?.data.rows[0];
-    const confirmed=video && matches(video.meta.coverage,videoQuery.from,to) && video.data.total>0 &&
-        day(sample?.date) && sample.date>=videoQuery.from && sample.date<=to &&
-        typeof sample.peak==="number" && sample.peak>0;
-    const alternative=video?.data.total===0 && start<=end ? query : videoQuery;
-    return {primary,video:channels ? {
-        href:"/live/days"+queryString(alternative),range:period(alternative.from,alternative.to),
-        evidence:confirmed?sample.date+" 有影片峰值":undefined,
-    }:undefined};
+    function peakLink(result:Report|null|undefined,route:string,window:typeof query,next?:typeof query):Alternative {
+        const range=period(window.from,window.to), href=route+queryString(window);
+        const channel=route==="/live/channels";
+        const row=result?.data.rows[0],date=channel?row?.peakDate:row?.date;
+        if (result && matches(result.meta.coverage,window.from,window.to)) {
+            const note=`已核對 ${range}，符合條件的${channel?"頻道":"影片"}共 ${count(result.data.total)} 筆。`;
+            if (day(date) && date>=window.from && date<=window.to && finite(row?.peak) &&
+                row.peak>0 && (!channel || result.meta.coverage.source==="stored-log-row-peaks")) {
+                return {href,range,note,evidence:date+(channel?" 有頻道峰值 ":" 有影片峰值 ")+count(row.peak)};
+            }
+            if (result.data.total===0 && next)
+                return {href:route+queryString(next),range:period(next.from,next.to),note,unchecked:true};
+            if (result.data.total===0) return {href:"",range,note};
+        }
+        return {href,range,note:unconfirmed(result,range)};
+    }
+    const earlierQuery=start>liveStart?rangeQuery(search,earlier(30),shift(start,-1)!):undefined;
+    return {
+        primary:start<=end?peakLink(same,target,query,earlierQuery):undefined,
+        video:channels?peakLink(video,"/live/days",videoQuery,start<=end?query:undefined):undefined,
+    };
 }
 
-export async function otherGroup(read:ReadApi,path:string,search:Search,coverage:Coverage) {
+type RangeCheck = {note:string; evidence?:string; empty?:boolean};
+// Series cover every day, independently of the detail table's page size.
+// A single in-range point can confirm a value. For absence require every
+// expected series, the entire calendar axis and explicit nulls throughout.
+function trendCheck(data:ReportData,from:string,to:string,days:number,expected:ReportData["series"]):RangeCheck {
+    const series=data.series, range=period(from,to);
+    const same=(s:NonNullable<ReportData["series"]>[number])=>expected?.some(e=>e.name===s.name && e.unit===s.unit);
+    const points=series?.filter(same).flatMap(s=>s.points.flatMap(p=>
+        day(p.time) && p.time>=from && p.time<=to && finite(p.value)
+            ? [{date:p.time,value:p.value,name:s.name,unit:s.unit}] : [])) ?? [];
+    const latest=points.reduce<typeof points[number]|undefined>((a,b)=>!a || b.date>a.date?b:a,undefined);
+    const complete=series?.length && expected?.length===series.length && series.every((s,i)=>
+        s.name===expected[i].name && s.unit===expected[i].unit && s.points.length===days &&
+        s.points.every((p,i)=>p.time===shift(from,i) && (p.value===null || finite(p.value))));
+    if (latest) {
+        const known=new Set(points.map(p=>p.date)).size;
+        return {note:`${complete?"已核對":"部分回傳"} ${range}，${known} 天有值，共 ${count(points.length)} 筆七日趨勢值。`,
+            evidence:`${latest.date} 有七日趨勢值 · ${latest.name} ${count(latest.value)} ${latest.unit}`};
+    }
+    if (complete && series) {
+        return {note:`已核對 ${range}，${series.length} 組 × ${days} 天，七日趨勢有值 0 筆。`,empty:true};
+    }
+    const returned=series?.reduce((sum,s)=>sum+s.points.length,0)??0;
+    return {note:`${range} 回傳 ${count(returned)} 筆，日期或序列不完整，無法確認整段是否有值。`};
+}
+
+export async function otherGroup(read:ReadApi,path:string,search:Search,coverage:Coverage,current:ReportData) {
     const {to,requestedDays,startBoundary}=coverage;
     if (!day(to) || startBoundary!=="exclusive" || typeof requestedDays!=="number" ||
         !Number.isInteger(requestedDays) || requestedDays<1 || requestedDays>366) return;
@@ -151,16 +195,33 @@ export async function otherGroup(read:ReadApi,path:string,search:Search,coverage
     const query={...search,days:String(days),from,to:end,offset:undefined};
     const trend=path.endsWith("/trends");
     const found=await probe(read,path.slice(1),{...query,limit:trend?"1":"50"});
-    const checked=found && matches(found.meta.coverage,from,end) && found.meta.coverage.startBoundary==="exclusive";
-    const valid=checked && (trend
-        ? found.meta.coverage.metric===coverage.metric && found.data.series?.some(s=>s.points.some(p=>
-            day(p.time) && p.time>from && p.time<=end && Number.isFinite(p.value)))
-        : found.data.rows.some(r=>Number.isFinite(r.views) || Number.isFinite(r.videos)));
+    const start=shift(from,1)!,range=period(start,end),href=path+queryString(query);
+    let check:RangeCheck={note:unconfirmed(found,range)};
+    if (found && matches(found.meta.coverage,from,end) && found.meta.coverage.startBoundary==="exclusive" &&
+        found.meta.coverage.requestedDays===days && found.meta.coverage.metric===coverage.metric) {
+        const {rows,total}=found.data;
+        if (trend) check=trendCheck(found.data,start,end,days,current.series);
+        else {
+            const valued=rows.filter(r=>finite(r.views) || finite(r.videos));
+            const row=valued[0];
+            if (row && typeof row.group==="string" && current.rows.some(r=>r.group===row.group)) {
+                const value=finite(row.views)?"觀看 "+count(row.views):finite(row.videos)?"影片 "+count(row.videos):"";
+                check={note:`已核對 ${range}，回傳 ${rows.length} / ${total} 組，其中 ${valued.length} 組有值。`,
+                    evidence:`有排行數值 · ${row.group} ${value}`};
+            } else if (rows.length===total && total===current.total && rows.every((r,i)=>
+                r.group===current.rows[i]?.group && r.viewsKnownDays===0 && r.videosKnownDays===0 &&
+                r.views===null && r.videos===null && r.viewsMedian===null && r.videosMedian===null)) {
+                check={note:`已核對 ${range}，${days} 天共 ${total} 組，排行有值 0 組。`,empty:true};
+            } else {
+                check={note:`${range} 回傳 ${rows.length} / ${total} 組，無法確認整段是否有值。`};
+            }
+        }
+    }
     const earlier=shift(from,-30);
-    if (checked && !valid && earlier)
-        return {range:period(shift(earlier,1)!,from),href:path+queryString({...query,days:"30",from:earlier,to:from})};
-    return {range:period(shift(from,1)!,end),href:path+queryString(query),
-        evidence:valid?(trend?"有七日趨勢值":"有排行數值"):undefined};
+    if (check.empty && earlier)
+        return {range:period(shift(earlier,1)!,from),href:path+queryString({...query,days:"30",from:earlier,to:from}),
+            note:check.note,unchecked:true};
+    return {range,href,...check};
 }
 
 export async function otherCity(read:ReadApi,city:string,search:Search,data:ReportData) {
@@ -170,17 +231,13 @@ export async function otherCity(read:ReadApi,city:string,search:Search,data:Repo
     if (!from || !to) return;
     const found=await probe(read,"mayor/cities/"+encodeURIComponent(city),
         {...rangeQuery(search,from,to),city:undefined,type,limit:"1"});
-    if (!found || !matches(found.meta.coverage,from,to) || found.meta.coverage.metric!==type) return;
-    // A rolling point is not proof of a same-day observation for a person.
-    const latest=found.data.series?.flatMap(s=>s.points).filter(p=>day(p.time) && p.time>=from && p.time<=to
-        && Number.isFinite(p.value)).map(p=>p.time).sort().at(-1);
-    if (latest) return {from,to,latest};
-    // An incomplete axis cannot establish that the entire interval was empty.
-    if (found.data.series?.length && found.data.series.every(s=>s.points.length===30 &&
-        s.points.every((p,i)=>p.time===shift(from,i) && p.value===null))) return {from,to,latest};
+    const check=found && matches(found.meta.coverage,from,to) && found.meta.coverage.metric===type
+        ? trendCheck(found.data,from,to,30,data.series)
+        : {note:unconfirmed(found,period(from,to))};
+    return {from,to,...check};
 }
 
-export async function otherCandidate(read:ReadApi,path:string,search:Search,data:ReportData) {
+export async function otherCandidate(read:ReadApi,path:string,search:Search,data:ReportData):Promise<Alternative|undefined> {
     const person=path.replace(/\/days\/\d{4}-\d{2}-\d{2}$/,"");
     const date=field(data,"date"),type=field(data,"type");
     if (!day(date) || !type) return;
@@ -191,13 +248,21 @@ export async function otherCandidate(read:ReadApi,path:string,search:Search,data
     if (!week) return;
     const target=person!==path || search.date || search.today ? person : person+"/days/"+week;
     const found=await probe(read,target.slice(1),{...query,limit:"1"});
-    if (!found || field(found.data,"type")!==type) return;
-    const actual=field(found.data,"date");
-    if (!day(actual) || actual===date || found.meta.coverage.date!==actual ||
-        (target!==person && actual!==week)) return;
+    const actual=found && field(found.data,"date");
+    const range=target===person?"人物預設日期":week;
+    if (!found || !day(actual) || field(found.data,"type")!==type || found.meta.coverage.metric!==type ||
+        found.meta.coverage.date!==actual || (target!==person && actual!==week))
+        return {href:target+queryString(query),range,note:unconfirmed(found,range)};
     const metric=(label:string)=>found.data.metrics?.find(m=>m.label===label)?.value;
-    const evidence=Number.isFinite(metric("已觀測單日量"))?"有單日觀測":
-        Number.isFinite(metric("七日已觀測原始量"))?"有七日觀測":
-        (metric("本頁來源影片")??0)>0?"有來源影片":undefined;
-    if (evidence) return {range:actual,href:person+"/days/"+actual+queryString(query),evidence};
+    const daily=metric("已觀測單日量"),rolling=metric("七日已觀測原始量"),videos=metric("本頁來源影片");
+    const evidence=finite(daily)?"有單日觀測 "+count(daily):
+        finite(rolling)?"有七日觀測 "+count(rolling):
+        finite(videos) && videos>0?"有來源影片 "+count(videos)+" 部":undefined;
+    const href=person+"/days/"+actual+queryString(query);
+    const note=`已核對${target===person?"人物預設日":"上週同日"} ${actual}，共 ${found.data.total} 筆明細。`;
+    if (actual===date) return {range:actual,href:"",note:note+"與本頁同日，未另查其他單日報表。"};
+    if (evidence) return {range:actual,href,evidence,note};
+    if (daily===null && rolling===null && videos===0)
+        return {range:actual,href:"",note:note+`單日與 ${shift(actual,-6)} 至 ${actual} 七日量均無值，來源影片 0 部。`};
+    return {range:actual,href,note:unconfirmed(found,actual)};
 }

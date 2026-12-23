@@ -6,6 +6,7 @@ import {CoverageDisclosure} from './CoverageDisclosure';
 import {chartTimeLabel,chartWindow,moveChartWindow,type ChartWindow} from '@/lib/chart-window';
 import {table} from '@/lib/table-styles';
 import {reportStyle as ui} from '@/lib/report-styles';
+import {ReportDateFilter} from './ReportDateFilter';
 import TableScroller from './TableScroller';
 import {coverageCount,incompleteCoverageNote,type BucketCoverage} from '@/lib/bucket-coverage';
 import type {ECharts} from '@/lib/echarts';
@@ -113,11 +114,14 @@ export function TimeChart({points,label,unit,coverage,compact=false,hourly=false
 export function ChartValues({points,label,unit,coverage,observed,summary}:{
  points:ChartPoint[];label:string;unit:string;coverage?:BucketCoverage[];observed:number;summary?:string;
 }){
+ const daily=points.every(p=>/^\d{4}-\d{2}-\d{2}$/.test(p.time));
  return <details className="min-w-0 text-sm text-zinc-600 dark:text-zinc-300">
   <summary className="cursor-pointer py-2.5 [overflow-wrap:anywhere]">
    {summary||'查看數值表格'}（{points.length} 個時點、{observed} 筆有效觀測）
   </summary>
-  <TableScroller label={label+'數值表格'}><table className={'w-full text-left text-sm '+table.nowrap}><thead className="text-xs"><tr><th className={table.cell}>觀測時間</th><th className={table.num}>{unit||"數值"}</th>{coverage&&<th className={table.num}>有資料的分類日</th>}</tr></thead><tbody>{points.map((point,index)=><tr className={table.row} key={`${point.time}-${index}`}><th scope="row" className={table.cell+" font-normal"}>{chartTimeLabel(point.time)}</th><td className={table.num}><ObservationValue value={point.value}/></td>{coverage&&<td className={table.num}>{coverageCount(coverage[index])}{coverage[index]?.status==='complete'||coverage[index]?.status==='provisional'?'':<small className="ml-1.5">{coverage[index]?.status==='partial'?'未完整':'涵蓋未知'}</small>}</td>}</tr>)}</tbody></table></TableScroller>
+  <ReportDateFilter label={label} known={daily?observed:0} total={points.length}>
+  <TableScroller label={label+'數值表格'}><table className={'w-full text-left text-sm '+table.nowrap}><thead className="text-xs"><tr><th className={table.cell}>觀測時間</th><th className={table.num}>{unit||"數值"}</th>{coverage&&<th className={table.num}>有資料的分類日</th>}</tr></thead><tbody>{points.map((point,index)=><tr data-date-gap={daily&&!Number.isFinite(point.value)||undefined} className={table.row} key={`${point.time}-${index}`}><th scope="row" className={table.cell+" font-normal"}>{chartTimeLabel(point.time)}</th><td className={table.num}><ObservationValue value={point.value}/></td>{coverage&&<td className={table.num}>{coverageCount(coverage[index])}{coverage[index]?.status==='complete'||coverage[index]?.status==='provisional'?'':<small className="ml-1.5">{coverage[index]?.status==='partial'?'未完整':'涵蓋未知'}</small>}</td>}</tr>)}</tbody></table></TableScroller>
+  </ReportDateFilter>
  </details>;
 }
 

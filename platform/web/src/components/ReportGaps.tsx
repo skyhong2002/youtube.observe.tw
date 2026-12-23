@@ -23,14 +23,14 @@ export function CandidateDates({path,data,search}:{path:string;data:ReportData;s
     if (!items.length && !week) return null;
     return <nav aria-label="切換人物觀測日期" className="my-3 flex flex-wrap gap-2 text-sm">
         {items.map(({href,label,target})=><Link key={href} className={ui.button+" gap-1.5"} href={href} prefetch={false}>
-            {label}{target && <time dateTime={target} className="tabular-nums">{target.slice(5).replace("-","/")}</time>}
+            {label}{target && <time dateTime={target} className="tabular-nums">{target}</time>}
         </Link>)}
         {week && <Link className={ui.button} prefetch={false}
             href={person+"/days/"+week+queryString({...search,date:undefined,today:undefined,offset:undefined,type})}>
-            上週同日 {week.slice(5).replace("-","/")}
+            上週同日 {week}
         </Link>}
         {from && date && <Link className={ui.button} prefetch={false}
-            href={cityWindow(person.split("/")[3],{type},from,date)}>查 30 天縣市觀測（{from} 至 {date}）</Link>}
+            href={cityWindow(person.split("/")[3],{type},from,date)}>試查 30 天縣市觀測（{from} 至 {date}）</Link>}
     </nav>;
 }
 
@@ -41,10 +41,13 @@ export function emptyGroupRanking(data:ReportData) {
 }
 
 function RangeLink({item,label}:{item:Alternative;label:string}) {
-    return <Link className={(item.evidence?ui.primary:ui.button)+" flex-wrap gap-x-2 tabular-nums"} href={item.href} prefetch={false}>
-        <span>{item.evidence ? label+" · "+item.evidence : "試查"+label}</span>
-        <span>{item.range}</span>
-    </Link>;
+    return <div className="min-w-0 space-y-1 text-sm tabular-nums [overflow-wrap:anywhere]">
+        <p className="text-zinc-600 dark:text-zinc-300">{item.note}</p>
+        {item.href && <Link className={(item.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2"} href={item.href} prefetch={false}>
+            <span>{item.evidence ? label+" · "+item.evidence : item.unchecked?"試查"+label+"（尚未查詢）":"重新查詢"+label}</span>
+            <span>{item.range}</span>
+        </Link>}
+    </div>;
 }
 
 export async function reportGap(path:string, data:ReportData, search:Search, coverage:ReportMeta["coverage"]) {
@@ -65,19 +68,23 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
             <p className="text-zinc-600 dark:text-zinc-300">{video
                 ? "頻道排行只加總日誌中大於零的峰值。每日直播另採影片取樣，影片有值時頻道仍可能缺資料。"
                 : "每日與期間排行依影片日誌和有效取樣取峰值。缺少峰值不代表當天沒有直播。"}</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
+                {video?.evidence && <RangeLink item={video} label="每日直播"/>}
                 {primary && <RangeLink item={primary} label={video?"頻道排行":path==="/live/periods"?"期間排行":"每日直播"}/>}
-                {video && <RangeLink item={video} label="每日直播"/>}
+                {video && !video.evidence && <RangeLink item={video} label="每日直播"/>}
             </div>
         </section>;
     }
     if (/^\/groups\/[^/]+\/trends$/.test(path) && data.series?.length &&
         !data.series.some(s=>s.points.some(p=>Number.isFinite(p.value)))) {
-        const other=await otherGroup(api,path,search,coverage);
-        if (other) return <RangeLink item={other} label="群組趨勢"/>;
+        const other=await otherGroup(api,path,search,coverage,data);
+        if (other) return <section className={ui.panel+" my-4 space-y-2 text-sm"}>
+            <h2 className="text-base font-semibold">所選期間沒有可比較的七日趨勢值</h2>
+            <RangeLink item={other} label="群組趨勢"/>
+        </section>;
     }
     if (/^\/groups\/[^/]+\/ranking$/.test(path) && emptyGroupRanking(data)) {
-        const other=await otherGroup(api,path,search,coverage);
+        const other=await otherGroup(api,path,search,coverage,data);
         return <section className={ui.panel+" my-4 text-sm leading-relaxed"}>
             <h2 className="text-base font-semibold">{data.total} 組都沒有可比較的數值，無法排名</h2>
             <p className="mt-1 mb-3 text-zinc-600 dark:text-zinc-300">
@@ -96,16 +103,17 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         metrics.some(m => m.label !== "本頁來源影片" && m.value !== null)) return null;
     const date = data.filters?.find(filter => filter.key === "date")?.value || "所選日期";
     const other=await otherCandidate(api,path,search,data);
+    const from = mayorDay(date,-6);
     const noWeek = coverage.rollingObservedBuckets === 0;
     const type = data.filters?.find(filter => filter.key === "type");
     const metric = type?.options?.find(option => option.value === type.value)?.label;
     return <section className={ui.panel+" my-4 text-sm leading-relaxed"}>
         <h2 className="text-base font-semibold">{date} 的 {data.total} 個分類都缺少觀測值</h2>
         <p className="mt-1 text-zinc-600 dark:text-zinc-300">
-            {metric ?? "當日數值"}無法與前一日比較。{noWeek && "近 7 天也沒有分類紀錄，"}無法計算七日占比。
-            本頁沒有可核對的來源影片，缺值不代表沒有人提及。
+            {metric ?? "當日數值"}無法與前一日比較。{noWeek && from && `已核對 ${from} 至 ${date}，近 7 天也沒有分類紀錄（0 / 28 筆），`}無法計算七日占比。
+            本頁來源影片 0 部，缺值不代表沒有人提及。
         </p>
         {other ? <div className="mt-2"><RangeLink item={other} label="人物觀測"/></div>
-            : <p className="mt-2">尚未確認其他有資料的日期。可試查上週同日，或查看縣市的七日趨勢。</p>}
+            : <p className="mt-2">尚未查詢其他日期，可試查上週同日或縣市的七日趨勢。</p>}
     </section>;
 }

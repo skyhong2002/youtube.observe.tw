@@ -9,6 +9,7 @@ import {cities} from '../../../shared/city-definitions';
 import {chartTimeLabel} from '@/lib/chart-window';
 import {compact,count,share as shareNumber} from '@/lib/format';
 import {reportStyle as ui} from '@/lib/report-styles';
+import type {otherCity} from '@/lib/report-recovery';
 import type {ChartPoint} from './Charts';
 import {coverageLabel,coverageSeries,coverageTag,incompleteCoverageNote,mayorCoverage} from '@/lib/bucket-coverage';
 
@@ -40,7 +41,7 @@ const share=(value:number|null|undefined)=>{const text=shareNumber(value);return
 export {MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,type BucketCoverage} from '@/lib/bucket-coverage';
 
 /** Mayor pages render this twice: the share chart right after the filters, and the candidate cards below it. */
-type ShareProps={checked?:{from:string;to:string;latest?:string};part:'chart'|'candidates';city:string;series:Series[];search:Search;rows?:readonly Record<string,unknown>[]};
+type ShareProps={checked?:Awaited<ReturnType<typeof otherCity>>;part:'chart'|'candidates';city:string;series:Series[];search:Search;rows?:readonly Record<string,unknown>[]};
 /** Reads the live URL, so the chart redraws as soon as replaceState changes view; needs a Suspense boundary. */
 export function MayorShareLive(props:ShareProps){return <MayorShare {...props} view={mayorView(useSearchParams())}/>;}
 export function MayorShare({part,city,series,search,rows,view,checked}:ShareProps&{view:View}){
@@ -81,26 +82,24 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  const unknown=coverage.filter(c=>c.status==='unknown').length;
  const gaps=[partial&&`${partial} 天來源未完整`,unknown&&`${unknown} 天未提供涵蓋數`].filter(Boolean).join('、');
  const end=dates[dates.length-1],period=dates.length===1?end:`${dates[0]}～${end}`;
- const wider=[30,90,366].find(days=>days>dates.length+(checked&&!checked.latest?30:0));
+ const wider=[30,90,366].find(days=>days>dates.length+(checked?30:0));
  const start=wider?mayorDay(end,1-wider):undefined;
- const previousAnchor=checked&&!checked.latest&&dates.length<=30?checked.from:dates[0];
+ const previousAnchor=checked&&dates.length<=30?checked.from:dates[0];
  const previousStart=mayorDay(previousAnchor,-dates.length),previousEnd=mayorDay(previousAnchor,-1);
  if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
    <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="text-sm font-normal text-zinc-500">{period}</span></h2>
     {rawObserved&&<div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div>}</div>
     {!rawObserved&&<div className="space-y-2 py-2 text-sm">
      <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
-     {checked?.latest
-      ? <Link className={ui.primary+" flex-wrap gap-x-2 tabular-nums"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
-         <span>{checked.latest} 有七日趨勢值</span><span>{checked.from} 至 {checked.to}</span>
-        </Link>
-      : <p className="text-zinc-600 dark:text-zinc-300">{checked
-          ? checked.from+" 至 "+checked.to+" 也沒有七日趨勢值。可試查其他期間，或查看個人單日來源。"
-          : "可試查其他期間，或從下方人名查看單日來源。其他日期也可能缺少資料。"}</p>}
+     <p className="text-zinc-600 tabular-nums dark:text-zinc-300">{checked?.note??"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>
+     {checked && !checked.empty &&
+      <Link className={(checked.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2 tabular-nums [overflow-wrap:anywhere]"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
+       <span>{checked.evidence??"重新查詢"}</span><span>{checked.from} 至 {checked.to}</span>
+      </Link>}
      <nav aria-label="改查其他期間" className="flex flex-wrap gap-2">
-      {start&&wider&&<Link className={ui.button} prefetch={false} href={cityWindow(city,query,start,end)}>試查 {wider} 天（{start} 至 {end}）</Link>}
+      {start&&wider&&<Link className={ui.button} prefetch={false} href={cityWindow(city,query,start,end)}>試查 {wider} 天（{start} 至 {end}，含未查日期）</Link>}
       {previousStart&&previousEnd&&dates.length>1&&previousStart!==checked?.from&&<Link className={ui.button} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
-       {previousAnchor===dates[0]?'查前一期':'試查更早期間'}（{previousStart} 至 {previousEnd}）
+       {previousAnchor===dates[0]?'試查前一期':'試查更早期間'}（{previousStart} 至 {previousEnd}）· 含未查日期
       </Link>}
      </nav>
     </div>}
@@ -132,7 +131,7 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
    <li key={s.name} className="flex flex-wrap items-center gap-2 rounded-lg border border-(--line) px-3 py-2">
     <Link className="mr-auto font-semibold hover:underline" href={personHref(s.name)+queryString({type:metric})} prefetch={false}>{s.name}</Link>
     <Link className={cardAction} href={personHref(s.name)+'/days/'+end+queryString({type:metric})} prefetch={false}
-     aria-label={`${end.slice(5).replace('-','/')} 每日觀測，${s.name}，${end}`}>{end.slice(5).replace('-','/')} 每日觀測</Link>
+     aria-label={`${end} 每日觀測，${s.name}`}>{end} 每日觀測</Link>
     <Link className={cardAction} href={trendHref(s.name)} prefetch={false} aria-label={s.name+trendLabel}>{trendLabel}</Link>
    </li>)}</ul>
  </section>;
