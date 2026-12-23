@@ -65,7 +65,10 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
         }
         if (rows.every(row => row.monthlyEstimateGap == null)) missing.add("monthlyEstimateGap");
     }
-    const optionalColumn = (key:string) => missing.has(key) ? "number channel-unobserved" : "number";
+    const pinned=responsive && ranking ? sorts[0] : undefined;
+    const optionalColumn = (key:string) => "number" + (missing.has(key)?" channel-unobserved":"")
+        + (pinned?" metric-"+key+(key===pinned[0]?" sm:table-cell max-sm:hidden":""):"");
+    const choices = [...sorts.slice(1), ['monthlyEstimateGap','近月估計差距'] as const];
     return (
         <div className={responsive ? "group/channels" : undefined}>
         {responsive&&<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:hidden">
@@ -85,11 +88,21 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
         {missing.size>0&&<label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
             <input type="checkbox" className="size-4 accent-brand-700"/>顯示本頁全無觀測值的欄位（{missing.size} 欄）
         </label>}
+        {pinned && <details key={pinned[0]+'-'+[...missing].join('-')} className="mb-1 sm:hidden">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">選擇比較指標 · 固定{pinned[1]}</summary>
+            <fieldset className="grid grid-cols-2 gap-x-2 pb-2 text-[13px]">
+              <legend className="mb-1 text-xs text-zinc-600 dark:text-zinc-400">本頁全無觀測值的欄位預設隱藏，可逐項顯示。</legend>
+              {choices.map(([key,label])=><label className="flex min-h-11 items-center gap-1.5" key={key}>
+                <input className="size-4 shrink-0 accent-brand-700" type="checkbox" value={key} defaultChecked={!missing.has(key)}/>
+                <span>{label}{missing.has(key)&&<small className="block text-xs text-zinc-600 dark:text-zinc-400">未觀測</small>}</span>
+              </label>)}
+            </fieldset>
+        </details>}
         <TableScroller label="頻道排行表，可左右捲動" showScrollHint={responsive} channelColumns={responsive}>
             <table className={`${table.nowrap} w-full`}>
                 <thead>
                     <tr>
-                        <th className={table.leadHead}>頻道</th>
+                        <th className={table.leadHead}>頻道{pinned && <span className="block text-brand-700 sm:hidden dark:text-brand-300">{pinned[1]} ↓</span>}</th>
                         {ranking ? <>{sorts.map(([key,label])=><th key={key} className={optionalColumn(key)} aria-sort={ranking.column===key?'descending':undefined}>{label}{ranking.column===key&&<span aria-hidden="true"> ↓</span>}</th>)}<th className={optionalColumn("monthlyEstimateGap")}>近月估計差距</th></> : <><th className="number">訂閱人數</th><th className="number">近七日觀看增量</th><th className="number">累計影片</th></>}
                     </tr>
                 </thead>
@@ -97,7 +110,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
                     {rows.map((row, index) => (
                         <tr key={row.id} className={table.row}>
                             <td className={table.lead}>
-                              {/* Phones show only the avatar and name (as tag.observe.tw media rows), the name wrapping to two lines; rank and categories appear from sm up. */}
+                              {/* Keep rank and sort value with the sticky name on narrow comparisons. */}
                               <div className={`${table.leadBox} flex items-center gap-2`}>
                                 <span className={`${table.leadWide} shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400`}>{String(offset+index+1).padStart(2,'0')}</span>
                                 {/* Categories sit under the name so the sticky lead stays narrow and the scrolled metrics keep the width. */}
@@ -105,6 +118,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
                                 <Link className="flex min-w-0 items-center gap-2 font-medium hover:underline" href={`/channels/${row.id}`} title={row.title || undefined}><ChannelAvatar avatar={row.avatar} title={row.title} size={24}/>
                                     <span className={channelName}>{row.title || "頻道名稱尚未取得"}</span>
                                 </Link>
+                                {pinned&&<span className="mt-1 whitespace-normal break-all text-sm font-semibold tabular-nums sm:hidden">{count(row[channelColumns[pinned[0]]])}</span>}
                                 {row.tags.length > 0 && <TagLine lead tags={row.tags} href={(tag) => `/tags/${tag.id}/channels`}/>}
                                 </span>
                               </div>
@@ -135,7 +149,7 @@ export function VideoTable({ rows, responsive=false, query, sort }: { rows: Vide
         <VideoReportNote query={query}/>
         <TableScroller label="影片觀測表，可左右捲動" showScrollHint={responsive}>
             <table className={table.nowrap}>
-                <thead>
+                <thead className="video-head">
                     <tr>
                         <th className={table.leadHead}>影片</th>
                         {!oneChannel&&<th>頻道</th>}
@@ -144,9 +158,9 @@ export function VideoTable({ rows, responsive=false, query, sort }: { rows: Vide
                             const label=['發布時間','觀看數','喜歡',channel?'留言（收錄／YouTube）':'留言'][i];
                             return <th key={key} className={i?'number':undefined} aria-sort={active?'descending':undefined}>
                                 {!sort ? label : active ? <span className="font-semibold text-brand-700 dark:text-brand-300">{label} <span aria-hidden="true">↓</span></span>
-                                    : <Link prefetch={false} className="inline-flex min-h-11 items-center underline decoration-dotted underline-offset-4 hover:text-brand-700 dark:hover:text-brand-300"
+                                    : <Link prefetch={false} className="inline-flex min-h-11 items-center gap-1 underline decoration-dotted underline-offset-4 hover:text-brand-700 dark:hover:text-brand-300"
                                         aria-label={key==='publishedAt'?'依發布時間由新到舊':`依${label}由高到低`}
-                                        href={sort.path+queryString({...sort.search,column:key},videoFilters)}>{label}</Link>}
+                                        href={sort.path+queryString({...sort.search,column:key},videoFilters)}>{label}<span aria-hidden="true">↓</span></Link>}
                             </th>;
                         })}
                         <th>資料最後記錄</th>

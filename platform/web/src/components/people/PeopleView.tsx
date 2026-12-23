@@ -1,3 +1,5 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {mediaTones, type PeopleCoverage, type PeopleReport, type PersonReport} from "../../../../shared/people";
@@ -153,8 +155,7 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
     </>;
 }
 
-export function PeopleView({data, meta, search, pictures, portrait}: {
-    data: PeopleReport | PersonReport; meta: ReportMeta; search: Search;
+export function PeopleView({data, meta, search, pictures, portrait, window}: {window?:DefaultWindow; data: PeopleReport | PersonReport; meta: ReportMeta; search: Search;
     pictures?: Map<string,string>; portrait?: TagPicture;
 }) {
     const profile = "name" in data;
@@ -172,10 +173,11 @@ export function PeopleView({data, meta, search, pictures, portrait}: {
         </span> : "人物動向"} meta={meta}
             lead={profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <RangePicker path={path} search={search} days={data.coverage.days} date={data.coverage.to}/>
         <Coverage coverage={data.coverage}/>
         {profile ? <PersonDetail data={data} search={search}/> : <section id="ranking" className="mt-5 scroll-mt-24">
-            <PeopleRanking data={data} search={search} pictures={pictures}/>
+            <PeopleRanking window={window} data={data} search={search} pictures={pictures}/>
             <Pages data={data} path={path} search={search} anchor="ranking"/>
         </section>}
         <ReportMethod path={path} meta={meta} notes={notes}>

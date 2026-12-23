@@ -4,7 +4,7 @@ import {channelEventHref} from "../../../shared/channel-event-link";
 import SectionTabs from "@/components/SectionTabs";
 import TabRowScroll from "@/components/TabRowScroll";
 import {ChannelAvatar} from "@/components/ChannelAvatar";
-import {Metric} from "@/components/ReportUI";
+
 import {YouTubeFacade} from "@/components/ai/YouTubeFacade";
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -168,15 +168,22 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
             <DailySource data={data}/>
             <details className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                 <summary className="min-h-11 cursor-pointer py-2.5 font-medium">讀到 {readChannels} / {count(data.channels)} 個頻道的摘要 · 看統計與計數方式</summary>
-                <section className={`grid gap-2 sm:gap-3 max-sm:[&>div]:p-2 max-sm:[&>div]:text-pretty ${data.rawVideoRows===null?"grid-cols-3":"grid-cols-2 sm:grid-cols-4"}`} aria-label="這一天的整理範圍" title={record}>
-                    {data.rawVideoRows!==null&&<Metric label={data.date?"當日收錄影片":"期間收錄影片"} value={count(data.rawVideoRows)} unit="支" detail={`名單內 ${count(data.channels)} 個頻道發布`}/>}
-                    <Metric label="達門檻頻道／已讀頻道" value={`${count(stats?.channelsWithEvents)} / ${readChannels}`} unit="個" detail={threshold}/>
-                    <Metric label="達門檻事件的影片引用" value={count(stats?.videoRefs)} unit={stats?"次":undefined} detail={stats?`只計達門檻的 ${count(stats.eventRows)} 則頻道事件`:"未提供事件統計"}/>
-                    <Metric label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`各議題合計 ${count(summaryRefs)} 次影片引用，可含單支引用`}/>
-                </section>
+                <dl aria-label="這一天的整理範圍" title={record} className="divide-y divide-zinc-200 border-y border-zinc-200 tabular-nums dark:divide-zinc-800 dark:border-zinc-800">
+                    {data.rawVideoRows!==null&&<DailyCount label={data.date?"當日收錄影片":"期間收錄影片"} value={count(data.rawVideoRows)} unit="支" detail={`名單內 ${count(data.channels)} 個頻道發布`}/>}
+                    <DailyCount label="達門檻頻道／已讀頻道" value={`${count(stats?.channelsWithEvents)} / ${readChannels}`} unit="個" detail={threshold}/>
+                    <DailyCount label="達門檻事件的影片引用" value={count(stats?.videoRefs)} unit={stats?"次":undefined} detail={stats?`只計達門檻的 ${count(stats.eventRows)} 則頻道事件`:"未提供事件統計"}/>
+                    <DailyCount label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`各議題合計 ${count(summaryRefs)} 次影片引用，可含單支引用`}/>
+                </dl>
+                <div className="flex flex-wrap items-center gap-x-3">
+                    <span>事件和議題的引用範圍不同，請勿相加。</span>
+                    {preview&&<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日提示詞預覽 →</Link>}
+                </div>
+                <details>
+                    <summary className="min-h-11 cursor-pointer py-2.5">計數單位與重複引用範例</summary>
                 <p className="mt-3">「則」是頻道事件，「次」是影片引用，「支」是不重複的影片。同一支影片被兩則事件引用，算 2 次、1 支。關鍵字與人物旁的數字是提到它的頻道事件則數。</p>
                 <p className="mt-1">共讀取 {readChannels} 個頻道的摘要。{condition==="all"?"頻道統計只算有標題且引用至少 2 支影片的事件。議題也可納入只列 1 支影片的事件。":"頻道統計涵蓋所有有標題的事件。議題只計入能對應到來源事件的引用。"}兩種引用數不能相加，因為統計範圍不同。跨議題也可能重複計入同一支影片。摘要列出的影片編號未必都能開啟。</p>
-                {preview&&<p className="mt-1"><Link prefetch={false} className={ui.link+" underline underline-offset-2 whitespace-nowrap"} href={preview}>同日提示詞預覽</Link>採最新單日摘要，須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在該頁逐頻道對照。</p>}
+                {preview&&<p className="mt-1">同日提示詞預覽採最新單日摘要，須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在該頁逐頻道對照。</p>}
+                </details>
             </details>
         </div>
         {data.rows.length?<div className={indexed?"grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6":""}>
@@ -189,5 +196,13 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                 {condition!=="all"&&<Link className={ui.link} href={conditionHref("all")}>改看全部媒體</Link>}
                 <Link className={ui.link} href={"/ai/periods"+(condition==="all"?"":`?condition=${encodeURIComponent(condition)}`)} prefetch={false}>用日期範圍查跨日議題</Link>
             </AiDateEmpty>}
+    </div>;
+}
+
+function DailyCount({label,value,unit,detail}:{label:string;value:string;unit?:string;detail:string}){
+    return <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 py-1.5 sm:grid-cols-[13rem_6rem_1fr]">
+        <dt className="text-zinc-900 dark:text-zinc-100">{label}</dt>
+        <dd className="text-right text-base font-semibold text-zinc-950 dark:text-zinc-50">{value}<span className="ml-1 text-xs font-normal">{unit}</span></dd>
+        <dd className="max-sm:col-span-2 max-sm:text-xs">{detail}</dd>
     </div>;
 }

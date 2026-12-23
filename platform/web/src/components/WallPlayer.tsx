@@ -1,5 +1,7 @@
 'use client';
 
+import type {VideoData} from '@/lib/api';
+import {readPublicResponse} from '@/lib/public-data';
 import { useRef, useState } from 'react';
 
 type Stream = {id:string; label:string};
@@ -34,6 +36,7 @@ export default function WallPlayer({id,label,opened,onChange}:Stream & {opened:b
                 在 YouTube 開啟<span className="sr-only"> {label}（另開分頁）</span> ↗
             </a>
         </div>
+        {/^直播 \d+$/.test(label) && <WallSource key={id} id={id} label={label}/>}
         {opened ? <><iframe title={label} src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=0`}
             allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin" className="block aspect-video w-full border-0 bg-zinc-950" />
@@ -46,4 +49,37 @@ export default function WallPlayer({id,label,opened,onChange}:Stream & {opened:b
             載入播放器<span className="sr-only"> {label}</span>
         </button>}
     </section>;
+}
+
+/** Only anonymous wall slots need an optional lookup. No third-party
+ * connection or automatic playback is triggered by checking a source. */
+function WallSource({id,label}:Stream) {
+    const [state,setState]=useState<'idle'|'loading'|'missing'|'failed'|{channel:string;title:string}>('idle');
+    async function lookup(){
+        setState('loading');
+        try{
+            const response=await fetch('/api/v1/videos/'+encodeURIComponent(id),{
+                credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000),
+                headers:{Accept:'application/json'},
+            });
+            const result=await readPublicResponse<VideoData>(response);
+            if(!result.ok){setState(result.status===404?'missing':'failed');return;}
+            const video=result.response.data.video;
+            if(video?.id!==id || typeof video.title!=='string' || typeof video.channelTitle!=='string'){
+                setState('failed');
+                return;
+            }
+            setState(video.channelTitle||video.title?{channel:video.channelTitle,title:video.title}:'missing');
+        }catch{setState('failed');}
+    }
+    return <div className="flex flex-wrap items-center gap-x-3 px-4 text-sm text-zinc-600 dark:text-zinc-300">
+        {typeof state==='string' && state!=='missing' && <button type="button" disabled={state==='loading'}
+            className="min-h-11 text-brand-700 hover:underline dark:text-brand-300" onClick={lookup}>
+            {state==='failed'?'重試':'核對本站來源'}<span className="sr-only"> {label}</span>
+        </button>}
+        <div role="status" className="wrap-anywhere empty:hidden">
+            {state==='loading'?'查詢中…':state==='missing'?'本站未收錄這個來源，無法核對頻道。':state==='failed'?'暫時無法取得來源。':
+                typeof state==='object'?<p className="mb-2"><strong>{state.channel||'頻道名稱未記錄'}</strong> · {state.title||'影片標題未記錄'}</p>:null}
+        </div>
+    </div>;
 }

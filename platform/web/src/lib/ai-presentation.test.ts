@@ -36,12 +36,12 @@ test('the day counts stay available with their units; the stored record is only 
  const html=render(createElement(AiDailyBoard,{data:day([topic]),dated:true}));
  assert.match(html,/title="紀錄 #5581 · 資料類型 oneday"/);
  assert.doesNotMatch(html,/>[^<]*紀錄 #5581/);
- assert.match(html,/跨頻道議題<\/div><div[^>]*>1<span[^>]*>個<\/span>/);
+ assert.match(html,/跨頻道議題<\/dt><dd[^>]*>1<span[^>]*>個<\/span>/);
  assert.doesNotMatch(html,/條件：/);
- // A missing raw count leaves its card out instead of showing a dash.
+ // A missing raw count leaves its row out instead of showing a dash.
  assert.doesNotMatch(html,/當日收錄影片/);
  const withRaw=render(createElement(AiDailyBoard,{data:day([topic],{rawVideoRows:12}),dated:true}));
- assert.match(withRaw,/當日收錄影片<\/div><div[^>]*>12<span[^>]*>支<\/span>/);
+ assert.match(withRaw,/當日收錄影片<\/dt><dd[^>]*>12<span[^>]*>支<\/span>/);
 });
 
 test('an empty day names the day and condition and offers the previous day and all media', () => {

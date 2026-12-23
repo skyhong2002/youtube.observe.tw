@@ -18,6 +18,16 @@ export function sortLiveRows<T extends Pick<LiveSortRow, "values">>(rows: T[], s
     }).map(({ row }) => row);
 }
 
+// LiveTable supplies the same server-rendered card for every sorting mode.
+// Only the metrics list is nested in a div. Its first value gets its own
+// line above the two peaks, leaving the sample window beside the comparison.
+const phoneCard = [
+    "min-w-0 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900",
+    "[&>div>dl>div:first-child]:flex [&>div>dl>div:first-child]:basis-full [&>div>dl>div:first-child]:flex-wrap [&>div>dl>div:first-child]:items-baseline [&>div>dl>div:first-child]:gap-x-2",
+    "[&>div>dl>div:first-child>dt]:text-sm [&>div>dl>div:first-child>dd]:text-xl [&>div>dl_dd]:[overflow-wrap:anywhere]",
+    "[&>div>dl+div]:max-w-[40%] [&>div>dl+div]:[overflow-wrap:anywhere] [&>div>dl+div]:before:block [&>div>dl+div]:before:text-xs [&>div>dl+div]:before:text-(--muted) [&>div>dl+div]:before:content-['最近取樣']",
+].join(" ");
+
 /** Sorts the listed live rows in the browser, as the legacy DataTables did; `complete` loads every
  * remaining row before a custom sort. */
 export function LiveSortable({ columns, rows, rowClassName, tableClassName, complete }: { columns: LiveSortColumn[]; rows: LiveSortRow[]; rowClassName: string; tableClassName: string; complete?: string }) {
@@ -29,22 +39,32 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
         setSort((current) => current?.key === key ? { key, descending: !current.descending } : { key, descending: !item.text });
     };
     const arrow = (key: string) => sort?.key === key ? (sort.descending ? "▼" : "▲") : "↕";
+    const selected = sort?.key ?? "current";
+    const descending = sort?.descending ?? true;
+    const direction = selected==="start" ? (descending?"新到舊":"舊到新")
+        : columns.find(column=>column.key===selected)?.text ? (descending?"反序":"正序")
+        : descending?"高到低":"低到高";
     return <>
         <div className="mb-3 flex items-center gap-2 text-sm sm:hidden">
-            <label className="flex flex-1 items-center gap-2">排序
-                <select className="min-h-10 flex-1 rounded-full border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" value={sort?.key ?? ""} onChange={(event) => event.target.value ? choose(event.target.value) : setSort(null)}>
-                    <option value="">最後觀測在線排名</option>
-                    {columns.filter((item) => item.key !== "rank").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            <label className="flex min-w-0 flex-1 items-center gap-2">排序
+                <select className="min-h-11 min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" value={selected}
+                    onChange={(event) => event.target.value==="current" ? setSort(null) : choose(event.target.value)}>
+                    {columns.filter(item=>item.key!=="rank" || selected==="rank").map(item=>
+                        <option key={item.key} value={item.key}>{item.key==="rank"?"原始名次":item.key==="trend"?"最近取樣增減率":item.label}</option>)}
                 </select>
             </label>
-            {sort && <button type="button" className="min-h-10 rounded-full border border-zinc-300 px-3 dark:border-zinc-700" onClick={() => setSort({ ...sort, descending: !sort.descending })}>{sort.descending ? "高到低 ▼" : "低到高 ▲"}</button>}
+            <button type="button" aria-label={"目前"+direction+"，切換排序方向"} className="min-h-11 shrink-0 rounded-full border border-zinc-300 px-3 dark:border-zinc-700"
+                onClick={() => setSort(selected==="current" && !descending ? null : { key:selected, descending:!descending })}>
+                {direction} {descending ? "▼" : "▲"}
+            </button>
         </div>
+        {sort && <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">編號保留最後觀測在線的原始名次。</p>}
         {sort && complete && <LoadAll href={complete}/>}
         <ul aria-label="直播觀測清單" className="m-0 list-none space-y-3 p-0 sm:hidden">
-            {ordered.map((row) => <li key={row.key} className="min-w-0 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">{row.card}</li>)}
+            {ordered.map((row) => <li key={row.key} className={phoneCard}>{row.card}</li>)}
         </ul>
         <TableScroller label="直播觀測表，可左右捲動" className="hidden sm:block">
-        <table className={tableClassName}>
+        <table className={tableClassName+" [&_td.number>strong]:text-base"}>
             <thead>
                 <tr>
                     {columns.map((item) => <th key={item.key} className={item.className} aria-sort={sort?.key === item.key ? (sort.descending ? "descending" : "ascending") : undefined}>

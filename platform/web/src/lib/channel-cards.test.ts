@@ -25,7 +25,7 @@ test('channel selected zero remains zero and unknown counts stay missing; timest
 test('the phone comparison toggle keeps the full list as default and reuses the sorted table',()=>{
  const html=render(row);
  assert.match(html,/<input type="checkbox"[^>]*\/>改用表格比較所有指標/);
- assert.doesNotMatch(html,/<input[^>]+checked=/);
+ assert.doesNotMatch(html,/<input[^>]*channel-compare[^>]*checked=/);
  assert.match(html,/group-has-\[\.channel-compare:checked\]\/channels:hidden[^>]*aria-label="頻道排行列表"/);
  assert.match(html,/hidden sm:block group-has-\[\.channel-compare:checked\]\/channels:block.*aria-sort="descending">近七日觀看增量.*>61,998,368<\/td>/);
  assert.doesNotMatch(render(row,{responsive:false}),/改用表格比較所有指標/);
@@ -33,13 +33,22 @@ test('the phone comparison toggle keeps the full list as default and reuses the 
 test('optional columns never conceal the sort metric or a measured zero',()=>{
  const html=render({...row,weeklyViews:null});
  assert.match(html,/顯示本頁全無觀測值的欄位/);
- assert.match(html,/<th class="number" aria-sort="descending">近七日觀看增量/);
- assert.match(html,/<th class="number">訂閱人數/);
- assert.match(html,/<th class="number channel-unobserved">近月估計差距/);
+ assert.match(html,/<th class="number metric-view_week [^"]+" aria-sort="descending">近七日觀看增量/);
+ assert.match(html,/<th class="number metric-subscriberCount">訂閱人數/);
+ assert.match(html,/<th class="number channel-unobserved metric-monthlyEstimateGap">近月估計差距/);
 });
 
 test('phone cards retain separate timestamps but explain the shared update policy once',()=>{
  const cards=render(row,{rows:[row,{...row,id:43,updatedAt:null}]}).split('</ol>')[0]!;
  assert.equal(cards.match(/不代表各項統計同時更新/g)?.length,1);
  assert.equal(cards.match(/資料最後記錄：/g)?.length,2);
+});
+
+test('phone metric choices always pin the sort value, hide unknowns and retain real zeros',()=>{
+ const html=render(row),choices=html.slice(html.indexOf('選擇比較指標'),html.indexOf('</fieldset>'));
+ assert.match(html,/固定近七日觀看增量/);
+ assert.doesNotMatch(choices,/value="view_week"/);
+ assert.match(choices,/<input[^>]*checked=""[^>]*value="subscriberCount"/);
+ assert.doesNotMatch(choices,/<input[^>]*checked=""[^>]*value="monthlyEstimateGap"/);
+ assert.match(html,/sm:hidden">61,998,368<\/span>/);
 });

@@ -1,3 +1,5 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import type {ChannelInsights, ChannelDistribution} from "../../../../shared/people";
 import type {ReportMeta, Search} from "@/lib/api";
@@ -183,7 +185,7 @@ function Timeline({data, path, search}: {data: ChannelInsights; path: string; se
     </section>;
 }
 
-export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?: Map<string,string>; data: ChannelInsights; meta: ReportMeta; search: Search}) {
+export function ChannelInsightsBoard({data, meta, search, pictures, window}: {window?:DefaultWindow; pictures?: Map<string,string>; data: ChannelInsights; meta: ReportMeta; search: Search}) {
     const {coverage: c, channelId} = data;
     const path = `/channels/${channelId}/insights`;
     const range = {date: c.to, days: String(c.days)};
@@ -197,6 +199,7 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
             <span>{data.channelTitle} 報導分析</span>
         </span>} meta={meta} lead={c.from === c.to ? c.to : c.from+" 至 "+c.to}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <Tabs items={familyTabs(path, search, meta.coverage)} active={path}/>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
             <RangePicker path={path} search={search} days={c.days} date={c.to}/>
@@ -235,7 +238,7 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
                 <PeopleRanking data={data} pictures={pictures}/>
                 <Timeline path={path} search={filters} data={data}/>
             </div>
-        </div> : <ObservationEmpty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
+        </div> : <ObservationEmpty checked={window?.checked} title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
             path={path} search={search} coverage={c} source={{kind: "channel", channelId}}>
                 <div className="flex flex-wrap gap-x-5">
                     <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={"/ai/aspects"+queryString(range)}>同期間跨頻道比較 →</Link>

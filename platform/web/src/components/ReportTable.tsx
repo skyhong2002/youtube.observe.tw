@@ -61,9 +61,9 @@ function dateGaps(view:DateView|undefined,columns:ReportColumn[],rows:Row[]){
  if(empty.size && (empty.size<dates.length || view==='totals'))return {empty,total:dates.length,known:dates.length-empty.size};
 }
 
-export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=false,foldUniform=false,card=false,mobileCards=false,differenceDays,dateView,rawFirst=false,paged=false,missingDays,reversals}:{
+export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=false,foldUniform=false,card=false,mobileCards=false,differenceDays,dateView,rawFirst=false,paged=false,reversals}:{
  columns:ReportColumn[];rows:Row[];label:string;showMobileScrollHint?:boolean;foldUniform?:boolean;card?:boolean;
- mobileCards?:boolean;differenceDays?:number;dateView?:DateView;rawFirst?:boolean;paged?:boolean;missingDays?:number;reversals?:ReadonlyMap<string,string>;
+ mobileCards?:boolean;differenceDays?:number;dateView?:DateView;rawFirst?:boolean;paged?:boolean;reversals?:ReadonlyMap<string,string>;
 }){
  // Raw day reports expose the ranking score and its identical source value.
  // Collapse only that exact duplicate, never two different metrics that tie.
@@ -141,7 +141,7 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
      {rows.map((row,index)=><tr data-date-gap={!daily&&typeof row.date==="string"&&gaps?.empty.has(row.date)||undefined} className={tableStyle.row+(mobileCards?' '+cards.row+' max-sm:[&:not(:has(input:checked))>td[data-extra]]:hidden':'')} key={index}>
       {columns.map((column,i)=><td data-date-gap={gapColumn(column.key)} data-shared-status={shared(column.key)} data-label={mobileCards&&column.unit?column.label+'（'+column.unit+'）':column.label} data-extra={extra.has(column)||undefined} key={column.key} className={cellClass(column,i)+mobileCell(column,i)}>
        {i===lead?<div className={tableStyle.leadBox}><Cell value={row[column.key]} column={column} lead/></div>
-        :<Cell value={row[column.key]} column={column} phoneClip={phoneClip} people={people} daily={daily} differenceDays={differenceDays} missingDays={missingDays} reversals={reversals} rawFirst={rawFirst}/>}
+        :<Cell value={row[column.key]} column={column} phoneClip={phoneClip} people={people} daily={daily} differenceDays={differenceDays} reversals={reversals}/>}
       </td>)}
       {extra.size>0&&<td className="order-5 col-span-full border-0 p-0 sm:hidden">
        <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-(--line) text-sm text-brand-700 dark:text-brand-300">
@@ -163,7 +163,7 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
   {table}
  </ReportDateFilter>;
 }
-function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false,differenceDays,missingDays,reversals,rawFirst}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean;differenceDays?:number;missingDays?:number;reversals?:ReadonlyMap<string,string>;rawFirst?:boolean}){
+function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false,differenceDays,reversals}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean;differenceDays?:number;reversals?:ReadonlyMap<string,string>}){
  const cell=value!==null&&typeof value==='object'?value:{value:value??null};
  // Native disclosure remains keyboard-operable without hydrating every row.
  if(column.key==='tags'&&column.label==='頻道分類'&&typeof cell.value==='string'){
@@ -206,18 +206,21 @@ function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false,
    <small className="block text-xs text-zinc-600 dark:text-zinc-400">{detail}</small>
   </span>;
  }
- if(daily && (rawFirst || cell.detail.startsWith('當日 '))){
+ if(daily && (differenceDays || cell.detail.startsWith('當日 '))){
   // Keep the API's formatted numbers, including zero and the original precision.
   const [score,raw,total,...more]=cell.detail.split(' · ');
   if(raw?.startsWith('當日 ') && total?.startsWith('期間合計 ') && !more.length &&
     (score===raw || (score.startsWith('差值 ') && differenceDays))){
+   const reversal=score!==raw&&reversals?.get(column.key+cell.value);
+   // Prefix a positive difference without reformatting the API's rounded text.
+   const difference=score.replace(/^差值 (?=[0-9,.]*[1-9])/,'差值 +');
    return <span className="inline-flex max-w-full flex-col gap-0.5 whitespace-normal align-top tabular-nums [overflow-wrap:anywhere]">
     {rendered}
     <strong className="text-base font-semibold">{raw.replace('當日 ','當日原值 ')}</strong>
     <small className="text-xs text-zinc-600 dark:text-zinc-400">
-     {score!==raw&&<span className="block">{score}（按 {differenceDays} 天）</span>}
-     {score!==raw&&!!missingDays&&<span className="block text-amber-900 dark:text-amber-300">缺 {missingDays} 天等同計 0
-      <span className="block">{reversals?.get(column.key+cell.value)??'差值可能正負反轉'}</span></span>}{total}
+     {score!==raw&&<span className="block font-medium text-zinc-800 dark:text-zinc-200">{difference}</span>}
+     {total}
+     {reversal&&<span className="block text-amber-900 dark:text-amber-300">{reversal}</span>}
     </small>
    </span>;
   }

@@ -1,3 +1,4 @@
+import {defaultWindow} from "@/components/people/default-window";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import type {PeopleReport, PersonReport} from "../../../../shared/people";
@@ -30,6 +31,10 @@ export async function PeopleBoard({apiPath, search, title, path}: {
         : Array.isArray(data.media) && Array.isArray(data.timeline) && Array.isArray(data.trend))) {
         rejectMalformedPayload();
         return <Unavailable status={502} title={title}/>;
+    }
+    if ('ranking' in data && apiPath==='people') {
+        const view=await defaultWindow(api,apiPath,search,{data,meta});
+        return <PeopleView {...view} pictures={pictures}/>;
     }
     const portrait = "name" in data ? await profilePicture(data.name) : undefined;
     return <PeopleView data={data} meta={meta} search={search} pictures={pictures} portrait={portrait}/>;

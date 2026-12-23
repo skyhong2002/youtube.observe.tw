@@ -14,7 +14,7 @@ const dayGap = (from: string, to: string) => Math.round((Date.parse(to) - Date.p
 const range = (from: string, to: string) => from === to ? to : from+" 至 "+to;
 
 interface EmptyProps {
-    title: string; path: string; search: Search; coverage: PeopleCoverage; source: RecoverySource;
+    checked?: Recovery | null; title: string; path: string; search: Search; coverage: PeopleCoverage; source: RecoverySource;
 }
 const historyOf = (source: RecoverySource) => source.kind === "channel"
     ? {path: `/channels/${source.channelId}/ai/days`, label: "頻道每日分析", scope: "每日分析也收錄當日累計的版本，報導分析只計完整單日的分析。"}
@@ -118,6 +118,7 @@ export function ObservationEmpty({title, children, ...props}: EmptyProps & {chil
             {range(c.from, c.to)} · {c.observedDays ? `${count(c.observedDays)} / ${count(c.days)} 天有分析，但沒有符合的結果` : `${count(c.days)} 天都沒有可用的分析`}
         </p>
         {c.observedDays ? <Link prefetch={false} className={textLink} href={history.path}>查閱{history.label} →</Link>
+            : props.checked!==undefined ? <RecoveryHint {...props} found={props.checked}/>
             : <Suspense fallback={<RecoveryHint {...props}/>}><RecoveryLoader {...props}/></Suspense>}
         <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
             <h3 className={"text-[13px] font-medium "+minor}>其他查法</h3>

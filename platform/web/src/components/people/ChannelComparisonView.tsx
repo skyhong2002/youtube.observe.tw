@@ -1,3 +1,5 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import {count, first} from "@/lib/format";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -23,13 +25,14 @@ const notes = [
     "影片在同一分類內去重，跨分類可重複。事件分類取自標題彙整，無法直接推論每部影片或整個頻道的立場。",
 ];
 
-export function ChannelComparisonView({data, meta, search}: {data: ChannelComparison; meta: ReportMeta; search: Search}) {
+export function ChannelComparisonView({data, meta, search, window}: {window?:DefaultWindow; data: ChannelComparison; meta: ReportMeta; search: Search}) {
     const {coverage: c, channels} = data;
     const dimension = first(search.by) === "angle" ? "angle" : "camp";
     const range = {date: c.to, days: String(c.days)};
     return <>
         <Heading title="頻道報導比較" lead={channels.length ? count(channels.length)+" 個頻道" : "比較各頻道事件的政黨角度與報導視角"} meta={meta}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <Tabs items={familyTabs("/ai/aspects", search, meta.coverage)} active="/ai/aspects"/>
         <div className="flex flex-wrap items-start justify-between gap-3">
             <RangePicker path={path} date={c.to} days={c.days} search={search}/>
@@ -46,7 +49,7 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
                     aria-current={key===dimension?"page":undefined}>{label}</Link>)}</nav>
         </div>}
         {channels.length > 0 && <p className={minor+" my-3"}>長條顯示全部事件的分布。點選分類可核對事件與影片，分類只描述該則報導。</p>}
-        {!channels.length ? <ObservationEmpty title="這段期間沒有可比較的頻道事件" path={path} search={search} coverage={c} source={{kind: "comparison"}}>
+        {!channels.length ? <ObservationEmpty checked={window?.checked} title="這段期間沒有可比較的頻道事件" path={path} search={search} coverage={c} source={{kind: "comparison"}}>
             <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"}>歷史模型評分 →</Link>
             <p className="text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">歷史評分是舊模型對整個頻道的描述，不分期間，不能與逐則事件的占比直接比較。</p>
         </ObservationEmpty> :

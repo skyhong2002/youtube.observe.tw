@@ -22,8 +22,21 @@ export function ReportSwitches({path, rows}: {path: string; rows: TabRows}) {
     </div>;
 }
 
-/** The API's quick links replace the period or switch one metric/group.
- * The date form preserves the selected group and metric on submission. */
+// Keep the API's choices and active state. Unknown or incomplete tab sets
+// remain links so a new report option never disappears from the UI.
+function trendChoice(path:string, row:TabRows[number]) {
+    const key = row.label==='觀測度量' ? 'type' : row.label==='比較群組' ? 'group' : undefined;
+    if (!key || row.items.length<2) return;
+    const options = row.items.flatMap(item=>{
+        const href = safeReportHref(item.href);
+        const value = href?.startsWith(path+'?') && new URLSearchParams(href.slice(path.length+1)).get(key);
+        return value ? [{...item,value}] : [];
+    });
+    const active = options.find(item=>item.active);
+    if (!active || options.length!==row.items.length || new Set(options.map(item=>item.value)).size!==options.length) return;
+    return {key, options, value:active.value, label:row.label};
+}
+
 export function DailyTrendControls({path, rows, filters, search, coverage}: {
     path: string; rows: TabRows; filters: Filters; search: Search; coverage: ReportMeta["coverage"];
 }) {
@@ -34,6 +47,8 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
         <ExpandedFilters path={path} search={search} filters={filters}/>
     </>;
     const switches = rows.filter(row => row.label !== '期間');
+    const choices = switches.map(row=>trendChoice(path,row));
+    const unchanged = switches.filter((_,i)=>!choices[i]);
     const shortcuts = rows.find(row => row.label === '期間')?.items;
     const {from,to} = coverage;
     const range = typeof from==='string' && typeof to==='string' ? from+' 至 '+to : period.description;
@@ -50,9 +65,14 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
             <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
         </summary>
         <ReportFilterForm path={path} alignEnd>
-            {Object.entries(search).filter(([key]) => key !== 'offset' && key !== 'today' && !period.keys.includes(key))
+            {Object.entries(search).filter(([key]) => key !== 'offset' && key !== 'today' && !period.keys.includes(key) && !choices.some(choice=>choice?.key===key))
                 .flatMap(([key, value]) => [value].flat().map((v, i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
-            <LivePeriodFields model={period}/>
+            <LivePeriodFields model={period} compact/>
+            {choices.map(choice=>choice && <label key={choice.key} className={ui.label}>{choice.label}
+                <select name={choice.key} className={ui.input} defaultValue={choice.value}>
+                    {choice.options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+            </label>)}
             <label className={ui.label}>{end.label}
                 <select className={ui.input} name={end.key} defaultValue={end.value}>
                     {end.options.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
@@ -64,18 +84,22 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
             </span>
         </ReportFilterForm>
         <div className="mb-3 border-t border-(--line) pt-3">
-            <p className="mb-2 text-[13px] text-zinc-600 dark:text-zinc-300">直接切換報表 · 不會套用上方未送出的修改</p>
-        <ReportSwitches path={path} rows={switches}/>
-        {shortcuts?.length ? <nav aria-label="期間快捷" className="flex flex-wrap items-center gap-2 border-y border-(--line) py-2">
-            <span className="text-zinc-600 dark:text-zinc-300">期間快捷 · 改以最近來源日結束</span>
-            {shortcuts.map(item=>{
-                const href=safeReportHref(item.href);
-                return href && <Link key={href} href={href} aria-current={item.active?"page":undefined}
-                    className={ui.button+" aria-[current=page]:bg-brand-50 aria-[current=page]:text-brand-800 dark:aria-[current=page]:bg-brand-950 dark:aria-[current=page]:text-brand-200"}>
-                    {item.label}
-                </Link>;
-            })}
-        </nav> : null}
+            {unchanged.length>0 && <ReportSwitches path={path} rows={unchanged}/>}
+            {shortcuts?.length ? <nav aria-label="期間快捷" className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] text-zinc-600 max-sm:basis-full dark:text-zinc-300">沿用已套用條件，改以最近來源日結束</span>
+                {shortcuts.map(item=>{
+                    let target=safeReportHref(item.href);
+                    if (target?.startsWith(path+'?') && typeof search.limit==='string') {
+                        const params=new URLSearchParams(target.slice(path.length+1));
+                        params.set('limit',search.limit);
+                        target=path+'?'+params;
+                    }
+                    return target && <Link key={target} href={target} aria-current={item.active?"page":undefined}
+                        className={ui.button+" aria-[current=page]:bg-brand-50 aria-[current=page]:text-brand-800 dark:aria-[current=page]:bg-brand-950 dark:aria-[current=page]:text-brand-200"}>
+                        {item.label}
+                    </Link>;
+                })}
+            </nav> : null}
         </div>
     </details>;
 }

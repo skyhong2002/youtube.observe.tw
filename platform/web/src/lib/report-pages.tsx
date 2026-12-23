@@ -1,3 +1,4 @@
+import {defaultWindow} from "@/components/people/default-window";
 import {EmptyVideoResults} from '@/components/EmptyVideoResults';
 import Link from 'next/link';
 import {shortDateTime} from '@/lib/format';
@@ -103,19 +104,21 @@ async function ReportBody({
     // Retain old exact citations and daily aliases. Only the bare AI overview switches to the rolling report.
     const channelOverview = path.match(/^\/channels\/(\d+)\/ai$/);
     if (route.kind === 'channel-insights' || (channelOverview && !['pk','date','days','type','history'].some(key => search[key] !== undefined))) {
-        const result = await api<ChannelInsights>(channelOverview ? `channels/${channelOverview[1]}/insights` : route.apiPath, search);
+        const insightsPath=channelOverview ? `channels/${channelOverview[1]}/insights` : route.apiPath;
+        const result = await api<ChannelInsights>(insightsPath, search);
         if (!result.ok && result.status === 422) return <>
             <Heading title={route.title} method={false}/>
             <p>這段期間的資料量過大，請縮短觀測期間。</p>
             <Link className="inline-block py-3 underline" prefetch={false} href={path+"?days=1"}>查看最近一天 →</Link>
         </>;
         if (!result.ok) return <Failure path={path} search={search} status={result.status} title={route.title}/>;
-        const {data,meta} = result.response;
+        const {data} = result.response;
         if (!data?.coverage || !data.tones || ![data.timeline,data.ranking,data.trend,data.angles,data.camps,data.categories].every(Array.isArray)) {
             rejectMalformedPayload();
             return <Failure path={path} search={search} status={502} title={route.title}/>;
         }
-        return <ChannelInsightsBoard pictures={data.ranking.length ? await rankingPictures() : undefined} data={data} meta={meta} search={search}/>;
+        const view=await defaultWindow(api,insightsPath,search,result.response);
+        return <ChannelInsightsBoard pictures={view.data.ranking.length ? await rankingPictures() : undefined} {...view}/>;
     }
     // Old dated overview links select the same daily data. Reuse its card
     // presentation, tabs and pagination without issuing a second API request.

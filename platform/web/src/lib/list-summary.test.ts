@@ -84,3 +84,9 @@ test('local bridge allows refresh only for one valid video and supported methods
     for(const id of ['bad','FixtureAa01/','FixtureAa0%'])assert.equal(privateRoute('/auth/admin/video-refresh/'+id,'GET'),false);
     assert.equal(privateRoute('/auth/admin/video-refresh/FixtureAa01','PUT'),false);
 });
+
+test('unlabelled wall slots can be checked against local records before playback',()=>{
+    const html=renderToStaticMarkup(createElement(WallPlayer,{id:'FixtureLive',label:'直播 1',opened:false,onChange:()=>{}}));
+    assert.match(html,/核對本站來源.*直播 1/);
+    assert.doesNotMatch(html,/<iframe/);
+});

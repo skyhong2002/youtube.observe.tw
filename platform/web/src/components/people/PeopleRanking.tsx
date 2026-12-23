@@ -1,3 +1,4 @@
+import type {DefaultWindow} from "./default-window";
 import Link from "next/link";
 import type {PeopleReport, ToneCounts} from "../../../../shared/people";
 import {mediaTones} from "../../../../shared/people";
@@ -34,7 +35,7 @@ function RankingTone({tones}: {tones: ToneCounts}) {
     </span>;
 }
 
-export function PeopleRanking({data, search, pictures}: {data: PeopleReport; search: Search; pictures?: Map<string,string>}) {
+export function PeopleRanking({data, search, pictures, window}: {window?:DefaultWindow; data: PeopleReport; search: Search; pictures?: Map<string,string>}) {
     const q = first(search.q)?.trim();
     const range = {days:String(data.coverage.days), date:data.coverage.to};
     const sortKey = first(search.sort) || "events";
@@ -57,7 +58,7 @@ export function PeopleRanking({data, search, pictures}: {data: PeopleReport; sea
     };
     // Without any analysis a count of 0 would read as a finding, so recovery comes first.
     const missing = !data.coverage.observedDays;
-    const empty = !data.ranking.length && <ObservationEmpty title={q && !missing ? "這段期間找不到符合的人物" : "這段期間暫無人物資料"}
+    const empty = !data.ranking.length && <ObservationEmpty checked={window?.checked} title={q && !missing ? "這段期間找不到符合的人物" : "這段期間暫無人物資料"}
         path="/people" search={search} coverage={data.coverage} source={{kind: "people"}}/>;
     return <>
         {missing && empty}

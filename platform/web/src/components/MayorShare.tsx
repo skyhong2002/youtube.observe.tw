@@ -3,21 +3,22 @@ import Link from 'next/link';
 import {cityWindow,mayorDay} from './mayor-dates';
 import {queryString} from '@/lib/query-string';
 import {useSearchParams} from 'next/navigation';
-import {useEffect,useRef,useState} from 'react';
 import {mayorView,type View} from '@/lib/mayor-view';
 import {cities} from '../../../shared/city-definitions';
-import {chartTimeLabel} from '@/lib/chart-window';
-import {compact,count,share as shareNumber} from '@/lib/format';
+import {MayorTrend} from './MayorTrend';
+import {count,share as shareNumber} from '@/lib/format';
 import {reportStyle as ui} from '@/lib/report-styles';
 import type {otherCity} from '@/lib/report-recovery';
 import type {ChartPoint} from './Charts';
-import {coverageLabel,coverageSeries,coverageTag,incompleteCoverageNote,mayorCoverage} from '@/lib/bucket-coverage';
+import {coverageLabel,coverageTag,incompleteCoverageNote,mayorCoverage} from '@/lib/bucket-coverage';
 
 /** Bloc colours follow the Laravel mayor page palette (KMT blue, DPP green, TPP cyan, others purple). */
 const BLOC_COLORS:Record<string,string>={blue:'#2563eb',green:'#16a34a',white:'#0891b2',other:'#7c3aed'};
 const FALLBACK=['#2563eb','#16a34a','#64748b','#0891b2','#7c3aed','#be123c'];
-/** Minor-party and independent candidates each get their own hue, kept clear of the party blues and greens. */
-const OTHER_COLORS=['#7c3aed','#be123c','#b45309','#db2777','#64748b','#0d9488','#a16207'];
+/** Minor-party and independent candidates each get their own hue, kept clear of the party blues and greens;
+ * all reach 3:1 on both panels. No order of these separates six lines for every reader, so the chart also
+ * writes each line's code (MayorTrend). */
+const OTHER_COLORS=['#7c3aed','#e11d48','#b45309','#64748b','#db2777','#0d9488','#a16207'];
 const MAYOR_TAGIDS='3,4,5,6';
 type Series={name:string;unit:string;points:ChartPoint[]};
 
@@ -54,28 +55,12 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  // 原始量 is the default; 占比 is kept in the URL (view=share) so city, period and metric links carry it.
  // The choice lives in the URL; replaceState updates it (and useSearchParams) at once, without a server round trip,
  // so the city, period and metric links carry it before the user can click them.
- const ref=useRef<HTMLDivElement>(null),[failed,setFailed]=useState(false);
  const pickView=(next:'share'|'raw')=>{const query=new URLSearchParams(window.location.search);if(next==='share')query.set('view','share');else query.delete('view');const text=query.toString();window.history.replaceState(null,'',`${window.location.pathname}${text?'?'+text:''}`);};
- const unit=series[0]?.unit??'',raw=view==='raw',plotted=raw?series:shares;
+ const unit=series[0]?.unit??'',raw=view==='raw';
  const rawObserved=series.some(s=>s.points.some(p=>finite(p.value)));
  const observed=raw?rawObserved:Boolean(last);
  const metric=METRICS.find(([,label])=>label===unit)?.[0]??one('type');
  const query={...search,type:metric,view:view==='share'?'share':undefined};
- useEffect(()=>{if(part!=='chart'||!dates.length||!observed)return;let disposed=false,chart:import('@/lib/echarts').ECharts|undefined,resize:ResizeObserver|undefined,observer:MutationObserver|undefined;
-  async function load(){const echarts=await import('@/lib/echarts');if(disposed||!ref.current)return;chart=echarts.init(ref.current,undefined,{renderer:'svg'});
-   const render=()=>{const style=getComputedStyle(document.documentElement),muted=style.getPropertyValue('--muted').trim(),line=style.getPropertyValue('--line').trim(),panel=style.getPropertyValue('--panel').trim(),fg=style.getPropertyValue('--foreground').trim();
-    chart?.setOption({animation:false,aria:{enabled:true,label:{description:`候選人${raw?unit:'媒體聲量占比'}趨勢，${dates[0]}～${dates[dates.length-1]}`}},textStyle:{fontFamily:style.fontFamily,color:muted,fontSize:12},
-     legend:{type:'scroll',left:0,right:0,top:0,textStyle:{color:muted,fontSize:12}},grid:{left:56,right:24,top:40,bottom:32},
-     // Plain-text tooltip: the date's coverage first, then every candidate's share or raw value once (both line parts share one name).
-     tooltip:{trigger:'axis',renderMode:'richText',confine:true,backgroundColor:panel,borderColor:line,textStyle:{color:fg,fontSize:12},
-      formatter:(params:unknown)=>{const index=(Array.isArray(params)?params[0]:params as {dataIndex?:number})?.dataIndex??0;return [`${dates[index]??''}　${coverageLabel(coverage[index])}`,...plotted.map(s=>`${s.name}：${raw?count(s.points[index]?.value):share(s.points[index]?.value)}${coverageTag(coverage[index])}`)].join('\n');}},
-     xAxis:{type:'category',data:dates.map(chartTimeLabel),axisLabel:{hideOverlap:true,color:muted},axisLine:{lineStyle:{color:line}}},
-     yAxis:raw?{type:'value',min:0,axisLabel:{color:muted,formatter:(v:number)=>compact(v)},splitLine:{lineStyle:{color:line}}}:{type:'value',min:0,max:100,axisLabel:{color:muted,formatter:(v:number)=>v.toFixed(1)+'%'},splitLine:{lineStyle:{color:line}}},
-     series:plotted.flatMap((s,i)=>coverageSeries(s.name,s.points.map(p=>p.value),coverage,color(s.name,i)))},true);};
-   render();resize=new ResizeObserver(()=>chart?.resize());resize.observe(ref.current);observer=new MutationObserver(render);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-  }
-  void load().catch(()=>{if(!disposed)setFailed(true);});return()=>{disposed=true;resize?.disconnect();observer?.disconnect();chart?.dispose();};
- },[part,view,JSON.stringify(series),JSON.stringify(coverage),city]);
  if(!dates.length)return null;
  const partialNote=incompleteCoverageNote(coverage);
  const partial=coverage.filter(c=>c.status==='partial').length;
@@ -88,7 +73,7 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  const previousStart=mayorDay(previousAnchor,-dates.length),previousEnd=mayorDay(previousAnchor,-1);
  if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
    <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="text-sm font-normal text-zinc-500">{period}</span></h2>
-    {rawObserved&&<div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div>}</div>
+    {rawObserved&&<div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 max-sm:min-h-10 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div>}</div>
     {!rawObserved&&<div className="space-y-2 py-2 text-sm">
      <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
      <p className="text-zinc-600 tabular-nums dark:text-zinc-300">{checked?.note??"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>
@@ -103,7 +88,7 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
       </Link>}
      </nav>
     </div>}
-    {/* Only gaps are flagged here; full coverage and the seven-day window are explained in the method block. */}
+    {/* Only gaps are flagged here; MayorTrend states the seven-day window and unit beside the chart. */}
     {partialNote&&<div className="space-y-1 text-xs leading-5 text-amber-900 dark:text-amber-200" data-coverage-disclosure>
      <p>{observed&&`趨勢圖共 ${dates.length} 天，`}{gaps}。{observed&&'虛線不宜與完整觀測直接比較。'}缺漏不補零，也不代表聲量下降。</p>
      <details>
@@ -115,7 +100,9 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
    {!rawObserved?null:!observed?<div className="my-3 space-y-2 text-sm">
     <p role="status">本期每天都缺少部分人選的數值，無法計算占比。</p>
     <button type="button" className={ui.button} onClick={()=>pickView('raw')}>查看已有的原始量</button>
-   </div>:failed?<p className="py-8 text-center text-sm text-zinc-500">圖表載入失敗，請參考下方數值表格。</p>:<div ref={ref} role="img" aria-label={`候選人${raw?unit:'媒體聲量占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`} className="h-80 w-full lg:h-[28rem]"/>}
+   </div>:<MayorTrend view={view} unit={unit} dates={dates} coverage={coverage}
+    label={`候選人${raw?unit:'媒體聲量占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`}
+    series={series.map((s,i)=>({name:s.name,color:color(s.name,i),raw:dates.map((time,k)=>({time,value:s.points[k]?.value??null})),share:shares[i]!.points}))}/>}
   </figure>;
  const personHref=(name:string)=>`/mayor/cities/${encodeURIComponent(city)}/people/${encodeURIComponent(name)}`;
  // The keyword comparison accepts at most 90 inclusive days. Make a shorter
@@ -136,7 +123,7 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
    </li>)}</ul>
  </section>;
  return <section className="space-y-3" aria-label="候選人媒體聲量占比">
-  <p role="status" className={`inline-flex rounded-full px-2.5 py-0.5 text-xs ${lastCoverage?.status==='complete'||lastCoverage?.status==='provisional'?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>{last?<>{dates[last.index]} 人選占比 · {coverageLabel(lastCoverage)}</>:'本期沒有一天具備所有人選的數值。下方「—」表示無法選定占比日。'}</p>
+  <p role="status" className={`inline-flex rounded-full px-2.5 py-0.5 text-xs ${lastCoverage?.status==='complete'||lastCoverage?.status==='provisional'?'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300':'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}>{last?<>本期最新 {dates[last.index]} 人選占比 · {coverageLabel(lastCoverage)}</>:'本期沒有一天具備所有人選的數值。下方「—」表示無法選定占比日。'}</p>
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{series.map((s,i)=>{
    const person=personHref(s.name)+(dates.length===1?'/days/'+end:'')+queryString({type:metric});
    return <article key={s.name} className={ui.panel+' space-y-3'}>

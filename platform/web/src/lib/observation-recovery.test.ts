@@ -142,3 +142,54 @@ test("empty reports lead with recovery and drop zero counts, unusable controls a
     assert.match(unmatched, /6 \/ 7 天有分析，但沒有符合的結果/);
     assert.doesNotMatch(unmatched, /正在核對/);
 });
+
+test('bare empty report can show a verified dated week and an explicit way back',async()=>{
+    const {defaultWindow}=await import('../components/people/default-window');
+    const empty={data:{...peopleReport,ranking:[],total:0,coverage},meta};
+    const aligned={...peopleReport,coverage:{...peopleReport.coverage,from:"2026-10-05",to:daily.date}};
+    const fixture=api({"ai/days":daily,people:aligned});
+    const result=await defaultWindow(fixture.read,'people',{},empty);
+    assert.deepEqual(fixture.calls,[["ai/days",{}],["people",{date:daily.date,days:'7'}]]);
+    assert.equal(result.data,aligned);
+    assert.deepEqual(result.window.original,coverage);
+    const html=renderToStaticMarkup(createElement(PeopleView,result));
+    assert.match(html,/比預設迄日早 72 天/);
+    assert.match(html,/查看原期間 2026-12-16 至 2026-12-22/);
+    assert.ok(hrefs(html).includes('/people?date=2026-12-22&days=7'));
+    assert.ok(hrefs(html).some(link=>link.includes('date=2026-10-11')&&link.includes('days=28')));
+    for(const search of [{date:coverage.to},{days:'7'},{q:'查詢'},{sort:'events'},{offset:'40'},{limit:'1'}]){
+        const view=await defaultWindow(fixture.read,'people',search,empty);
+        assert.equal(view.data,empty.data);
+        assert.equal(view.window.checked,undefined);
+    }
+    const withheld={...empty.data,coverage:{...coverage,withheldSources:1}};
+    assert.equal((await defaultWindow(fixture.read,'people',{},{data:withheld,meta})).data,withheld);
+    assert.equal(fixture.calls.length,2);
+});
+test('a wrong window, missing results or slow recovery keeps the original evidence',async()=>{
+    const {defaultWindow}=await import('../components/people/default-window');
+    const empty={data:{...peopleReport,ranking:[],total:0,coverage},meta};
+    for(const data of [peopleReport,empty.data,{channels:[{}],coverage:{...coverage,observedDays:1,from:"2026-10-05",to:daily.date}}]){
+        const result=await defaultWindow(api({"ai/days":daily,people:data}).read,'people',{},empty);
+        assert.equal(result.data,empty.data);
+        assert.deepEqual(result.window.checked,{status:"reference",date:daily.date});
+    }
+    let calls=0;
+    const read:ReadApi=async()=>{calls++;await new Promise(resolve=>setTimeout(resolve,20));return {ok:true,response:{data:daily,meta}} as never};
+    const result=await defaultWindow(read,'people',{},empty,1);
+    assert.equal(result.window.checked,null);
+    await new Promise(resolve=>setTimeout(resolve,35));
+    assert.equal(calls,1);
+});
+test('a historical channel preview must refer to the requested channel',async()=>{
+    const {defaultWindow}=await import('../components/people/default-window');
+    const empty={data:{...insights,events:0,ranking:[],timeline:[],total:0,coverage},meta};
+    const source={period:{to:daily.date},total:2,sections:[{key:'sources',rows:[{type:'oneday'}]}]};
+    const aligned={...insights,coverage:{...insights.coverage,days:7,from:"2026-10-05",to:daily.date}};
+    for(const channelId of [39,40]){
+        const fixture=api({'channels/39/ai/days':source,'channels/39/insights':{...aligned,channelId}});
+        const result=await defaultWindow(fixture.read,'channels/39/insights',{},empty);
+        assert.equal(result.data.channelId,39);
+        assert.equal(result.data.coverage.to,channelId===39?daily.date:coverage.to);
+    }
+});

@@ -31,7 +31,7 @@ async function readData<T>(read: ReadApi, path: string, search: Search): Promise
 
 /** The channel's daily page already picks its newest published day. Its source record says
  * whether that day is a full `oneday` analysis, the only type the insights report counts. */
-async function channelDate(read: ReadApi, channelId: number): Promise<Recovery | null> {
+export async function channelDate(read: ReadApi, channelId: number): Promise<Recovery | null> {
     const daily = await readData<ReportData & {period?: {to?: string | null}}>(read, `channels/${channelId}/ai/days`, {limit: "1"});
     const date = daily?.period?.to;
     if (!daily || !isDay(date)) return null;

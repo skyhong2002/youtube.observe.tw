@@ -332,14 +332,17 @@ test("sparse rankings illustrate a sign reversal with API values and preserve th
     assert.equal(html.match(/<th [^>]*data-date-gap="true"/g)?.length,6);
     assert.equal(html.match(/<tr [^>]*data-date-gap="true"/g)?.length,6);
     assert.match(html,/<th [^>]*data-date-gap="true"[^>]*>2026-10-04<.*2026-10-10.*2026-10-11/s);
-    assert.match(html,/有效資料 2 \/ 8 天.*等同把缺日計為 0.*2026-10-10「交通」差值 \+1\.375，只除以有資料的 2 天則約為 -0\.5.*<details>.*2 −（5 ÷ 8）＝ \+1\.375/s);
-    assert.match(html,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 1\.375.*按 8 天.*缺 6 天等同計 0.*只除以 2 天約為 -0\.5，正負反轉.*期間合計 5.*當日原值 3.*差值 2\.375.*按 8 天/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*等同把缺日計為 0.*<details>.*2026-10-10「交通」.*2 −（5 ÷ 8）＝ \+1\.375.*只除以有資料的 2 天，差值約為 -0\.5.*<\/details>/s);
+    const matrix=html.match(/<table.*?<\/table>/s)![0];
+    assert.match(matrix,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 \+1\.375.*期間合計 5.*若只除以有資料的 2 天，差值約為 -0\.5，正負反轉.*當日原值 3.*差值 \+2\.375.*期間合計 5/s);
+    assert.equal(matrix.match(/正負反轉/g)?.length,1);
+    assert.doesNotMatch(matrix,/按 8 天|缺 6 天等同計 0/);
     assert.match(html,/每日總量與缺漏.*缺少資料.*有資料.*差值按期間 8 天計算 · 有效資料 2 天/s);
     assert.match(html,/差值按期間 8 天計算.*data-label="當日原值"[^>]*>3<.*data-label="相對期間平均差"[^>]*>2\.375<.*data-label="當日原值"[^>]*>2</s);
     assert.doesNotMatch(html,/尚無快取|已有快取/);
     const missing = await render("/tags/4/days");
     assert.match(missing,/正負可能相反/);
-    assert.doesNotMatch(missing,/2026-10-10「交通」|則約為/);
+    assert.doesNotMatch(missing,/2026-10-10「交通」|差值約為|只除以/);
 });
 
 test("empty group rankings widen the exclusive period without dropping other filters or hiding a measured zero",async t=>{
@@ -461,7 +464,8 @@ test("implicit sparse ordering uses the raw API response for both tables, filter
     assert.equal(calls.length,2);
     assert.deepEqual(Object.fromEntries(calls[1].searchParams),{...search,diff:"0"});
     assert.match(html,/value="0" selected="">當日原值.*有缺日，預設按當日原值排名。.*or=4%2C5&amp;not=6.*diff=1".*改按差值排名/s);
-    assert.match(html,/有效資料 2 \/ 8 天.*差值分母含全部 8 天.*正負可能相反.*2026-10-11「原值詞」差值 \+1\.375.*則約為 -0\.5.*2 −（5 ÷ 8）＝ \+1\.375/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*<details>.*差值分母含全部 8 天.*正負可能相反.*2026-10-11「原值詞」.*2 −（5 ÷ 8）＝ \+1\.375.*差值約為 -0\.5.*<\/details>/s);
+    assert.doesNotMatch(html.match(/<table.*?<\/table>/s)![0],/差值|缺日|正負反轉/);
     assert.match(html,/<table.*原值詞.*當日原值 2.*觀測資料.*原值詞.*offset=1&amp;diff=0/s);
     assert.equal(html.match(/data-label="當日原值"/g)?.length,1);
     assert.doesNotMatch(html,/差值詞|名次仍按差值/);
@@ -692,4 +696,74 @@ test("only a complete empty group ranking offers a new unchecked range",async t=
     assert.match(partial,/回傳 1 \/ 2 組，無法確認整段是否有值。.*重新查詢群組排行/s);
     assert.doesNotMatch(partial,/排行有值 0 組|2026-08-13/);
     assert.equal(calls.length,4);
+});
+
+test("live calendar stays on the day report and drops only the old period and page",async t=>{
+    const data={...report,rows:[{peak:333}],total:1,columns:[{key:"peak",label:"峰值"}],
+        filters:[{key:"q",label:"搜尋",type:"text",value:"新聞 & 交通"}],
+        navigation:[{label:"今日",href:"/live/periods?date=2026-10-11"}]};
+    const calls=recording(t,()=>({data,coverage:{from:"2026-10-09",to:"2026-10-09"}}));
+    const kept={q:"新聞 & 交通",tagid:"3,4",or:"1,2",not:"5",limit:"20"};
+    const search={...kept,date:"2026-10-01",days:"7",offset:"20"};
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/live/days/2026-10-09"),search}));
+    const form=html.match(/<form aria-label="切換每日直播日期".*?<\/form>/s)![0];
+    assert.match(form,/action="\/live\/days" method="get".*上一日 2026-10-08.*type="date".*min="2022-11-19".*max="2026-10-11".*name="date" value="2026-10-09".*下一日 2026-10-10.*前往/s);
+    assert.doesNotMatch(form,/name="(?:from|to|days|offset)"|2026-10-01/);
+    const links=Array.from(form.matchAll(/href="([^"]+)"/g),m=>new URL(m[1].replaceAll("&amp;","&"),"https://example.org"));
+    assert.deepEqual(links.map(link=>link.pathname),["/live/days","/live/days"]);
+    assert.deepEqual(links.map(link=>Object.fromEntries(link.searchParams)),["2026-10-08","2026-10-10"].map(date=>({...kept,date})));
+    for(const [key,value] of Object.entries(kept))assert.ok(form.includes('name="'+key+'" value="'+value.replace("&","&amp;")+'"'));
+    assert.match(html,/回到今日.*當天可能沒有觀測.*name="from".*name="to".*name="days".*name="date" value="2026-10-09".*搜尋/s);
+    assert.equal(calls.length,1);
+});
+
+test("live calendar labels disabled bounds and retains the before/after semantics of ranges",async t=>{
+    const data={...report,rows:[{peak:100}],total:1,columns:[{key:"peak",label:"峰值"}],
+        navigation:[{label:"今日",href:"/live/periods?date=2026-10-11"}]};
+    recording(t,(_,q)=>({data,coverage:{from:q.get("from")??"2026-10-11",to:q.get("to")??"2026-10-11"}}));
+    const today=await render("/live/days");
+    assert.match(today,/disabled="" aria-label="下一日" aria-describedby="live-day-hint".*已到台北今日，無法前往下一日/s);
+    assert.doesNotMatch(today,/2026-10-12|回到今日/);
+    const earliest=renderToStaticMarkup(await ExpandedReport({...props("/live/days"),search:{from:"2022-11-19",to:"2022-11-22"}}));
+    assert.match(earliest,/disabled="" aria-label="區間前一日".*區間後一日 2022-11-23.*已到最早可查日期/s);
+    assert.doesNotMatch(earliest,/2022-11-18/);
+});
+
+test("daily trend year, group, metric and chart boundary submit together exactly once",async t=>{
+    const path="/live/trends/daily";
+    const search={group:"news",type:"total_views",from:"year",to:"2026-10-11",today:"1",limit:"20",offset:"20"};
+    const items=(key:string,values:string[])=>values.map((value,i)=>({label:value,href:path+"?"+key+"="+value,active:i===0}));
+    responses(t,{"live/trends/daily":{...report,tabRows:[
+        {label:"觀測度量",items:items("type",["total_views","count_videos"])},
+        {label:"比較群組",items:items("group",["news","party"])},
+        {label:"期間",items:[{label:"一週",href:path+"?days=7&group=news&type=total_views&today=1"}]}],
+        filters:[{key:"from",type:"text",value:"year"},{key:"to",type:"date",value:search.to},
+            {key:"days",type:"number",value:"7"},{key:"today",label:"圖表納入結束日",type:"select",value:"1",
+                options:[{label:"不納入",value:"0"},{label:"納入",value:"1"}]}]}},{from:"2026-01-01",to:search.to});
+    const html=renderToStaticMarkup(await ExpandedReport({...props(path),search}));
+    const form=html.match(/<form.*?<\/form>/s)![0];
+    for(const key of ["from","to","today","group","type","limit"])assert.equal(form.split('name="'+key+'"').length,2);
+    assert.match(form,/name="type".*value="total_views" selected="".*count_videos.*name="group".*value="news" selected="".*party.*name="today".*套用/s);
+    assert.doesNotMatch(form,/name="(?:days|offset)"/);
+    assert.match(html,/aria-label="期間快捷".*days=7&amp;group=news&amp;type=total_views&amp;today=1&amp;limit=20/s);
+});
+
+test("complete difference rankings show the raw value first in both tables without reordering",async t=>{
+    const calls=recording(t,()=>dayResult(datesOf("2026-10-04",2),false,true,true));
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search:{diff:"1"}}));
+    assert.match(html,/名次仍按差值排列。.*diff=0.*差值 = 當日原值 −（該詞期間合計 ÷ 2 天）.*差值詞.*當日原值 1\.9.*差值 \+0\.95.*期間合計 1\.9.*觀測資料.*data-label="當日原值".*data-label="相對期間平均差"/s);
+    assert.doesNotMatch(html,/缺日仍計入分母|正負反轉/);
+    assert.equal(calls.length,1);
+});
+
+test("daily cells preserve the sign, zero and precision returned by the ranking API",async t=>{
+    const dates=datesOf("2026-10-08",4);
+    const cells=Object.fromEntries(dates.map((date,i)=>[date,{value:"詞"+i,
+        detail:"差值 "+["0","-0.125","0.001","1,000.25"][i]+" · 當日 1 · 期間合計 4"}]));
+    const result=dayResult(dates,false,true,true);
+    result.data.sections![0].rows=[{rank:1,...cells}];
+    recording(t,()=>result);
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search:{diff:"1"}}));
+    const matrix=html.match(/<table.*?<\/table>/s)![0];
+    assert.match(matrix,/差值 0<.*差值 -0\.125<.*差值 \+0\.001<.*差值 \+1,000\.25</s);
 });

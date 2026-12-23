@@ -780,12 +780,28 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   .live-controls input[type=search] { max-width: none; }
 }
 
-/* A desktop preference must not change the phone view after rotation. */
+/* Links keep a full touch target without lowering sortable headings relative to the other cells. */
+.video-head th { vertical-align: middle; padding-block: 2px; }
+
+/* Desktop uses one switch. The phone comparison keeps a separate choice per metric. */
 @media (width >= 40rem) {
     .channel-table:has(> label input:not(:checked)) .channel-unobserved { display: none; }
 }
 @media (width < 40rem) {
     .channel-table > label { display: none; }
+    /* Match by metric, independently of the order chosen by the ranking. */
+    .channel-table:has(input[value="viewCount"]:not(:checked)) .metric-viewCount,
+    .channel-table:has(input[value="subscriberCount"]:not(:checked)) .metric-subscriberCount,
+    .channel-table:has(input[value="videoCount"]:not(:checked)) .metric-videoCount,
+    .channel-table:has(input[value="view_week"]:not(:checked)) .metric-view_week,
+    .channel-table:has(input[value="view_month"]:not(:checked)) .metric-view_month,
+    .channel-table:has(input[value="views_pred_week"]:not(:checked)) .metric-views_pred_week,
+    .channel-table:has(input[value="views_pred_month"]:not(:checked)) .metric-views_pred_month,
+    .channel-table:has(input[value="sub_week"]:not(:checked)) .metric-sub_week,
+    .channel-table:has(input[value="sub_month"]:not(:checked)) .metric-sub_month,
+    .channel-table:has(input[value="video_week"]:not(:checked)) .metric-video_week,
+    .channel-table:has(input[value="video_month"]:not(:checked)) .metric-video_month,
+    .channel-table:has(input[value="monthlyEstimateGap"]:not(:checked)) .metric-monthlyEstimateGap { display: none; }
 }
 /* Keep the two current selections visible together. Expand links across the
    full row so long preset names are never clipped in a half-width menu. */
@@ -842,4 +858,19 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
     content: "";
     display: block;
     width: calc(100% + var(--channel-end, 0px));
+}
+
+/* Keep the three measures aligned when a person's name needs its own line. */
+@container (width < 20rem) {
+  .mayor-readings, .mayor-readings :is(caption, thead, tbody) { display: block; }
+  .mayor-readings tr {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr 1fr;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .mayor-readings :is(td, th) { border: none; }
+  .mayor-readings thead th:first-child { position: absolute; clip-path: inset(50%); }
+  .mayor-readings tbody th { grid-column: 1 / -1; padding-bottom: 0; }
+  .mayor-readings td { font-size: .8125rem; }
 }

@@ -56,3 +56,24 @@ test('only YouTube player info reports are read from postMessage',()=>{
  assert.deepEqual(playerReport({event:'initialDelivery',info:{volume:20}}),{volume:20});
  for(const data of ['{"event":"onReady"}','oops',null,{event:'infoDelivery',info:{muted:'yes'}}])assert.deepEqual(playerReport(data)??{},{});
 });
+
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {LiveTable} from '../components/DataViews';
+import type {LiveRow} from './api';
+
+test('phone sorting offers each metric once and distinguishes the latest count from two peaks and samples',()=>{
+ const row:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
+    channelId:3,youtubeChannelId:'test',channelTitle:'交通台',description:'',thumbnail:null,
+    publishedAt:null,startedAt:null,views:null,likes:null,comments:null,
+    partialLogEvidence:true,trend:[{time:'2026-10-11T09:55:00Z',value:400},{time:'2026-10-11T09:59:00Z',value:350}],
+    updatedAt:'2026-10-11T10:00:00Z',tags:[],youtubeUrl:''};
+ const html=renderToStaticMarkup(createElement(LiveTable,{rows:[row],offset:20,complete:'/live/current?limit=200'}));
+ const sort=html.match(/<select.*?<\/select>/s)![0];
+ assert.deepEqual(Array.from(sort.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['current','todayPeak','trend','allTimePeak','channel','tags','start']);
+ assert.match(sort,/value="current" selected="">最後觀測在線.*最近取樣增減率/s);
+ assert.match(html,/目前高到低，切換排序方向/);
+ const card=html.match(/<ul aria-label="直播觀測清單".*?<\/ul>/s)![0];
+ assert.match(card,/原始排名 21.*最後觀測在線.*>300<.*觀測日峰值.*>400<.*部分取樣.*摘要峰值.*>310<.*17:55–17:59.*400 → 350 人.*更新時間.*18:00/s);
+ assert.doesNotMatch(html,/載入全部直播後排序/);
+});
