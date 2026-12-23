@@ -37,3 +37,9 @@ test('optional columns never conceal the sort metric or a measured zero',()=>{
  assert.match(html,/<th class="number">訂閱人數/);
  assert.match(html,/<th class="number channel-unobserved">近月估計差距/);
 });
+
+test('phone cards retain separate timestamps but explain the shared update policy once',()=>{
+ const cards=render(row,{rows:[row,{...row,id:43,updatedAt:null}]}).split('</ol>')[0]!;
+ assert.equal(cards.match(/不代表各項統計同時更新/g)?.length,1);
+ assert.equal(cards.match(/資料最後記錄：/g)?.length,2);
+});

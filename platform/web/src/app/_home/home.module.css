@@ -21,6 +21,7 @@
 .skip:focus { top: 12px; }
 .main { max-width: 1152px; margin: auto; padding: 0; }
 .edition { font-size: 12px; line-height: 1.7; margin-top: 6px; color: var(--muted); }
+.mastheadCloudCentre .edition { font-size: 12px; font-weight: 400; color: var(--muted); }
 .mastheadTagline { font-size: 14px; line-height: 1.6; color: var(--ink); letter-spacing: .04em; }
 .columns { display: grid; grid-template-columns: minmax(180px, .85fr) minmax(0, 2fr) minmax(210px, 1fr); align-items: start; gap: 20px; }
 .left, .center, .right { min-width: 0; }
@@ -438,5 +439,5 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { display: none; }
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { flex-basis: 100%; text-align: center; font-weight: 600; }
 }

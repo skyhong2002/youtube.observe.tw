@@ -8,7 +8,8 @@ import {reportStyle as ui} from "@/lib/report-styles";
 import {SEARCH_MAX_LENGTH} from "../../../../shared/report-limits";
 import {ExpandableTabs} from "../TabRowScroll";
 import Sparkline, {DIRECTION_TEXT, seriesDirection} from "../Sparkline";
-import {ObservationEmpty, toneColors, ToneDot, toneTotal} from "./ObservationControls";
+import {toneColors, ToneDot, toneTotal} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {PersonAvatar} from "./PersonAvatar";
 
 const labels = {name:"人物", latest:"最近提及", events:"頻道事件", videos:"引用影片", channels:"頻道", analysed:"已分析標題"};
@@ -54,9 +55,14 @@ export function PeopleRanking({data, search, pictures}: {data: PeopleReport; sea
             {labels[key]}<span aria-hidden="true">{active?(order==="desc"?"↓":"↑"):"↕"}</span>
         </Link>;
     };
+    // Without any analysis a count of 0 would read as a finding, so recovery comes first.
+    const missing = !data.coverage.observedDays;
+    const empty = !data.ranking.length && <ObservationEmpty title={q && !missing ? "這段期間找不到符合的人物" : "這段期間暫無人物資料"}
+        path="/people" search={search} coverage={data.coverage} source={{kind: "people"}}/>;
     return <>
+        {missing && empty}
         <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-semibold">{q ? "搜尋結果" : "熱門人物"} <span className="text-sm font-normal text-zinc-600 dark:text-zinc-400">· {count(data.total)} 人</span></h2>
+            <h2 className="font-semibold">{missing ? "搜尋人物" : <>{q ? "搜尋結果" : "熱門人物"} <span className="text-sm font-normal text-zinc-600 dark:text-zinc-400">· {count(data.total)} 人</span></>}</h2>
             <form method="get" action="/people" role="search" aria-label="搜尋人物" className="flex w-full max-w-full flex-wrap items-center gap-2 sm:w-auto">
                 {Object.entries(current).map(([key,value]) => value && <input key={key} type="hidden" name={key} value={value}/>)}
                 <input key={q} name="q" type="search" aria-label="人物姓名" className={ui.input+" w-44 min-w-0 flex-1"}
@@ -65,6 +71,7 @@ export function PeopleRanking({data, search, pictures}: {data: PeopleReport; sea
                 {q && <Link className={ui.link+" text-sm"} prefetch={false} href={"/people"+queryString(current)}>清除</Link>}
             </form>
         </div>
+        {missing && <p className={"mt-2 "+minor}>這段期間沒有分析可供搜尋。先送出姓名，切換期間後會保留。</p>}
         {data.ranking.length ? <>
             <ExpandableTabs key={sort+order} label="人物排序" compact current={labels[sort]+(order==="desc"?" ↓":" ↑")} className="mt-3 w-full sm:mr-0! lg:p-0!">
                 <div className={"flex w-full flex-wrap items-center text-zinc-600 lg:grid lg:gap-x-3 lg:px-3 dark:text-zinc-400 "+columns}>
@@ -117,7 +124,6 @@ export function PeopleRanking({data, search, pictures}: {data: PeopleReport; sea
                 })}
             </ol>
             {!hasTones && <p className={minor}>本頁人物尚無可核對的標題語氣分析。</p>}
-        </> : <ObservationEmpty title={q ? "這段期間找不到符合的人物" : "這段期間暫無人物資料"}
-            path="/people" search={search} date={data.coverage.to} days={data.coverage.days}/>}
+        </> : !missing && empty}
     </>;
 }

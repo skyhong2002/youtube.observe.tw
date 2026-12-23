@@ -17,6 +17,17 @@ export const NAV_GROUPS: Array<{ label: string; links: NavLink[] }> = [
   ] },
 ];
 
+// Use task groups on narrow screens without changing the one-row desktop order.
+const reports = NAV_GROUPS.flatMap(group => group.links);
+const mobileGroups = [
+  {label:'追蹤議題', paths:['/ai/days','/people','/mayor']},
+  {label:'查找內容', paths:['/videos','/live/current','/keywords']},
+  {label:'比較來源', paths:['/channels','/tags','/groups']},
+];
+export const MOBILE_NAV_GROUPS = mobileGroups.map(({label,paths})=>({
+  label, links:paths.flatMap(path=>reports.filter(link=>link.href.split('?')[0]===path)),
+}));
+
 /** Public research tools are available even when account services are disabled. */
 export const RESEARCH_LINKS = [
   { href: '/boards', label: '我的看板' },

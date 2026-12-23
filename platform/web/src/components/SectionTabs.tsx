@@ -1,5 +1,6 @@
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import Link from 'next/link';
+import {LiveReportMenu} from './LiveReportMenu';
 import {ExpandableTabs} from './TabRowScroll';
 
 export default function SectionTabs({
@@ -11,6 +12,7 @@ export default function SectionTabs({
   tabs: Array<{ href: string; label: string; current?: boolean }>;
   className?: string;
 }) {
+  if(label==='直播報表') return <LiveReportMenu key={tabs.find(tab=>tab.current)?.href} tabs={tabs}/>;
   return (
     <ExpandableTabs key={tabs.find(tab => tab.current)?.href} label={label} className={className}
       current={tabs.find(tab=>tab.current)?.label}

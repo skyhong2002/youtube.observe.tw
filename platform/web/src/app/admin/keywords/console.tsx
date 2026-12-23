@@ -172,6 +172,32 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
 
  const feedbackView=(message||result)&&<div ref={feedback} tabIndex={-1} className="grid scroll-my-24 gap-2">{message&&<p role="alert" className={'mb-0 '+styles.alert}>{message}</p>}{result&&<ExecutionView result={result}/>}</div>;
 
+ const proposal = <div className="grid min-w-0 gap-3">
+   <p className={styles.note}>搜尋並選擇詞彙，選保留或排除、寫下理由，再按「預覽提案」。{writeEnabled?'確認送出後會成為「待覆核」提案，核准前不會改變排行。':'現在不能送出，預覽不會留下紀錄。'}不確定用哪個詞，可先到<a className="mx-1 text-brand-700 underline dark:text-brand-300" href="/vocabulary">原始詞彙池</a>瀏覽。</p>
+   {!manual&&<div className="grid gap-2">
+    <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(!busy)void runSearch(vocabQuery);}}>
+     <label className="grid min-w-0 flex-1 basis-48 gap-1">搜尋詞彙<input type="search" className={styles.field} maxLength={VOCABULARY_QUERY_MAX} value={vocabQuery} disabled={busy} onChange={e=>changeQuery(e.target.value)}/></label>
+     <button className={styles.button} disabled={busy||vocabSearch.kind==='loading'||vocabularyQuery(vocabQuery)===null}>搜尋</button>
+    </form>
+    <VocabularyResults state={vocabSearch} selectedKey={chosen?.choice.key??null} onSelect={chooseVocabulary} onRetry={vocabSearch.kind==='idle'||vocabSearch.kind==='loading'?undefined:()=>void runSearch(vocabSearch.query)} disabled={busy}/>
+    {chosen?<SelectedVocabulary version={chosen.version} choice={chosen.choice}/>:<p className={styles.note}>尚未選擇詞彙。</p>}
+   </div>}
+   <div><button type="button" className="min-h-8 text-left text-sm underline underline-offset-4" disabled={busy} onClick={()=>setManualMode(!manual)}>{manual?'返回搜尋選擇詞彙':'進階：手動輸入已知快照的精確版本與詞彙鍵'}</button></div>
+   <fieldset disabled={busy} className="grid min-w-0 gap-2">
+    {manual&&<div className={styles.alert+' grid gap-2'}>
+     <p>進階模式：只用於從已知快照<strong>原樣複製</strong>儲存的詞彙版本與詞彙鍵。請勿以顯示文字自行計算雜湊；不符合快照的值會在伺服器預覽時被拒絕。</p>
+     <label className="grid gap-1">詞彙版本（原樣複製）<input className={styles.field} maxLength={100} spellCheck={false} autoComplete="off" value={submit.vocabularyVersion} onChange={e=>changeSubmit('vocabularyVersion',e.target.value)}/></label>
+     <label className="grid gap-1">詞彙鍵（64 位小寫十六進位，原樣複製）<input className={styles.field+' font-mono'} maxLength={64} spellCheck={false} autoComplete="off" value={submit.termKey} onChange={e=>changeSubmit('termKey',e.target.value)}/></label>
+    </div>}
+    <label className="grid gap-1">比對規則<select className={styles.field} value={submit.ruleVersion} onChange={e=>changeSubmit('ruleVersion',e.target.value)}>{RULE_VERSIONS.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+    <p className={styles.note}>公開詞彙 API 不提供比對規則；請明確選擇，伺服器預覽會驗證此規則是否與快照一致。</p>
+    <label className="grid gap-1">情境<select className={styles.field} value={submit.context} onChange={e=>changeSubmit('context',e.target.value)}>{REVIEW_CONTEXTS.map(v=><option key={v} value={v}>{contextLabels[v]}</option>)}</select></label>
+    <label className="grid gap-1">提案<select className={styles.field} value={submit.decision} onChange={e=>changeSubmit('decision',e.target.value)}>{DECISIONS.map(v=><option key={v} value={v}>{decisionLabels[v]}</option>)}</select></label>
+    <label className="grid gap-1">理由（必填，最多 2000 字）<textarea className={styles.field} rows={3} maxLength={MAX_REASON} value={submit.reason} onChange={e=>changeSubmit('reason',e.target.value)}/></label>
+    {submitProblem&&(chosen||submit.vocabularyVersion||submit.termKey||submit.reason)&&<p className={styles.note}>{submitProblem}</p>}
+    <div><button type="button" className={styles.button} disabled={busy||!!submitProblem||!!pending} onClick={()=>void runPreview('submit')}>{busy?'處理中…':'預覽提案'}</button></div>
+   </fieldset>
+ </div>;
  return layout(<div className="grid min-w-0 gap-3"><GateSummary info={info}/><RuleNote open={writeEnabled}/></div>,<>
 
   <section className={styles.card+' grid min-w-0 gap-3'} aria-label="覆核紀錄">
@@ -206,30 +232,10 @@ function KeywordReviewConsole({session}:{session:AccountSession}){
 
   <section className={styles.card+' grid min-w-0 gap-3'} aria-label="提出保留或排除提案">
    <h2 className="text-lg font-semibold">提出保留／排除提案{!writeEnabled&&'（目前只能預覽）'}</h2>
-   <p className={styles.note}>搜尋並選擇詞彙，選保留或排除、寫下理由，再按「預覽提案」。{writeEnabled?'確認送出後會成為「待覆核」提案，核准前不會改變排行。':'現在不能送出，預覽不會留下紀錄。'}不確定用哪個詞，可先到<a className="mx-1 text-brand-700 underline dark:text-brand-300" href="/vocabulary">原始詞彙池</a>瀏覽。</p>
-   {!manual&&<div className="grid gap-2">
-    <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(!busy)void runSearch(vocabQuery);}}>
-     <label className="grid min-w-0 flex-1 basis-48 gap-1">搜尋詞彙<input type="search" className={styles.field} maxLength={VOCABULARY_QUERY_MAX} value={vocabQuery} disabled={busy} onChange={e=>changeQuery(e.target.value)}/></label>
-     <button className={styles.button} disabled={busy||vocabSearch.kind==='loading'||vocabularyQuery(vocabQuery)===null}>搜尋</button>
-    </form>
-    <VocabularyResults state={vocabSearch} selectedKey={chosen?.choice.key??null} onSelect={chooseVocabulary} onRetry={vocabSearch.kind==='idle'||vocabSearch.kind==='loading'?undefined:()=>void runSearch(vocabSearch.query)} disabled={busy}/>
-    {chosen?<SelectedVocabulary version={chosen.version} choice={chosen.choice}/>:<p className={styles.note}>尚未選擇詞彙。</p>}
-   </div>}
-   <div><button type="button" className="min-h-8 text-left text-sm underline underline-offset-4" disabled={busy} onClick={()=>setManualMode(!manual)}>{manual?'返回搜尋選擇詞彙':'進階：手動輸入已知快照的精確版本與詞彙鍵'}</button></div>
-   <fieldset disabled={busy} className="grid min-w-0 gap-2">
-    {manual&&<div className={styles.alert+' grid gap-2'}>
-     <p>進階模式：只用於從已知快照<strong>原樣複製</strong>儲存的詞彙版本與詞彙鍵。請勿以顯示文字自行計算雜湊；不符合快照的值會在伺服器預覽時被拒絕。</p>
-     <label className="grid gap-1">詞彙版本（原樣複製）<input className={styles.field} maxLength={100} spellCheck={false} autoComplete="off" value={submit.vocabularyVersion} onChange={e=>changeSubmit('vocabularyVersion',e.target.value)}/></label>
-     <label className="grid gap-1">詞彙鍵（64 位小寫十六進位，原樣複製）<input className={styles.field+' font-mono'} maxLength={64} spellCheck={false} autoComplete="off" value={submit.termKey} onChange={e=>changeSubmit('termKey',e.target.value)}/></label>
-    </div>}
-    <label className="grid gap-1">比對規則<select className={styles.field} value={submit.ruleVersion} onChange={e=>changeSubmit('ruleVersion',e.target.value)}>{RULE_VERSIONS.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
-    <p className={styles.note}>公開詞彙 API 不提供比對規則；請明確選擇，伺服器預覽會驗證此規則是否與快照一致。</p>
-    <label className="grid gap-1">情境<select className={styles.field} value={submit.context} onChange={e=>changeSubmit('context',e.target.value)}>{REVIEW_CONTEXTS.map(v=><option key={v} value={v}>{contextLabels[v]}</option>)}</select></label>
-    <label className="grid gap-1">提案<select className={styles.field} value={submit.decision} onChange={e=>changeSubmit('decision',e.target.value)}>{DECISIONS.map(v=><option key={v} value={v}>{decisionLabels[v]}</option>)}</select></label>
-    <label className="grid gap-1">理由（必填，最多 2000 字）<textarea className={styles.field} rows={3} maxLength={MAX_REASON} value={submit.reason} onChange={e=>changeSubmit('reason',e.target.value)}/></label>
-    {submitProblem&&(chosen||submit.vocabularyVersion||submit.termKey||submit.reason)&&<p className={styles.note}>{submitProblem}</p>}
-    <div><button type="button" className={styles.button} disabled={busy||!!submitProblem||!!pending} onClick={()=>void runPreview('submit')}>{busy?'處理中…':'預覽提案'}</button></div>
-   </fieldset>
+   {writeEnabled ? proposal : <details>
+    <summary className="min-h-11 cursor-pointer py-2 font-medium">展開提案預覽，內容不會寫入</summary>
+    {proposal}
+   </details>}
    {pending&&pending.preview.command.action==='submit'&&executeBar}
    {origin==='submit'&&feedbackView}
   </section>

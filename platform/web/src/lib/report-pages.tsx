@@ -1,9 +1,12 @@
+import {EmptyVideoResults} from '@/components/EmptyVideoResults';
 import Link from 'next/link';
+import {shortDateTime} from '@/lib/format';
+import {LiveHeading,ObservationAge} from '@/components/ObservationAge';
 import {readKeywordMetadata} from './keyword-metadata-server';
 import {ChannelProfile} from '@/components/ChannelProfile';
 import {VideoSearchReadHint} from '@/components/VideoSearchReadHint';
 import {KeywordProfile} from '@/components/KeywordProfile';
-import {familyTabs,liveScopeLead,liveViewTabs} from '@/lib/report-navigation';
+import {familyTabs,liveScopeLead} from '@/lib/report-navigation';
 import {liveCoverageNotes} from '@/components/LiveCoverageNotice';
 import { COMMENTS_PUBLISHED } from '@/lib/comments-launch';
 import { TagFilters } from '@/components/TagFilters';
@@ -192,7 +195,8 @@ async function ReportBody({
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
                 <ReportFilters mode="videos" search={search} path={path} collection={data} />
-                {(data.rows.length > 0 || data.offset === 0) && <VideoTable rows={data.rows} query={first(search.q)} responsive/>}
+                {data.rows.length > 0 ? <VideoTable rows={data.rows} query={first(search.q)} responsive/>
+                    : data.offset === 0 && <EmptyVideoResults path={path} search={search}/>}
                 <Pagination collection={data} search={search} path={path} />
                 <ReportMethod path={path} description={route.description} meta={meta}/>
             </>
@@ -218,23 +222,20 @@ async function ReportBody({
         return (
             <>
                 <Heading
-                    title={route.title}
+                    title={data.rows.length ? <LiveHeading stamp={meta.updatedAt} requestedAt={meta.requestedAt} title={route.title}/> : route.title}
                     lead={liveScopeLead(search)}
                     meta={meta}
                 />
-                <LiveStreamNavigation current="current" />
                 <DataNotice meta={meta} />
-                <div className="paired-tabs mb-3">
-                    <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                    <Tabs items={liveViewTabs(search)} active={path} label="直播排行範圍" />
-                </div>
-                <ReportFilters mode="live" search={search} path={path} />
+                {data.rows.length > 0 && <ObservationAge stamp={meta.updatedAt} requestedAt={meta.requestedAt} />}
+                <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
+                <ReportFilters mode="live" search={search} path={path} liveAsOf={shortDateTime(meta.requestedAt)} />
                 {/* One quiet line instead of metric cards: the count, the listed viewers and the refresh control. */}
                 <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                     <p className="m-0 text-sm text-zinc-600 dark:text-zinc-400">
-                        <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{count(data.total)}</strong> 場直播
+                        <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{count(data.total)}</strong> 場直播觀測
                         <span aria-hidden="true" className="mx-2 text-zinc-300 dark:text-zinc-700">·</span>
-                        已列出的同時在線加總 <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{compact(data.rows.reduce((sum, row) => sum + row.currentViewers, 0))}</strong> 人
+                        所列直播最後觀測合計 <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{compact(data.rows.reduce((sum, row) => sum + row.currentViewers, 0))}</strong> 人
                         <span className="ml-1 text-xs text-zinc-500 dark:text-zinc-400">（同一觀眾可能重複計入）</span>
                     </p>
                     <RefreshControl />
@@ -265,7 +266,7 @@ async function ReportBody({
                 />
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <AiDailyBoard data={data} dated={Boolean(route.id)} />
+                <AiDailyBoard data={data} dated={Boolean(route.id || search.date || search.pk)} type={typeof search.type==="string" && !search.pk ? search.type : undefined} />
                 <ReportMethod path={path} description={route.description} meta={meta} notes={AI_DAILY_NETWORK_NOTES}/>
             </>
         );

@@ -42,7 +42,6 @@ export async function TopicRelatedVideos({dailyId,title,path,search}:{dailyId:nu
         <div className={ui.panel+" space-y-3"}>
             <p className="text-sm"><strong className="text-brand-700 dark:text-brand-400">{count(c.channels)} 個頻道在談</strong>
                 <span className="text-zinc-600 dark:text-zinc-400">（每日彙整引用 {count(c.aiChannels)} 個頻道{c.networks!==null&&<>，共 {count(c.networks)} 個媒體集團</>}）{c.videos>0&&<> · 另有 {count(c.videos)} 支相關影片，依觀看排序</>}</span></p>
-            <Link href={`/ai/events/${dailyId}/wall?${new URLSearchParams({event:title})}`} prefetch={false} className={ui.link+" inline-flex min-h-8 items-center text-sm"}>核對每日彙整與事件分析的來源影片 →</Link>
             <details className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                 <summary className="cursor-pointer py-1">如何比對其他影片？規則比對可能有誤判</summary>
                 規則比對 {d.date} 全部頻道的影片：標題同時出現議題人物與事件詞才算（沒有具名人物的議題需兩個事件詞）。這不是 AI 判讀，可能有誤判；每日彙整已引用的影片不重複列出。

@@ -36,7 +36,7 @@ export interface ChannelEventDetail {
     people: string[];
     keywords: string[];
     places: string[];
-    videos: {videoId:string; title:string|null; status:string}[];
+    videos: {videoId:string; title:string|null; publishedAt?:string|null; status:string}[];
     evidence?: ToneEvidence[];
     invalidReferences: number;
     snapshot: boolean;

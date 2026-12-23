@@ -10,7 +10,8 @@ import {DataNotice, Empty, Heading} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import {PeopleRanking} from "./PeopleRanking";
 import {PersonAvatar} from "./PersonAvatar";
-import {ObservationEmpty, RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ObservationTrend} from "./ObservationTrend";
 import {PeopleEventCard} from "./PeopleEventCard";
 
@@ -26,6 +27,10 @@ const rangeOf = (coverage: PeopleCoverage) => ({days: String(coverage.days), dat
 
 function Coverage({coverage: c}: {coverage: PeopleCoverage}) {
     const partial = c.observedDays < c.days || c.withheldSources > 0 || c.unresolvedVideos > 0;
+    // The empty state names the period itself. Keep only what it cannot explain.
+    if (!c.observedDays) return c.withheldSources > 0 ? <p role="status" className="mt-3 text-sm text-amber-800 dark:text-amber-300">
+        {count(c.withheldSources)} 筆分析尚未發布或無法讀取，暫不顯示。
+    </p> : null;
     return <p role="status" className={"mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums "+minor}>
         <span>{c.from === c.to ? c.to : c.from+" 至 "+c.to}</span>
         <span>已分析 {count(c.observedDays)} / {count(c.days)} 天 · {count(c.channels)} 個頻道</span>
@@ -103,7 +108,9 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
     };
 
     if (!data.events) return <ObservationEmpty title="這段期間尚無相關事件" path={path} search={search}
-        date={data.coverage.to} days={data.coverage.days} channelId={channelId ? Number(channelId) : undefined}/>;
+        coverage={data.coverage} source={{kind: "person", name: data.name}}>
+        {channelId && <Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={`/channels/${channelId}/ai/days`}>查閱頻道每日分析 →</Link>}
+    </ObservationEmpty>;
     return <>
         <PersonSummary data={data}/>
         <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">

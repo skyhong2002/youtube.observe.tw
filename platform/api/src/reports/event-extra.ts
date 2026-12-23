@@ -28,7 +28,12 @@ export function registerEventExtra(register:Register,service:ReportService){
 
 /** The date of Laravel's title "{event} 到 {date} 的相關報導" (AiEventReport::title(), urt_ai_date.date_to) is
  * AiEventData.date, the daily record's Taipei date; it is null for a record spanning several days. */
-function peopleFields(event:AiEventData,presentation:AiEventData['presentation']):AiEventPeopleFields{return {event:event.title,date:event.date,dailyId:event.dailyId,people:presentation.people,media:presentation.media};}
+function peopleFields(event:AiEventData,presentation:AiEventData['presentation']):AiEventPeopleFields{
+ const cited=new Set(presentation.people?.groups.flatMap(group=>group.rows.flatMap(row=>
+  row.citations.flatMap(c=>c.href&&c.id?[c.id]:[]))));
+ const citedDetails=event.videos.filter(v=>cited.has(v.id)).map(({id,title,publishedAt})=>({id,title,publishedAt}));
+ return {event:event.title,date:event.date,dailyId:event.dailyId,people:presentation.people,media:presentation.media,citedDetails};
+}
 const VIDEO_ID=/^[A-Za-z0-9_-]{11}$/,SOURCE_VIDEO_LIMIT=48;
 /** Laravel AiEventReport::wallVideos(): each summary's facts then opinions, then the people
  * analysis's supporting, opposing and other persons' videos, unique by video id (first card wins).
@@ -37,9 +42,9 @@ const VIDEO_ID=/^[A-Za-z0-9_-]{11}$/,SOURCE_VIDEO_LIMIT=48;
 export function eventWall(event:Pick<AiEventData,'analyses'|'videos'>&{presentation?:AiEventData['presentation']}):Pick<AiEventWallData,'citedVideos'|'sourceVideos'|'sourceVideosTotal'>{
  const presentation=event.presentation??eventPresentation(event.analyses),local=new Map(event.videos.map(v=>[v.id,v])),seen=new Set<string>(),citedVideos:AiEventWallVideo[]=[];
  const localSource=(id:string)=>{const v=local.get(id);return v?channelSource({u_id:v.channelId,channelTitle:v.channelTitle,youtubeChannelId:v.youtubeChannelId}):null;};
- const add=(c:EventCitation,label:string,kind:AiEventWallVideo['kind'])=>{const id=c.id;if(!id||!c.href||!VIDEO_ID.test(id)||seen.has(id))return;seen.add(id);citedVideos.push({videoId:id,label,media:c.media,kind,title:local.get(id)?.title||null,source:c.sourceChannel??localSource(id)});};
+ const add=(c:EventCitation,label:string,kind:AiEventWallVideo['kind'])=>{const id=c.id;if(!id||!c.href||!VIDEO_ID.test(id)||seen.has(id))return;seen.add(id);citedVideos.push({videoId:id,label,media:c.media,kind,title:local.get(id)?.title||null,publishedAt:local.get(id)?.publishedAt??null,source:c.sourceChannel??localSource(id)});};
  for(const s of presentation.summaries){for(const f of s.facts)add(f.citation,f.headline,'fact');for(const o of s.opinions)add(o.citation,o.content,'opinion');}
  for(const kind of ['supporting','opposing','other'] as const)for(const g of presentation.people?.groups.filter(g=>g.kind===kind)??[])for(const p of g.rows)for(const c of p.citations)add(c,p.person,kind);
  const rest=event.videos.filter(v=>VIDEO_ID.test(v.id)&&!seen.has(v.id));
- return {citedVideos,sourceVideos:rest.slice(0,SOURCE_VIDEO_LIMIT).map(v=>({videoId:v.id,label:v.title||v.id,media:v.channelTitle,kind:'source',title:v.title||null,source:localSource(v.id)})),sourceVideosTotal:rest.length};
+ return {citedVideos,sourceVideos:rest.slice(0,SOURCE_VIDEO_LIMIT).map(v=>({videoId:v.id,label:v.title||v.id,media:v.channelTitle,kind:'source',title:v.title||null,publishedAt:v.publishedAt??null,source:localSource(v.id)})),sourceVideosTotal:rest.length};
 }

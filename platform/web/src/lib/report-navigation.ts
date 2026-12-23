@@ -100,7 +100,7 @@ export function familyTabs(path:string,search:Search={},coverage?:ReportMeta['co
  if(family==='tags'){base=/^\d+$/.test(id??'')?`/tags/${id}`:'/tags';parts=[...(base==='/tags'?[]:[['channels','頻道'] as [string,string]]),['videos','影片'],...(COMMENTS_PUBLISHED?[['comments','留言'] as [string,string]]:[]),['cloud','文字雲'],['days','逐日'],['trends','趨勢']];}
  if(family==='keywords'&&id){base=`/keywords/${id}`;parts=[['videos','影片'],['cloud','文字雲'],['days','逐日'],['groups/trends','群組趨勢'],['live/trends','直播趨勢']];}
  if(family==='groups'&&id){base=`/groups/${id}`;parts=[['','群組內容'],...(Object.hasOwn(groupDefinitions,id)?[['ranking','排行'],['trends','趨勢']] as [string,string][]:[])];}
- if(family==='live'){base='/live';parts=[['current','即時排行'],['days','每日直播'],['periods','期間'],['hours','逐時'],['channels','頻道'],['tags','直播詞彙'],['continuous','連續直播'],['trends/daily','每日趨勢'],['walls/news','直播電視牆']];}
+ if(family==='live'){base='/live';parts=[['current','即時排行'],['upcoming','直播預告'],['days','每日直播排行'],['periods','期間排行'],['hours','逐時趨勢'],['channels','頻道排行'],['tags','直播詞彙'],['continuous','連續直播'],['trends/daily','每日趨勢'],['walls/news','直播電視牆']];}
  if(family==='ai'){base='/ai';parts=[['days','每日議題'],['hours','每小時'],['periods','跨日議題'],['aspects','觀點比較'],['days/prompt','AI 讀取資料']];}
  // The wall's family link follows the current variant. Its own switcher
  // still distinguishes the three walls, including when deep-linked.
@@ -128,15 +128,25 @@ const liveScope=(search:Search)=>{const params=new URLSearchParams();for(const k
 const sameScope=(a:URLSearchParams,b:string)=>{const c=new URLSearchParams(b);return [...new Set([...a.keys(),...c.keys()])].every(key=>a.get(key)===c.get(key));};
 /** Lead text naming the preset tag scope of /live/current, like the original page title. */
 export function liveScopeLead(search:Search):string|undefined{const scope=liveScope(search);return livePresets.find(p=>sameScope(scope,p.scope))?.lead||undefined;}
-/** nav_live.php: 現在正直播排行 and 正直播排行(排除帶狀) keep the selected tags; the presets replace them. */
-export function liveViewTabs(search:Search):(ReportTab&{active:boolean})[]{
- const scope=liveScope(search),hours=scalar(search.hours),q=[...scope].map(([key,value])=>key+'='+encodeURIComponent(value).replace(/%2C/gi,',')).join('&'),href=(query:string)=>'/live/current'+(query?'?'+query:'');
- const preset=livePresets.find(p=>sameScope(scope,p.scope));
- return [
-  {label:'現在正直播排行',href:href(q),active:!hours&&!preset},
-  {label:'正直播排行(排除帶狀)',href:href([q,'hours=24'].filter(Boolean).join('&')),active:hours==='24'},
-  ...livePresets.map(p=>({label:p.label,href:href(p.scope),active:!hours&&p===preset})),
- ];
+/** Switching one dimension must not silently clear another. Restart at the
+ * first result and only forward the public live search and page size. */
+export function liveViewTabs(search:Search) {
+ const scope=liveScope(search), hours=scalar(search.hours)||'';
+ const href=(filters:URLSearchParams,start:string)=>{
+  const params=new URLSearchParams(filters);
+  for(const key of ['q','limit']){
+   const value=scalar(search[key]);
+   if(value)params.set(key,value);
+  }
+  if(start)params.set('hours',start);
+  return '/live/current'+(params.size?'?'+params.toString().replace(/%2C/gi,','):'');
+ };
+ const channels=livePresets.map(p=>({label:p.label,href:href(new URLSearchParams(p.scope),hours),active:sameScope(scope,p.scope)}));
+ if(!channels.some(item=>item.active))channels.unshift({label:'自訂分類',href:href(scope,hours),active:true});
+ const starts=['','24'];
+ if(!starts.includes(hours))starts.push(hours);
+ const windows=starts.map(start=>({label:start?start+' 小時內':'不限',href:href(scope,start),active:hours===start}));
+ return {channels,windows};
 }
 export function wallVariantTabs():ReportTab[]{return [{href:'/live/walls/news',label:'新聞直播'},{href:'/live/walls/china',label:'中國直播'},{href:'/live/walls/alternate',label:'其他直播'}];}
 

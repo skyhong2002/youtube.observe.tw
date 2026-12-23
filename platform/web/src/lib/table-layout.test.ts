@@ -160,7 +160,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(all,/aria-label="直播觀測清單"/);
  assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
- assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','同時在線','今日高峰','今日走勢','主檔高峰','頻道','頻道分類','開播時間']);
+ assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','最後觀測在線','觀測日峰值','最近取樣','摘要峰值','頻道','頻道分類','開播時間']);
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1 \[&amp;_td\]:align-middle/);
@@ -180,7 +180,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(render(createElement(LiveTable,{rows:[{...live,publishedAt:null}]})),/<time title="更新於 未記錄">—<\/time>/);
  assert.match(render(createElement(LiveTable,{rows:[{...live,publishedAt:'2026-10-20T20:00:00Z',startedAt:'2026-10-20T21:01:00Z'}]})),/<time dateTime="2026-10-20T21:01:00Z" title="更新於 [^"]*">10\/21 05:01<\/time>/);
  assert.match(render(createElement(LiveTable,{rows:[{...live,publishedAt:'2026-10-20T20:00:00Z'}]})),/<time dateTime="2026-10-20T20:00:00Z"[^>]*>10\/21 04:00<\/time>/);
- // 最近趨勢線 → 今日走勢: a sparkline of today's samples labelled with its Taipei clock span, 「—」 without samples.
+ // 最近趨勢線 → 最近取樣: a sparkline of today's samples labelled with its Taipei clock span, 「—」 without samples.
  const trend=render(createElement(LiveTable,{rows:[{...live,trend:[{time:'2026-10-20T21:00:00Z',value:5},{time:'2026-10-20T23:12:00Z',value:9}]}]}));
  assert.match(trend,/<polyline points=/);
  assert.match(trend,/title="台北時間 05:00–07:12 共 2 筆取樣：5 → 9 人"/);
@@ -225,7 +225,7 @@ test('mobile live cards keep full distinguishing titles, attribution and every o
  const mobile=html.slice(0,html.indexOf('<div class="table-frame'));
  assert.match(mobile,/sm:hidden/);assert.doesNotMatch(mobile,/table-lead|line-clamp|<table/);
  for(const row of lives){assert.ok(mobile.includes(row.title));assert.ok(mobile.includes(`/videos/${row.id}`));}
- for(const label of ['同時在線','今日高峰','主檔高峰','更新時間','頻道分類','YouTube 原始來源','部分取樣'])assert.ok(mobile.includes(label),label);
+ for(const label of ['最後觀測在線','觀測日峰值','摘要峰值','更新時間','頻道分類','YouTube 原始來源','部分取樣'])assert.ok(mobile.includes(label),label);
  assert.equal(mobile.match(/>來源頻道</g)?.length,2);
  assert.doesNotMatch(html,/min-width:1280px/);assert.match(html,/hidden sm:block/);
  assert.match(mobile,/dark:text-zinc-400/);

@@ -66,13 +66,14 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
         {responsive&&<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:hidden">
             <input type="checkbox" className="channel-compare size-4 accent-brand-700"/>改用表格比較所有指標
         </label>}
+        {responsive&&<p className="mb-1 text-xs leading-relaxed text-zinc-600 group-has-[.channel-compare:checked]/channels:hidden sm:hidden dark:text-zinc-400">「資料最後記錄」不代表各項統計同時更新。</p>}
         {responsive&&<ol className="divide-y divide-zinc-200 group-has-[.channel-compare:checked]/channels:hidden dark:divide-zinc-800 sm:hidden" aria-label="頻道排行列表">{rows.map((row,index)=>{
           const selected=ranking?CHANNEL_SORTS.find(([key])=>key===ranking.column):undefined;
-          return <li key={row.id} className="py-4">
+          return <li key={row.id} className="pt-3 pb-1">
             <div className="flex min-w-0 items-start gap-2"><span className="pt-1 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{String(offset+index+1).padStart(2,'0')}</span><Link href={`/channels/${row.id}`} className="flex min-w-0 items-start gap-2 font-medium hover:underline"><ChannelAvatar avatar={row.avatar} title={row.title} size={24}/><span className="min-w-0 whitespace-normal break-words [overflow-wrap:anywhere]">{row.title||'頻道名稱尚未取得'}</span></Link></div>
-            <dl className="mt-2"><dt className="text-sm text-zinc-600 dark:text-zinc-400">{selected?.[1]??'訂閱人數'}</dt><dd className="mt-1 break-all text-xl font-semibold tabular-nums">{count(selected?row[channelColumns[selected[0]]]:row.subscribers)}</dd></dl>
-            <p className="mt-2 text-[13px] text-zinc-600 dark:text-zinc-400">資料最後記錄：{dateTime(row.updatedAt)}；不代表各項統計同時更新。</p>
-            <details className="mt-2 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium text-brand-800 dark:text-brand-200">其他指標與分類</summary><dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-sm">{(ranking?CHANNEL_SORTS.filter(([key])=>key!==ranking.column).map(([key,label])=>[label,count(row[channelColumns[key]])]):[['近七日觀看增量',count(row.weeklyViews)],['累計影片',count(row.videoCount)]]).map(([label,value])=><div key={label} className="contents"><dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}{ranking&&<div className="contents"><dt className="text-zinc-600 dark:text-zinc-400">近月估計差距</dt><dd className="text-right tabular-nums">{count(row.monthlyEstimateGap)}</dd></div>}</dl><p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">頻道分類：{row.tags.length?row.tags.map((tag,i)=><span key={tag.id}>{i>0?'、':''}<Link href={`/tags/${tag.id}/channels`} className="underline">{tag.name}</Link></span>):'尚未收錄'}</p></details>
+            <dl className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 pl-6"><dt className="text-sm text-zinc-600 dark:text-zinc-400">{selected?.[1]??'訂閱人數'}</dt><dd className="break-all text-lg font-semibold tabular-nums">{count(selected?row[channelColumns[selected[0]]]:row.subscribers)}</dd></dl>
+            <p className="pl-6 text-xs leading-5 text-zinc-600 dark:text-zinc-400">資料最後記錄：{dateTime(row.updatedAt)}</p>
+            <details className="pl-6 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-medium text-brand-800 dark:text-brand-200">其他指標與分類</summary><dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-sm">{(ranking?CHANNEL_SORTS.filter(([key])=>key!==ranking.column).map(([key,label])=>[label,count(row[channelColumns[key]])]):[['近七日觀看增量',count(row.weeklyViews)],['累計影片',count(row.videoCount)]]).map(([label,value])=><div key={label} className="contents"><dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="text-right tabular-nums">{value}</dd></div>)}{ranking&&<div className="contents"><dt className="text-zinc-600 dark:text-zinc-400">近月估計差距</dt><dd className="text-right tabular-nums">{count(row.monthlyEstimateGap)}</dd></div>}</dl><p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">頻道分類：{row.tags.length?row.tags.map((tag,i)=><span key={tag.id}>{i>0?'、':''}<Link href={`/tags/${tag.id}/channels`} className="underline">{tag.name}</Link></span>):'尚未收錄'}</p></details>
           </li>;
         })}</ol>}
         <div className={responsive?'hidden sm:block group-has-[.channel-compare:checked]/channels:block channel-table':undefined}>
@@ -233,17 +234,18 @@ const LiveTrend=({row}:{row:LiveRow})=>{
     // The window is today's (Taipei) latest samples, roughly every 11 minutes; show its clock span so the unit is plain.
     return <span className="inline-flex flex-col items-start gap-0.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人`}>
         <span className={DIRECTION_TEXT[seriesDirection(row.trend.map(p=>p.value))]}><Sparkline values={row.trend.map(p=>p.value)} className="h-6 w-16"/></span>
-        <small className="text-xs leading-3 tabular-nums text-zinc-500 dark:text-zinc-400">{clockTime(start.time)}–{clockTime(end.time)}</small>
+        <small className="text-xs leading-3 tabular-nums text-zinc-500 dark:text-zinc-400">{clockTime(start.time)}{row.trend.length>1&&'–'+clockTime(end.time)}</small>
+        <small className="text-xs tabular-nums text-zinc-600 dark:text-zinc-300">{count(start.value)}{row.trend.length>1&&' → '+count(end.value)} 人</small>
     </span>;
 };
 /** Relative change across the trend window; sorts rising streams first. */
 const trendChange=(row:LiveRow)=>row.trend.length<2?null:(row.trend.at(-1)!.value-row.trend[0]!.value)/Math.max(row.trend[0]!.value,1);
 const LIVE_COLUMNS:LiveSortColumn[]=[
     {key:'rank',label:'直播',className:table.leadHead,hint:'依同時在線排名'},
-    {key:'current',label:'同時在線',numeric:true,className:'number'},
-    {key:'todayPeak',label:'今日高峰',numeric:true,className:'number'},
-    {key:'trend',label:'今日走勢',hint:'依走勢起訖的增減比例排序'},
-    {key:'allTimePeak',label:'主檔高峰',numeric:true,className:'number'},
+    {key:'current',label:'最後觀測在線',numeric:true,className:'number'},
+    {key:'todayPeak',label:'觀測日峰值',numeric:true,className:'number'},
+    {key:'trend',label:'最近取樣',hint:'依走勢起訖的增減比例排序'},
+    {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number'},
     {key:'channel',label:'頻道',text:true},
     {key:'tags',label:'頻道分類',text:true},
     {key:'start',label:'開播時間'},
@@ -268,7 +270,7 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
     const differentPeaks = rows.some(row => row.allTimePeak != null && row.todayPeak > row.allTimePeak);
     return <>
     {differentPeaks && <p className="mb-3 border-l-2 border-brand-600 pl-3 text-[13px] leading-5 text-zinc-700 dark:text-zinc-300">
-        今日高峰取目前在線人數、今日取樣與日誌峰值中的最大值。主檔高峰來自直播主檔，更新時間不同，可能低於今日高峰。
+        比較同一天請用「觀測日峰值」，取最後在線、當日取樣與每日紀錄的最大值。直播摘要另行更新，峰值可能較低。
     </p>}
     <LiveSortable columns={LIVE_COLUMNS} complete={complete} rowClassName={table.row} tableClassName={`${table.nowrap} w-full [&_td]:py-1 [&_td]:align-middle`} rows={rows.map((row,index)=>({
         key:row.id,
@@ -289,9 +291,9 @@ export function LiveTable({ rows,offset=0,complete }: { rows: LiveRow[];offset?:
             </div>
             <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-zinc-100 pt-2.5 dark:border-zinc-800">
               <dl className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">同時在線</dt><dd className="m-0 text-lg font-semibold leading-6 tabular-nums text-zinc-950 dark:text-zinc-50">{count(row.currentViewers)}</dd></div>
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">今日高峰</dt><dd className="m-0 text-sm tabular-nums">{count(row.todayPeak)}{row.partialLogEvidence&&<span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">部分取樣</span>}</dd></div>
-                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">主檔高峰</dt><dd className="m-0 text-sm tabular-nums">{count(row.allTimePeak)}</dd></div>
+                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">最後觀測在線</dt><dd className="m-0 text-lg font-semibold leading-6 tabular-nums text-zinc-950 dark:text-zinc-50">{count(row.currentViewers)}</dd></div>
+                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">觀測日峰值</dt><dd className="m-0 text-sm tabular-nums">{count(row.todayPeak)}{row.partialLogEvidence&&<span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">部分取樣</span>}</dd></div>
+                <div><dt className="text-xs text-zinc-600 dark:text-zinc-400">摘要峰值</dt><dd className="m-0 text-sm tabular-nums">{count(row.allTimePeak)}</dd></div>
               </dl>
               <div className="shrink-0"><LiveTrend row={row}/></div>
             </div>

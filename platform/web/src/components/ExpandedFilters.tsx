@@ -21,6 +21,7 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
     const channelTrend = /^\/channels\/\d+\/trends$/.test(path);
     const tagTrend = /^\/tags(?:\/\d+)?\/trends$/.test(path);
     const liveTags = path==='/live/tags';
+    const dailyRanking = /^\/(?:tags(?:\/\d+)?|keywords\/[^/]+)\/days$/.test(path);
     let from = fields.find(f=>f.key==='from')?.value;
     let to = fields.find(f=>f.key==='to')?.value;
     const offset = fields.find(f=>f.key==='today')?.value || '0';
@@ -47,10 +48,19 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
         }
         if (groupMetric && f.key==='days' && from && f.value!=='year') return;
         if (taxonomy[f.key]) return taxonomy[f.key]+' '+f.value.split(',').length+' 項';
-        if(f.key==='days' && /^\/tags(?:\/\d+)?\/days$/.test(path)) return '往前 '+f.value+' 日';
+        if (dailyRanking && f.key==='days') return from ? undefined : '含結束日共 '+(Number(f.value)+1)+' 天';
         return f.label+' '+selection;
     }).filter(Boolean);
     if (period) applied.unshift(period.description);
+    // Daily APIs keep taxonomy and the relative end date in the query, outside
+    // their filter schema. Make those hidden inputs visible in the summary.
+    if (dailyRanking) {
+        for (const [key,label] of Object.entries(taxonomy)) {
+            const value=[search[key]].flat().filter(Boolean).join(',');
+            if (!known.has(key) && value) applied.push(label+' '+value);
+        }
+        if (!to && search.today && search.today!=='0') applied.push('結束日往前 '+search.today+' 天');
+    }
     const form = <ReportFilterForm path={path} alignEnd>
         {Object.entries(search).filter(([key]) => !known.has(key) && key!=='offset' && !period?.keys.includes(key))
             .flatMap(([key,value]) => [value].flat().map((v,i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
@@ -60,7 +70,7 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
                 value={Array.isArray(search[filter.key]) ? search[filter.key] : filter.value ?? ''}/>
         ) : (
             <label className={ui.label} key={filter.key}>
-                {filter.label}
+                {dailyRanking && filter.key==='days' ? '往前日數（另含結束日）' : filter.label}
                 {filter.type==='select' ? (
                     <select className={ui.input} name={filter.key} defaultValue={filter.value}>
                         {filter.options?.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}
@@ -71,6 +81,7 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
         <span className="flex items-center gap-3 self-end"><button type="submit" className={ui.primary}>套用</button>
             <a className="inline-flex min-h-11 items-center px-2 text-zinc-600 underline underline-offset-4 dark:text-zinc-400" href={path}>清除</a>
         </span>
+        {dailyRanking && <p className="basis-full text-zinc-600 dark:text-zinc-300">填寫開始日期時，以該日為準。留白時才依往前日數計算。</p>}
         {reordered && <p className="basis-full">查詢時已依日期先後排列，欄位保留原始輸入。</p>}
         {groupMetric && <p className="basis-full leading-relaxed text-zinc-600 dark:text-zinc-300">
             從開始日期的次日算起，含結束日。起訖相同時只看當日。「今年起」以結束日當年的 1 月 1 日為起點。

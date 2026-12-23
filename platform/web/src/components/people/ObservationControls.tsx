@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {mediaTones, type MediaTone, type ToneCounts} from "../../../../shared/people";
 import type {Search} from "@/lib/api";
-import {shiftDay} from "@/lib/ai-day-prompt-preview";
 import {count} from "@/lib/format";
 import {queryString} from "@/lib/query-string";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -38,32 +37,6 @@ export function ToneBar({tones, compact = false}: {tones: ToneCounts; compact?: 
 }
 
 const windows = [1, 7, 28, 90];
-/** The observation API caps each query at 90 days. Only the history pages can
- * supply dates outside this window, and their events can have a different scope. */
-export function ObservationEmpty({title, path, search, date, days, channelId}: {
-    title: string; path: string; search: Search; date: string; days: number; channelId?: number;
-}) {
-    const {offset: _offset, ...filters} = search;
-    const end = days < 90 ? date : shiftDay(date, -90);
-    const history = channelId ? `/channels/${channelId}/ai/days` : "/ai/days";
-    return <section className="my-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-5 text-center text-sm dark:border-zinc-700 dark:bg-zinc-900/60">
-        <h2 className="text-base font-medium">{title}</h2>
-        <p className="mt-2 text-pretty leading-relaxed text-zinc-600 dark:text-zinc-400">
-            保留條件查詢其他期間，或先查閱{channelId ? "頻道每日分析" : "每日議題"}的日期，再用「自訂期間」核對。
-        </p>
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            {end >= "1001-01-01" && <Link prefetch={false} className={ui.button+" tabular-nums"}
-                href={path+queryString({...filters, date:end, days:"90"})}>
-                {days < 90 ? "查 90 天" : "往前查 90 天"} · {shiftDay(end,-89)} 至 {end}
-            </Link>}
-            <Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={history}>
-                {channelId ? "查閱頻道每日分析" : "查閱每日議題"} →
-            </Link>
-            {days === 90 && search.date && <Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"}
-                href={path+queryString({...filters, date:undefined, days:"90"})}>回到最近 90 天</Link>}
-        </div>
-    </section>;
-}
 export function RangePicker({path, search, days, date}: {path: string; search: Search; days: number; date: string}) {
     const {offset: _offset, date: _date, days: _days, ...filters} = search;
     return <div className="flex flex-wrap items-start gap-x-1 gap-y-2 text-sm sm:gap-x-3">

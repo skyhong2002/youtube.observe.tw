@@ -12,6 +12,7 @@ type Series={name:string;type:string;data:(number|null)[];connectNulls:boolean;i
 test('a plain series is one line with gaps kept and the theme accent', () => {
  const data=points(5),option=timeChartOption({points:data,label:'觀看',unit:'次',compact:false,window:chartWindow(5),theme});
  const series=option.series as Series[];
+ assert.equal(option.xAxis.axisLabel.showMaxLabel,true);
  assert.equal(series.length,1);
  assert.deepEqual(series[0]!.data,[0,10,null,30,40]);
  assert.equal(series[0]!.connectNulls,false);

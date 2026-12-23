@@ -14,6 +14,8 @@ import {reportStyle as ui} from "@/lib/report-styles";
 import {aiStack} from "@/lib/ai-table-stack";
 import {count} from "@/lib/format";
 import {readAiReportPages} from "@/lib/ai-hours-pages";
+import {AiDateEmpty,DateJump} from "@/components/ai/AiDateControls";
+import {dayHref} from "@/lib/ai-date-evidence";
 import {aiHoursTitle,hourGroups,pageHref,shiftDate,taipeiToday,type HourGroup,type HourTopic} from "@/lib/ai-hours-board";
 
 /** The Laravel /ai/hours content and order (date and condition switchers, the filter line,
@@ -76,25 +78,27 @@ export async function AiHoursBoard({apiPath,path,search,title}:{apiPath:string;p
     const groups=hourGroups(data.rows,data.sections?.[0]?.rows??[]),topics=groups.reduce((n,g)=>n+g.topics.length,0);
     const hourCounts=groups.reduce((m,g)=>m.set(g.hour,(m.get(g.hour)??0)+1),new Map<string,number>());
     const anchor=date??taipeiToday(),prev=shiftDate(anchor,-1),next=shiftDate(anchor,1);
+    const scope=condition==="all"?"":`「${conditionLabel(condition)}」條件`;
+    const keep={condition:search.condition,type:search.type,limit:search.limit};
     const dateHref=(d:string)=>pageHref(path,search,{date:d});
     return <>
         <Heading title={aiHoursTitle(date,condition)} lead={`${count(topics)} 個議題 · ${count(groups.length)} 個時段${type?` · 資料類型 ${type}`:""}`} meta={meta}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                <SectionTabs label="日期" tabs={[
-                    {href:dateHref(prev),label:`← ${prev}`},
-                    ...(date?[{href:dateHref(date),label:date,current:true}]:[]),
-                    ...(next<=taipeiToday()?[{href:dateHref(next),label:`${next} →`}]:[]),
-                ]}/>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <DateJump action={path} date={date} keep={keep}
+                    previous={date?{href:dateHref(prev),label:prev}:undefined}
+                    next={date&&next<=taipeiToday()?{href:dateHref(next),label:next}:undefined}/>
                 <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:pageHref(path,search,{condition:key==="all"?null:key}),label,current:condition===key}))}/>
             </div>
             {groups.length?groups.map(group=><Hour key={group.sourceId} group={group} duplicate={(hourCounts.get(group.hour)??0)>1}/>)
-                :<div className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400" role="status">
-                    <p>{date??"今天"}{condition==="all"?"":`「${conditionLabel(condition)}」條件`}目前沒有每小時 AI 摘要。</p>
-                    <p className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-2"><Link className={ui.link} href={dateHref(prev)}>← 看 {prev}</Link>{condition!=="all"&&<Link className={ui.link} href={pageHref(path,search,{condition:null})}>改看全部媒體</Link>}</p>
-                </div>}
+                :data.total===0&&<AiDateEmpty title={date?`${date} ${scope}沒有可用的每小時 AI 摘要`:`目前查不到${scope||"任何"}每小時 AI 摘要`}
+                    description="沒有摘要不代表當天沒有報導，也可能是摘要尚未產出或暫不呈現。"
+                    query={{kind:"hours",condition,date,path,search}} kept={scope||undefined}>
+                    {condition!=="all"&&<Link className={ui.link} href={pageHref(path,search,{condition:null})}>改看全部媒體</Link>}
+                    {date&&<Link className={ui.link} href={dayHref(date,condition)} prefetch={false}>查 {date} 每日議題</Link>}
+                </AiDateEmpty>}
         </div>
         <Pagination collection={data} search={search} path={path}/>
         <ReportMethod path={path} meta={meta} notes={[

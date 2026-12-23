@@ -7,7 +7,8 @@ import {familyTabs} from "@/lib/report-navigation";
 import {DataNotice, Heading, Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import type {ChannelComparison} from "../../../../shared/people";
-import {ObservationEmpty, RangePicker} from "./ObservationControls";
+import {RangePicker} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ChannelAvatar} from "../ChannelAvatar";
 
 import {distributionColors as colors} from "./distribution-colors";
@@ -27,25 +28,28 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
     const dimension = first(search.by) === "angle" ? "angle" : "camp";
     const range = {date: c.to, days: String(c.days)};
     return <>
-        <Heading title="頻道報導比較" lead={data.channels.length+" 個頻道"} meta={meta}/>
+        <Heading title="頻道報導比較" lead={channels.length ? count(channels.length)+" 個頻道" : "比較各頻道事件的政黨角度與報導視角"} meta={meta}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs("/ai/aspects", search, meta.coverage)} active="/ai/aspects"/>
         <div className="flex flex-wrap items-start justify-between gap-3">
             <RangePicker path={path} date={c.to} days={c.days} search={search}/>
-            <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" py-3 text-sm"}>歷史模型評分 →</Link>
+            {channels.length > 0 && <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" py-3 text-sm"}>歷史模型評分 →</Link>}
         </div>
-        <p className={minor+" mt-3 tabular-nums"}>{c.from} 至 {c.to} · 已分析 {c.observedDays} / {c.days} 天</p>
+        {channels.length > 0 && <p className={minor+" mt-3 tabular-nums"}>{c.from} 至 {c.to} · 已分析 {c.observedDays} / {c.days} 天</p>}
         {(c.withheldSources > 0 || c.unresolvedVideos > 0) &&
             <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">暫不顯示 {count(c.withheldSources)} 筆分析，另有 {count(c.unresolvedVideos)} 筆影片引用待核對。</p>}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
+        {channels.length > 0 && <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
             <h2 className="font-semibold">各頻道事件占比</h2>
             <nav aria-label="比較面向" className="flex gap-1 text-sm">{dimensions.map(([key, label]) =>
                 <Link key={key} href={path+queryString({...range, by:key})} prefetch={false}
                     className={"rounded-md px-3 py-2.5 "+(key===dimension?"bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-300":minor+" hover:underline")}
                     aria-current={key===dimension?"page":undefined}>{label}</Link>)}</nav>
-        </div>
+        </div>}
         {channels.length > 0 && <p className={minor+" my-3"}>長條顯示全部事件的分布。點選分類可核對事件與影片，分類只描述該則報導。</p>}
-        {!channels.length ? <ObservationEmpty title="這段期間沒有可比較的頻道事件" path={path} search={search} date={c.to} days={c.days}/> :
+        {!channels.length ? <ObservationEmpty title="這段期間沒有可比較的頻道事件" path={path} search={search} coverage={c} source={{kind: "comparison"}}>
+            <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"}>歷史模型評分 →</Link>
+            <p className="text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">歷史評分是舊模型對整個頻道的描述，不分期間，不能與逐則事件的占比直接比較。</p>
+        </ObservationEmpty> :
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {channels.map(channel => {
                 const base = `/channels/${channel.channelId}/insights`;

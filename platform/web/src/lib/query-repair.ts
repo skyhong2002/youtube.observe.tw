@@ -89,7 +89,10 @@ function repairForm(url:URL, repair:QueryRepair|undefined) {
         const swap=new URLSearchParams([...carried(url,['from','to']),['from',to],['to',from]]);
         const fields=[['from','開始日期',from],['to','結束日期',to]].map(([name,label,value])=>
             `<label>${label}${value?'（'+value+'）':''}<input type="date" name="${name}" value="${value}"${required} aria-describedby="reason">${inverted&&name==='to'?'<span>須在開始日當天或之後</span>':''}</label>`).join('');
-        return form(['from','to'],fields)+(inverted?`<p><a class="swap" href="?${escape(swap.toString())}">對調起訖日期並套用<br>${to} 至 ${from}</a></p>`:'');
+        const shortcut = inverted
+            ? `<div class="swap"><a class="primary" href="?${escape(swap.toString())}">對調起訖日期並套用 · ${to} 至 ${from}</a><span>或自行修改下方日期（台北時間）</span></div>`
+            : '';
+        return form(['from','to'],shortcut+fields);
     }
     if(repair.kind==='sort')return form(['column'],`<label>排序<select name="column" aria-describedby="reason">${videoSorts.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>`);
     const query=single('q').slice(0,SEARCH_MAX_LENGTH).replace(/[\ud800-\udbff]$/,'');
@@ -181,7 +184,8 @@ header form input{flex:1;min-width:0;height:2.5rem;padding:0 0 0 .75rem;border:0
 main{flex:1;padding-block:1.5rem}h1{padding-bottom:.75rem;border-bottom:1px solid var(--line);font-size:1.5rem;font-weight:600;line-height:2rem;letter-spacing:-.025em}
 .card{max-width:42rem;margin:2rem auto;padding:1.75rem 1.5rem;border:1px solid var(--line);border-top:4px solid light-dark(#e7000b,#f00);border-radius:.75rem;background:var(--panel);text-align:center}
 .card h2{font-size:1.25rem;font-weight:700;line-height:1.75rem;letter-spacing:-.025em}#reason{max-width:28rem;margin:.75rem auto 0;font-size:.9375rem;line-height:1.625;color:var(--muted);text-wrap:pretty}
-.swap{display:inline-block;padding:.625rem 0;text-decoration:underline;text-underline-offset:.2em}
+.repair:has(.swap){align-items:start}.repair:has(.swap) button{margin-top:1.5rem}.swap{flex-basis:100%;display:grid;justify-items:center;gap:1rem;font-size:.8125rem;color:var(--muted)}
+.swap a{flex-wrap:wrap;text-wrap:balance}.repair:has(.swap) button.primary{background:var(--field);color:var(--fg);border-color:var(--edge)}.repair:has(.swap) button.primary:hover{background:var(--hover)}
 .repair,.actions{display:flex;flex-wrap:wrap;align-items:end;justify-content:center;gap:.75rem;margin-top:1.25rem}
 .kept{flex:0 0 100%;min-width:0;font-size:.8125rem;line-height:1.25rem;color:var(--muted)}.kept ul{display:flex;flex-wrap:wrap;justify-content:center;gap:.375rem;margin-top:.375rem}.kept li{min-width:0;padding:.125rem .625rem;border:1px solid var(--line);border-radius:.375rem;background:var(--field);color:var(--fg)}.kept ul+p{margin-top:.375rem}
 .repair label{display:grid;gap:.375rem;min-width:0;font-size:.75rem;font-weight:500;color:var(--muted);text-align:left}.repair :is(input,select){min-width:9rem;max-width:100%;min-height:2.75rem;padding:.375rem .75rem;border:1px solid var(--edge);border-radius:.375rem;background:var(--bg);color:var(--fg);font-size:1rem;font-weight:400}
@@ -194,7 +198,7 @@ footer{margin-top:3.5rem;font-size:.875rem;color:var(--muted)}footer a:hover{col
 .pills{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem}.pills a{display:inline-flex;align-items:center;gap:.375rem;min-height:2.25rem;padding-inline:.75rem;border:1px solid var(--edge);border-radius:99px;background:var(--panel);color:var(--soft);font-size:.8125rem}.pills a:hover{border-color:var(--brand)}
 .links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem 1.5rem}.links h2{margin-bottom:.625rem;font-size:.75rem;font-weight:600;line-height:1rem;letter-spacing:.025em;color:var(--fg)}.links li+li{margin-top:.125rem}.links a{display:inline-flex;align-items:center;min-height:2rem;padding-block:.125rem}.links a:hover{text-decoration:underline;text-underline-offset:4px}.links [aria-hidden]{margin-left:.125rem;color:#9f9fa9}
 .rights{display:flex;flex-direction:column;gap:.75rem;margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--line);font-size:.75rem;line-height:1.5rem}.rights a{display:inline-flex;align-items:center;gap:.25rem;align-self:start;min-height:2rem;white-space:nowrap}
-@media(max-width:39.99rem){.repair :is(label,input,select,.primary){width:100%}}
+@media(max-width:39.99rem){.repair:has(.swap) button{margin-top:0}.repair :is(label,input,select,.primary){width:100%}}
 @media(min-width:40rem){.card{padding:2.25rem 2.5rem}.panel div{grid-template-columns:repeat(3,minmax(0,1fr))}.links{max-width:28rem;column-gap:4rem}.rights{flex-direction:row;align-items:center;justify-content:space-between}.rights a{align-self:auto}}
 @media(min-width:64rem){.bar{gap:.75rem}.wide{display:block}.find-toggle,.menu{display:none}.bar>.mark{max-width:none;margin-right:.5rem}.sections{display:flex;gap:.25rem}.sections a{justify-content:center}.tools{position:relative;margin-left:-.5rem}.tools .panel{inset:100% 0 auto auto;width:14rem;margin-top:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:.5rem}.tools[open]>summary{background:var(--hover)}.find{width:9rem;margin-left:auto}header form input{font-size:.875rem}.columns{grid-template-columns:minmax(0,1fr) auto;gap:5rem}.links{max-width:none}}
 @media(min-width:80rem){.sections a{padding-inline:.75rem}.find{width:11rem}}

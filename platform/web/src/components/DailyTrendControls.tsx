@@ -49,17 +49,6 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
             </span>
             <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
         </summary>
-        <ReportSwitches path={path} rows={switches}/>
-        {shortcuts?.length ? <nav aria-label="期間快捷" className="flex flex-wrap items-center gap-2 border-y border-(--line) py-2">
-            <span className="text-zinc-600 dark:text-zinc-300">期間快捷 · 改以最近來源日結束</span>
-            {shortcuts.map(item=>{
-                const href=safeReportHref(item.href);
-                return href && <Link key={href} href={href} aria-current={item.active?"page":undefined}
-                    className={ui.button+" aria-[current=page]:bg-brand-50 aria-[current=page]:text-brand-800 dark:aria-[current=page]:bg-brand-950 dark:aria-[current=page]:text-brand-200"}>
-                    {item.label}
-                </Link>;
-            })}
-        </nav> : null}
         <ReportFilterForm path={path} alignEnd>
             {Object.entries(search).filter(([key]) => key !== 'offset' && key !== 'today' && !period.keys.includes(key))
                 .flatMap(([key, value]) => [value].flat().map((v, i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
@@ -74,5 +63,19 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
                 <a className="inline-flex min-h-11 items-center px-2 text-zinc-600 underline underline-offset-4 dark:text-zinc-400" href={path}>清除</a>
             </span>
         </ReportFilterForm>
+        <div className="mb-3 border-t border-(--line) pt-3">
+            <p className="mb-2 text-[13px] text-zinc-600 dark:text-zinc-300">直接切換報表 · 不會套用上方未送出的修改</p>
+        <ReportSwitches path={path} rows={switches}/>
+        {shortcuts?.length ? <nav aria-label="期間快捷" className="flex flex-wrap items-center gap-2 border-y border-(--line) py-2">
+            <span className="text-zinc-600 dark:text-zinc-300">期間快捷 · 改以最近來源日結束</span>
+            {shortcuts.map(item=>{
+                const href=safeReportHref(item.href);
+                return href && <Link key={href} href={href} aria-current={item.active?"page":undefined}
+                    className={ui.button+" aria-[current=page]:bg-brand-50 aria-[current=page]:text-brand-800 dark:aria-[current=page]:bg-brand-950 dark:aria-[current=page]:text-brand-200"}>
+                    {item.label}
+                </Link>;
+            })}
+        </nav> : null}
+        </div>
     </details>;
 }

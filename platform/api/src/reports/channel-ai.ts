@@ -69,7 +69,7 @@ async function selectedDaily(reader:Reader,id:number,q:Query,people=false){
 interface TopicSource{source:Row;topic:ChannelTopic;index:number}
 async function references(reader:Reader,id:number,topics:TopicSource[]){
  const ids=[...new Set(topics.flatMap(t=>t.topic.videos))];if(ids.length>5000||topics.length>10000||topics.reduce((n,t)=>n+t.topic.videos.length,0)>20000)throw new ChannelAiBoundError('Channel analysis reference bound exceeded.');
- const videos=ids.length?await reader.rows(sql`SELECT videoId,title,u_id FROM urt_video WHERE videoId IN(${sql.join(ids.map(v=>sql`${v}`),sql`, `)}) AND BINARY videoId IN(${sql.join(ids.map(v=>sql`BINARY ${v}`),sql`, `)}) LIMIT 5001`):[];
+ const videos=ids.length?await reader.rows(sql`SELECT videoId,title,u_id,publishedAt FROM urt_video WHERE videoId IN(${sql.join(ids.map(v=>sql`${v}`),sql`, `)}) AND BINARY videoId IN(${sql.join(ids.map(v=>sql`BINARY ${v}`),sql`, `)}) LIMIT 5001`):[];
  if(videos.length>5000)throw new ChannelAiBoundError('Channel analysis source-video bound exceeded.');
  const requested=new Set(ids),exact=videos.filter(v=>requested.has(text(v.videoId)));
  const occurrences=new Map<string,number>();for(const video of exact)occurrences.set(text(video.videoId),(occurrences.get(text(video.videoId))??0)+1);
@@ -94,7 +94,7 @@ export async function channelAiDays(reader:Reader,id:number,q:Query={},identity?
   const [{topic,source:record}]=topics;
   const detail:ChannelEventDetail={
    ...topic,channelId:id,channelTitle:snapshot?.channelTitle??c.title,date:text(record.date_from).slice(0,10),snapshot:!!snapshot,
-   videos:topic.videos.map((videoId,i)=>({videoId,title:refs.byId.has(videoId)?text(refs.byId.get(videoId)?.title)||videoId:null,status:text(refs.rows[i].status)})),
+   videos:topic.videos.map((videoId,i)=>({videoId,title:refs.byId.has(videoId)?text(refs.byId.get(videoId)?.title)||videoId:null,publishedAt:timestamp(refs.byId.get(videoId)?.publishedAt),status:text(refs.rows[i].status)})),
    related:available.filter(t=>t!==topics[0]).slice(0,12).map(t=>({
     title:t.topic.title,references:t.topic.videos.length,
     href:channelEventHref({channelId:id,pk:selection.pk,event:t.topic.title,item:t.index,snapshot:selection.snapshot,condition:text(q.condition)})

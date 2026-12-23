@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import {liveViewTabs} from '@/lib/report-navigation';
 import {FilterPicker} from './FilterPicker';
 import type {FilterPickerMode} from './FilterPickerInput';
 import {reportStyle as ui} from '@/lib/report-styles';
@@ -19,13 +21,15 @@ export function ReportFilters({
     mode,
     path,
     channelRanking,
+    liveAsOf,
     collection,
 }: {
     search: Search;
     mode: "live" | "channels" | "videos" | "ai";
     path: string;
     channelRanking?: ChannelRanking;
-    collection?: { rows: unknown[]; total: number | null; offset: number };
+    liveAsOf?: string;
+    collection?: { rows: unknown[]; total: number | null; offset: number; hasNext?: boolean; totalStatus?: string };
 }) {
     // channelId is one urt_channel.u_id; channelIds is the independent legacy u_id list.
     const keywordVideos=mode==='videos'&&path.startsWith('/keywords/'),channelVideos=mode==='videos'&&/^\/channels\/\d+\/videos$/.test(path),maxLimit=mode==='videos'?VIDEO_LIST_MAX:200;
@@ -96,14 +100,25 @@ export function ReportFilters({
         <span className="flex">{buttons('inline-flex min-h-10 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 dark:bg-brand-600')}</span>
     </ReportFilterForm>;
     if(mode==='live') {
+        const {channels, windows} = liveViewTabs(search);
         const scope = TAXONOMY.filter(([key])=>present(key)).map(([key,label])=>label+' '+(first(search[key])||'').split(',').length+' 項');
-        const summary = [first(search.q), ...scope, hours && '開播 '+hours+' 小時內'].filter(Boolean).join(' · ');
+        const preset = channels.find(item=>item.active)?.label;
+        const summary = [first(search.q), preset==='自訂分類'?scope.join('、'):preset, hours?(liveAsOf?'截至 '+liveAsOf+' 前 '+hours+' 小時內開播':'開播 '+hours+' 小時內'):'不限開播時間'].filter(Boolean).join(' · ');
         return <details key={formKey} className="live-controls group mb-3 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
                 <span className="shrink-0 font-semibold text-brand-700 dark:text-brand-300">篩選條件</span>
                 <span className="min-w-0 text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">{summary||'搜尋、分類與開播時間'}</span>
                 <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
             </summary>
+            <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2 border-y border-zinc-200 py-2 dark:border-zinc-700">
+                {[{label:'頻道範圍',items:channels},{label:'開播時間',items:windows}].map(({label,items})=>
+                    <nav key={label} aria-label={label} className="flex flex-wrap items-center gap-1">
+                        <span className="mr-2 text-xs text-zinc-600 dark:text-zinc-400">{label}</span>
+                        {items.map(item=><Link key={item.label} href={item.href} prefetch={false}
+                            aria-current={item.active?'true':undefined}
+                            className="inline-flex min-h-10 items-center rounded-lg px-2.5 hover:bg-zinc-100 aria-current:bg-brand-50 aria-current:font-semibold aria-current:text-brand-800 dark:hover:bg-zinc-800 dark:aria-current:bg-brand-950 dark:aria-current:text-brand-200">{item.label}</Link>)}
+                    </nav>)}
+            </div>
             {form}
         </details>;
     }
@@ -111,7 +126,9 @@ export function ReportFilters({
     {form}
     {collection && <p className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400" role="status">
         <strong className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-            {collection.total === null ? `本頁 ${count(shown)} 筆` : `共 ${count(collection.total)} 筆`}
+            {collection.total !== null ? `共 ${count(collection.total)} 筆`
+                : collection.offset===0 && collection.totalStatus==='not-computed' && collection.hasNext===false
+                    ? `本次查詢 ${count(shown)} 筆` : `本頁 ${count(shown)} 筆`}
         </strong>
         {collection.offset > 0 && shown > 0 && <span>本頁第 {count(collection.offset + 1)}–{count(collection.offset + shown)} 筆</span>}
         {mode==='videos' && (!first(search.column)||first(search.column)==='publishedAt') && <span className="text-[13px]">依發布時間由新到舊</span>}

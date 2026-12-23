@@ -16,11 +16,11 @@ export function RefreshControl() {
     }, [automatic, router]);
     return (
         <span className="inline-flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
-            <label className="inline-flex cursor-pointer items-center gap-1.5" title="切到其他分頁時暫停，回來後繼續">
+            <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5" title="切到其他分頁時暫停，回來後繼續">
                 <input type="checkbox" className="accent-brand-700" checked={automatic} onChange={(event) => setAutomatic(event.currentTarget.checked)} />
-                每 60 秒自動更新
+                每 60 秒檢查新資料
             </label>
-            <button type="button" className="text-brand-700 underline-offset-2 hover:underline disabled:text-zinc-400 dark:text-brand-400" onClick={() => startTransition(() => router.refresh())} disabled={pending}>
+            <button type="button" className="min-h-10 text-brand-700 underline-offset-2 hover:underline disabled:text-zinc-400 dark:text-brand-400" onClick={() => startTransition(() => router.refresh())} disabled={pending}>
                 {pending ? "更新中…" : "立即更新"}
             </button>
         </span>

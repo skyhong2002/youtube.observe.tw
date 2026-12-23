@@ -5,6 +5,7 @@ import {safeReportHref,reportLinkPrefetch} from '@/lib/report-contract';
 import {topicVideoIds} from '@/lib/topic-video';
 import {coverageFigures} from '@/lib/topic-coverage';
 import {DataNotice,Unavailable} from '@/components/ReportUI';
+import {ObservationAge} from '@/components/ObservationAge';
 import {LiveStreamNavigation} from '@/components/LiveStreamNavigation';
 import Masthead,{mastheadCanvases} from './Masthead';
 import PageMethod from '@/components/PageMethod';
@@ -42,7 +43,7 @@ function KeywordCloud({view,pictures}:{view:KeywordView;pictures:ReturnType<type
 /** On phones the ranking follows the stories, so give the reason here too. */
 function KeywordCloudNote({view}:{view:KeywordView}){
  return <div className={styles.panelNote} role="status">
-  {view.summary&&<p><KeywordPeriod summary={view.summary} window={view.window}/></p>}
+  {view.summary&&<p className="font-medium text-zinc-900 dark:text-zinc-200"><KeywordPeriod summary={view.summary} window={view.window}/></p>}
   {view.message?<p className={styles.cloudMessage} data-keyword-state={view.kind}>{view.message}</p>
    :<p className={styles.cloudFallback}>這個版面放不下關鍵字，請查看熱門標籤排行。</p>}
  </div>;
@@ -83,9 +84,9 @@ export default async function HomePage(){
     {lead?<><article className={styles.hero}><Link href={topicHref(lead)} prefetch={reportLinkPrefetch(topicHref(lead))} className={styles.heroImage} tabIndex={-1} aria-hidden="true"><TopicPicture topic={lead} data={data} fixture={meta.dataset==='fixture'} variant="hero" priority/></Link><div className={styles.heroContent}><span className={styles.heroBadge}>焦點 01 {lead.keywords.length>0&&<span>／ {lead.keywords.slice(0,2).join(' · ')}</span>}</span><h3><Link href={topicHref(lead)} prefetch={reportLinkPrefetch(topicHref(lead))} className={styles.heroLink}>{lead.title}</Link></h3><TopicMeta topic={lead} date={data.aiDate}/><TopicReferences topic={lead}/><div className={styles.heroCamp}>{leadChannels.map(e=><Link key={e.channelId} href={`/channels/${encodeURIComponent(e.channelId)}`}><ChannelAvatar avatar={e.channelAvatar} title={e.channelTitle} size={16}/>{" "}{e.channelTitle}</Link>)}</div><div className={styles.heroFoot}><span>從已保存的分析回到來源影片 · <MethodLink>怎麼算</MethodLink></span><Link href={topicHref(lead)} prefetch={reportLinkPrefetch(topicHref(lead))}>查看議題與來源 <Arrow/></Link></div></div></article><div className={styles.storyList}>{rest.map((topic,i)=><article className={styles.story} key={topic.id}><div className={styles.storyBody}><p className={styles.storyTags}><span className={styles.storyIndex}>{String(i+2).padStart(2,'0')}</span>{topic.keywords.slice(0,3).join(' / ')}</p><h3><Link href={topicHref(topic)} prefetch={reportLinkPrefetch(topicHref(topic))}>{topic.title}</Link></h3><TopicMeta topic={topic} date={data.aiDate}/><TopicReferences topic={topic}/></div><Link href={topicHref(topic)} prefetch={reportLinkPrefetch(topicHref(topic))} className={styles.thumbnail} tabIndex={-1} aria-hidden="true"><TopicPicture topic={topic} data={data} fixture={meta.dataset==='fixture'} variant="story"/></Link></article>)}<Link href="/ai/days" className={styles.more}>探索更多議題 <Arrow/></Link></div></>:<div className={styles.empty}><span aria-hidden="true">◎</span><h2>尚無已整理的焦點議題</h2><p>議題分析需要可用的來源影片；尚未產出不代表沒有公共討論。</p><Link href="/ai/days">前往每日議題 <Arrow/></Link></div>}
    </section>
    <aside className={styles.right} aria-label="即時直播與頻道分類">
-    <Section title="即時直播" href="/live/current" label="全部直播"/>
+    <Section title="直播觀測" href="/live/current" label="全部直播"/>
     <div className={styles.gapList}>{data.live.slice(0,4).map(live=>{
-     return <article className={styles.gapGroup} key={live.id}><Link href={`/videos/${encodeURIComponent(live.id)}`} className={styles.liveCover} tabIndex={-1} aria-hidden="true"><VideoPicture videoId={meta.dataset==='fixture'?null:live.id} variant="live"/></Link><p className={styles.gapGroupTitle}><ChannelAvatar avatar={live.channelAvatar} title={live.channelTitle} size={16}/><span>{live.channelTitle}</span></p><Link className={styles.liveTitle} href={`/videos/${encodeURIComponent(live.id)}`}>{live.title}</Link><p className={styles.liveStats}><strong>最近記錄 {count(live.currentViewers)} 人</strong><span>觀測日峰值 {count(live.todayPeak)} 人</span>{live.partialLogEvidence&&<span>部分取樣</span>}<span>最後觀測 {dateTime(live.updatedAt)}（台北）</span></p></article>;
+     return <article className={styles.gapGroup} key={live.id}><Link href={`/videos/${encodeURIComponent(live.id)}`} className={styles.liveCover} tabIndex={-1} aria-hidden="true"><VideoPicture videoId={meta.dataset==='fixture'?null:live.id} variant="live"/></Link><p className={styles.gapGroupTitle}><ChannelAvatar avatar={live.channelAvatar} title={live.channelTitle} size={16}/><span>{live.channelTitle}</span></p><Link className={styles.liveTitle} href={`/videos/${encodeURIComponent(live.id)}`}>{live.title}</Link><p className={styles.liveStats}><strong>最近記錄 {count(live.currentViewers)} 人</strong><span>觀測日峰值 {count(live.todayPeak)} 人</span>{live.partialLogEvidence&&<span>部分取樣</span>}<span>最後觀測 {dateTime(live.updatedAt)}（台北）</span></p><ObservationAge stamp={live.updatedAt} requestedAt={meta.requestedAt}/></article>;
     })}</div>
     {!data.live.length&&<p className={styles.notice}>{data.summary.liveChannels>0?`有 ${count(data.summary.liveChannels)} 個頻道有直播觀測，但目前沒有符合最近有效觀測條件、可以列出的直播。`:'目前沒有符合最近有效觀測條件的直播。'}</p>}
     <Section title="從分類看頻道" href="/tags" label="全部分類" later/>

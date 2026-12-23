@@ -1,3 +1,6 @@
+import {Suspense} from "react";
+import type {AiDaysData} from "@/lib/api";
+import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import Link from "next/link";
 import SectionTabs from "@/components/SectionTabs";
 import {Heading,DataNotice,Unavailable,Tabs,Metric} from "@/components/ReportUI";
@@ -21,6 +24,27 @@ const omittedReasons:Record<string,string>={
     invalid_result:"無法解析這個媒體的摘要。",
 };
 const conditionLabel=(key:string)=>AI_DAILY_CONDITIONS.find(([k])=>k===key)?.[1]??key;
+
+/** Compare independent sources only for a single day. The prompt data cannot
+ * tell us why a channel in a stored report did not match the current selection. */
+async function DailyScope({date,condition,eligible,included}:{date:string;condition:string;eligible:number;included:number}){
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+        const result=await Promise.race([
+            api<AiDaysData>("ai/days",{date,condition},{optional:true}),
+            new Promise<null>(resolve=>{timer=setTimeout(resolve,RECOVERY_BUDGET_MS,null);}),
+        ]);
+        if(!result?.ok)return null;
+        const daily=result.response.data;
+        const summaries=daily.sourceStats?.channels??daily.sourceChannels;
+        if(daily.date!==date || daily.condition!==condition || typeof summaries!=="number")return null;
+        return <p className="border-l-2 border-brand-600 pl-3 tabular-nums">
+            <strong>同日議題</strong> 讀到 {count(summaries)} 個頻道的摘要。
+            <strong>本次預覽</strong> 符合來源條件 {count(eligible)} 個，納入 {count(included)} 個。
+        </p>;
+    }catch{return null;}
+    finally{clearTimeout(timer);}
+}
 
 function MediaTitle({channelId,title,videos}:{channelId:number;title:string;videos:number}){
     return <h3 className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold leading-snug">
@@ -84,6 +108,9 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 </form>
             </>}
             <div className="space-y-1 text-sm leading-relaxed">
+                {period&&!period.custom&&media&&<Suspense fallback={null}>
+                    <DailyScope date={period.from} condition={condition} eligible={data.sourceCount} included={media.length}/>
+                </Suspense>}
                 <p><strong>按預覽當下的資料組裝</strong> · 「{conditionLabel(condition)}」每個頻道只取期間相符的最新一份{promptTypeName(first(search.type)||"oneday")}摘要，最多 {count(data.sourceLimit)} 個頻道。每則事件須符合格式，至少須引用 {condition==="all"?2:1} 支影片。</p>
                 {period && !period.custom && <p className="text-zinc-600 dark:text-zinc-400">
                     <Link prefetch={false} className={ui.link+" underline underline-offset-2"} href={dayHref(period.from,condition)}>同日議題</Link>可能採用先前儲存的彙整。{media?.length===0?"目前納入 0 個媒體，也不代表當天沒有議題。":"來源和篩選門檻不同，頻道與事件數可能有差異。"}
@@ -91,10 +118,16 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 <p>每個議題須有 2 至 6 家媒體報導，每家限選 1 則。預覽不會呼叫模型或寫入資料。{period?.custom&&"跨日範圍僅供預覽，每日彙整只處理單日。"}</p>
             </div>
             <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="提示詞統計">
-                <Metric label="納入的媒體" value={media?count(media.length):"—"} unit="個" detail={`${count(data.sourceCount)} 個頻道有${period?.custom?"期間":"當日"}摘要 · 未納入 ${count(data.omitted)}`}/>
+                <Metric label="納入的媒體" value={media?count(media.length):"—"} unit="個" detail={`${count(data.sourceCount)} 個頻道符合本次來源條件 · 超出上限 ${count(data.omitted)}`}/>
                 <Metric label="來源事件" value={media?count(events):"—"} unit="個" detail={media?`影片引用合計 ${count(videos)} 次`:"未提供引用統計"}/>
                 <Metric label="輸出事件數" value={data.bounds?`${data.bounds.min} – ${data.bounds.max}`:"—"} unit="個" detail="要求模型輸出的事件數範圍"/>
             </section>
+            {omitted.length>0&&<div className="text-sm leading-relaxed">
+                <h2 className="font-semibold">未納入的原因</h2>
+                {Array.from(new Set(omitted.map(m=>m.reason))).map(reason=><p key={reason}>
+                    {count(omitted.filter(m=>m.reason===reason).length)} 個媒體 · {omittedReasons[reason]??"請查看原始條件。"}
+                </p>)}
+            </div>}
             <PromptStatus data={data}/>
             <PromptDetails data={data} filters={filters} omitted={omitted}/>
             {media&&(media.length>0||omitted.length>0)&&<section className="space-y-3" aria-labelledby="prompt-media">

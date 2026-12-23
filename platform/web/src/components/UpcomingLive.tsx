@@ -1,14 +1,14 @@
-import {DataNotice, Empty, Heading} from './ReportUI';
+import {DataNotice, Empty, Heading, Tabs} from './ReportUI';
 import type {ReportMeta, UpcomingLiveData} from '@/lib/api';
 import {UpcomingTable} from './DataViews';
-import {LiveStreamNavigation} from './LiveStreamNavigation';
+import {familyTabs} from '@/lib/report-navigation';
 
 export function UpcomingLive({data, meta}: {data: UpcomingLiveData; meta: ReportMeta}) {
     return (
         <>
             <Heading title="直播預告" meta={meta} method={false} />
-            <LiveStreamNavigation current="upcoming" />
             <DataNotice meta={meta} />
+            <Tabs items={familyTabs("/live/upcoming")} active="/live/upcoming" />
             <p className="mb-4 text-sm text-zinc-700 dark:text-zinc-300">
                 列出觀測頻道未來七天內已排定的直播，時間以台灣時間顯示。開播時間可能調整，請以 YouTube 為準。
             </p>

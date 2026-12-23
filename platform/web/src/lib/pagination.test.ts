@@ -30,3 +30,23 @@ test('unavailable count differs from intentionally skipped count; numeric other 
 test('bounded search failure suggests explicit narrowing without claiming a zero result or applying a window',()=>{
  const rendered=renderToStaticMarkup(createElement(VideoSearchReadHint));assert.match(rendered,/選擇頻道或發布日期範圍後重試/);assert.match(rendered,/沒有自動套用日期限制/);assert.match(rendered,/不能據此判定沒有相關影片/);assert.doesNotMatch(rendered,/href=|最近 7 天|共 0/);
 });
+
+test('an explicitly exhausted first search page describes the returned set without inventing an archive total',()=>{
+ const result=html({...unknown,hasNext:false,rows:[{},{}]});
+ assert.match(result,/已列出本次查詢的 2 筆影片，沒有下一頁/);
+ assert.doesNotMatch(result,/總數未計算|共 2 筆/);
+ assert.equal(html({...unknown,hasNext:false,rows:[]}),"");
+ assert.match(html({...unknown,hasNext:false,totalStatus:"unavailable"}),/總數暫時無法取得/);
+});
+
+test('an empty corrected query can relax the time window without losing the research topic or threshold', async()=>{
+ const {EmptyVideoResults}=await import('../components/EmptyVideoResults');
+ const path='/channels/2/videos',search={q:'交通',from:'2026-10-08',to:'2026-10-08',min:'150',column:'viewCount',limit:'25',offset:'0',unrecognized:'omit'};
+ const markup=renderToStaticMarkup(createElement(EmptyVideoResults,{path,search}));
+ const links=[...markup.matchAll(/href="([^"]+)"/g)].map(m=>new URL(m[1]!.replaceAll('&amp;','&'),'https://example.test'));
+ assert.equal(links.length,4);
+ assert.equal(links[0]!.pathname,path);
+ assert.deepEqual(Object.fromEntries(links[0]!.searchParams),{q:'交通',min:'150',column:'viewCount',limit:'25'});
+ assert.deepEqual(Object.fromEntries(links[1]!.searchParams),{q:'交通',from:search.from,to:search.to,column:'viewCount',limit:'25'});
+ assert.doesNotMatch(markup,/omit|offset=/);
+});

@@ -126,6 +126,7 @@ test('a reversed range can be swapped without forwarding unrecognized fields or 
  const html=main(await rejected('/videos?from=2026-10-11&to=2026-10-08&q=abc&min=150&token=example-private&offset=25'));
  assert.match(html,/須在開始日當天或之後/);
  assert.match(html,/href="\?q=abc&amp;min=150&amp;from=2026-10-08&amp;to=2026-10-11">對調起訖日期/);
+ assert.match(html,/一併送出的條件.*對調起訖日期並套用 · 2026-10-08 至 2026-10-11.*或自行修改.*name="from".*修正並套用/s);
  assert.doesNotMatch(html,/example-private|offset=/);
  assert.match(form(await rejected('/boards/view?from=invalid')),/name="from"/);
  assert.doesNotMatch(main(await rejected('/boards/view?name=private-title&from=invalid')),/private-title|修正並套用/);

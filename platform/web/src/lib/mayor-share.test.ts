@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {MayorShare,MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
+import {MayorShare,MayorSwitcher,MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
 import {TimeChart} from '../components/Charts';
 import {coverageCount,coverageSeries,coverageTag,incompleteCoverageNote,type BucketCoverage} from './bucket-coverage';
 
@@ -32,9 +32,9 @@ test('coverage joins rows by date from observedBuckets only, unknown stays unkno
  assert.equal(MAYOR_EXPECTED_BUCKETS,28);
 });
 
-test('coverage labels say 分類日桶 and observation incompleteness, not channels or decline',()=>{
- assert.equal(coverageLabel({date:'d',observed:19,status:'partial'}),'來源涵蓋 19/28 個分類日桶，觀測未完整');
- assert.equal(coverageLabel({date:'d',observed:28,status:'complete'}),'來源涵蓋 28/28 個分類日桶');
+test('coverage labels explain the four categories over seven days and distinguish unknown counts',()=>{
+ assert.equal(coverageLabel({date:'d',observed:19,status:'partial'}),'來源涵蓋 19/28 筆紀錄（4 類 × 7 天），觀測未完整');
+ assert.equal(coverageLabel({date:'d',observed:28,status:'complete'}),'來源涵蓋 28/28 筆紀錄（4 類 × 7 天）');
  assert.match(coverageLabel({date:'d',observed:null,status:'unknown'}),/涵蓋未知/);assert.match(coverageLabel(undefined),/涵蓋未知/);
  // Unknown is never presented as a known partial count.
  assert.doesNotMatch(coverageLabel({date:'d',observed:null,status:'unknown'}),/\d+\/28|未完整/);
@@ -104,12 +104,12 @@ test('raw candidate chart shows a coverage column and note only when coverage is
  const points=dates.map((time,i)=>({time,value:[0,12,null,8][i]!}));
  const coverage=mayorCoverage([{date:'2026-10-09',observedBuckets:28},{date:'2026-10-10',observedBuckets:27},{date:'2026-10-12',observedBuckets:19}],dates);
  const html=renderToStaticMarkup(createElement(TimeChart,{points,label:'甲',unit:'觀看引用',coverage}));
- assert.match(html,/<th class="[^"]*">分類日桶<\/th>/);assert.match(html,/>28\/28</);assert.match(html,/27\/28<small class="ml-1.5">未完整<\/small>/);assert.match(html,/未知<small class="ml-1.5">涵蓋未知<\/small>/);
+ assert.match(html,/<th class="[^"]*">有資料的分類日<\/th>/);assert.match(html,/>28\/28</);assert.match(html,/27\/28<small class="ml-1.5">未完整<\/small>/);assert.match(html,/未知<small class="ml-1.5">涵蓋未知<\/small>/);
  assert.match(html,/2026-10-10 27\/28/);assert.match(html,/不代表聲量下降/);
  // Raw values are preserved: the observed zero and the missing value keep their own rendering.
  assert.equal(html.match(/<tr class="group/g)?.length,4);
  const plain=renderToStaticMarkup(createElement(TimeChart,{points,label:'甲',unit:'觀看引用'}));
- assert.doesNotMatch(plain,/分類日桶|不代表聲量下降/);
+ assert.doesNotMatch(plain,/有資料的分類日|不代表聲量下降/);
 });
 test('pending buckets make a fully covered date provisional, drawn dashed like other incomplete dates',async()=>{
  const {coverageSeries}=await import('./bucket-coverage');
@@ -133,4 +133,42 @@ test('an absent share date is distinct from a known date with unknown coverage',
  assert.doesNotMatch(empty,/涵蓋未知|0\.0%/);
  assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*媒體聲量占比（涵蓋未知）/);
  assert.match(render('candidates',0,19),/媒體聲量占比（未完整）/);
+});
+
+test('empty mayor windows offer dated queries anchored to the chart, retaining metric and live view without claiming availability',()=>{
+ const points=Array.from({length:30},(_,i)=>({time:new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10),value:null}));
+ const props={city:'taipei',view:'share' as const,search:{city:'taipei',days:'30',today:'1',offset:'8',limit:'8'},
+  series:[{name:'甲',unit:'影片引用',points}],rows:points.map(p=>({date:p.time,observedBuckets:0}))};
+ const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
+ assert.match(chart,/所選 30 天的影片引用沒有可繪製的觀測值.*其他日期也可能缺少資料/s);
+ assert.match(chart,/href="\/mayor\/cities\/taipei\?limit=8&amp;type=tags_video&amp;view=share&amp;from=2026-07-13&amp;to=2026-10-10"/);
+ assert.match(chart,/查前一期（2026-08-12 至 2026-09-10）/);
+ assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=/);
+ const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
+ assert.match(people,/\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video.*10\/10 每日觀測.*關鍵字趨勢/s);
+ assert.doesNotMatch(people,/<article|0\.0%|—/);
+});
+
+test('a single city day can move in both directions across leap day without losing the metric or share mode',()=>{
+ const html=renderToStaticMarkup(createElement(MayorSwitcher,{city:'taipei',view:'share',from:'2024-03-01',to:'2024-03-01',
+  search:{type:'tags_result',from:'2024-03-01',to:'2024-03-01'}}));
+ assert.match(html,/切換縣市觀測日期.*href="\/mayor\/cities\/taipei\?type=tags_result&amp;from=2024-02-29&amp;to=2024-02-29&amp;view=share".*前一日 2024-02-29.*後一日 2024-03-02/s);
+});
+
+test('a real zero in an incomplete candidate list offers raw observations instead of empty-period navigation',()=>{
+ const chart=renderToStaticMarkup(createElement(MayorShare,{city:'taipei',view:'share',search:{},part:'chart',
+  series:[series('甲',[0]),series('乙',[null])]}));
+ assert.match(chart,/查看已有的原始量/);
+ assert.doesNotMatch(chart,/改查其他期間|沒有可繪製的觀測值/);
+});
+
+test('the longest city period offers a previous period and labels the shorter comparison window',()=>{
+ const points=Array.from({length:366},(_,i)=>({time:new Date(Date.UTC(2025,9,10+i)).toISOString().slice(0,10),value:null}));
+ const props={city:'taipei',view:'raw' as const,search:{days:'366',type:'tags_views'},series:[{name:'甲',unit:'觀看引用',points}]};
+ const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
+ assert.match(chart,/查前一期（2024-10-09 至 2025-10-09）/);
+ assert.doesNotMatch(chart,/改查截至/);
+ const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
+ assert.match(people,/tags\/compare\?[^"]*from=2026-07-13&amp;to=2026-10-10".*末 90 天關鍵字趨勢/s);
+ assert.doesNotMatch(people,/days=366/);
 });

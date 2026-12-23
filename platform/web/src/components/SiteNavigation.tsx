@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { NAV_GROUPS, RESEARCH_LINKS, navigationMatch } from '@/lib/site-nav';
+import { NAV_GROUPS, MOBILE_NAV_GROUPS, RESEARCH_LINKS, navigationMatch } from '@/lib/site-nav';
 import NavPending, { navigationTarget } from './NavPending';
 
 export default function SiteNavigation({variant}:{variant:'desktop'|'mobile'}) {
@@ -81,13 +81,13 @@ export default function SiteNavigation({variant}:{variant:'desktop'|'mobile'}) {
         className={`${open ? 'flex' : 'hidden'} absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] flex-col gap-3 overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible border-b border-zinc-200 bg-white p-3 text-sm shadow-lg dark:border-zinc-800 dark:bg-zinc-950 lg:static lg:flex lg:flex-row lg:items-center lg:gap-0 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:dark:bg-transparent`}
         aria-label="主要導覽"
       >
-        {NAV_GROUPS.map((group) => (
+        {(mobile ? MOBILE_NAV_GROUPS : NAV_GROUPS).map((group) => (
           <div
             key={group.label}
             className="flex flex-col gap-1 lg:flex-row lg:items-center lg:gap-0 lg:border-l lg:border-zinc-200 lg:pl-1 lg:not-first:ml-1 lg:first:border-l-0 lg:first:pl-0 dark:lg:border-zinc-800"
           >
             <p className="px-2 font-medium text-xs leading-5 text-zinc-500 lg:hidden dark:text-zinc-400">{group.label}</p>
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:flex">
+            <div className="grid grid-cols-3 gap-1 lg:flex">
               {group.links.map(({ href, short, label }) => {
                 return (
                   <Link
@@ -95,7 +95,7 @@ export default function SiteNavigation({variant}:{variant:'desktop'|'mobile'}) {
                     href={href}
                     onClick={() => setOpen(false)}
                     aria-current={navigationMatch(pathname, href)}
-                    className={`flex min-h-11 items-center rounded-md px-2 lg:min-h-10 lg:justify-center lg:whitespace-nowrap xl:px-3 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:bg-brand-100 has-data-pending:bg-brand-50 has-data-pending:text-brand-800 dark:active:bg-brand-900 dark:has-data-pending:bg-brand-950 dark:has-data-pending:text-brand-300 ${
+                    className={`flex min-h-11 items-center justify-center rounded-md bg-zinc-50 px-1 lg:bg-transparent lg:px-2 dark:bg-zinc-900 dark:lg:bg-transparent lg:min-h-10 lg:justify-center lg:whitespace-nowrap xl:px-3 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 active:bg-brand-100 has-data-pending:bg-brand-50 has-data-pending:text-brand-800 dark:active:bg-brand-900 dark:has-data-pending:bg-brand-950 dark:has-data-pending:text-brand-300 ${
                       navigationMatch(pathname, href)
                         ? 'bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-300'
                         : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'

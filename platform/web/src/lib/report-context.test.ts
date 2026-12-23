@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createRequire,registerHooks} from "node:module";
 import {renderToStaticMarkup} from "react-dom/server";
 import type {ReportData} from "./report-contract";
+import {preferredRanking} from "./report-recovery";
 
 // Select the server entry of the Next marker for these server components only.
 // Keep React's ordinary entry so the test can render the returned JSX to HTML.
@@ -53,7 +54,7 @@ test("daily rank matrix explains the selected-day divisor even with missing and 
     ]};
     responses(t,{"tags/3/days":data},{appliedDiff:true,requestedDiff:true});
     const html=await render("/tags/3/days");
-    assert.match(html,/逐日排名對照.*差值 = 當日原值 −（該詞期間合計 ÷ 8 天）.*有效資料 2 \/ 8 天，缺少的 6 天仍計入分母，不代表零。.*<table.*每日總量與缺漏/s);
+    assert.match(html,/逐日排名對照.*有效資料 2 \/ 8 天，缺少的 6 天仍計入分母，不代表零。.*差值 = 當日原值 −（該詞期間合計 ÷ 8 天）.*<table.*每日總量與缺漏/s);
 });
 
 test("daily ranks exclude malformed dates and explain when requested differences were disabled",async t=>{
@@ -305,4 +306,292 @@ test("filter summaries use the applied duration, result cap and inclusive range 
     assert.match(tags,/<span class="whitespace-nowrap">2026-10-04<\/span> 至 <span class="whitespace-nowrap">2026-10-11<\/span> · 觀看 · 最多 100 筆.*<\/summary>.*顯示筆數（1–200）.*name="limit" value="100"/s);
     assert.match(trend,/含結束日共 8 天 · 結束日往前 1 天.*<\/summary>.*結束日往前幾天.*name="today" value="1"/s);
     assert.doesNotMatch(await render("/tags/2/trends"),/含結束日共 8 天|結束日往前 1 天/);
+});
+
+test("sparse rankings illustrate a sign reversal with API values and preserve the matrix order and links",async t=>{
+    const dates = Array.from({length:8},(_,i)=>`2026-10-${String(i+4).padStart(2,"0")}`);
+    const daily = dates.map((date,i)=>({date,status:i<6?"unavailable":"available",statusLabel:i<6?"尚無快取":"已有快取",views:i<6?null:i-6}));
+    const cells = {
+        [dates[6]]:{value:"交通",href:"/keywords/traffic/videos",detail:"差值 1.375 · 當日 2 · 期間合計 5"},
+        [dates[7]]:{value:"交通",href:"/keywords/traffic/videos",detail:"差值 2.375 · 當日 3 · 期間合計 5"},
+    };
+    const sections = [
+        {key:"rank-matrix",title:"逐日排名對照",columns:[{key:"rank",label:"名次",kind:"number"},...dates.map(key=>({key,label:key}))],rows:[{rank:1,...cells}]},
+        {key:"daily-metrics",title:"每日總量與缺漏",columns:[{key:"date",label:"日期"},{key:"statusLabel",label:"來源狀態"}],rows:daily},
+    ];
+    const data = {...report,sections,columns:[{key:"term",label:"詞彙"},{key:"value",label:"相對期間平均差",kind:"number"},
+        {key:"dailyValue",label:"當日原值",kind:"number"},{key:"periodTotal",label:"該詞期間合計",kind:"number"}],total:2,rows:[
+        {date:dates[7],term:"交通",dailyValue:3,periodTotal:5,value:2.375},
+        {date:dates[6],term:"交通",dailyValue:2,periodTotal:5,value:1.375},
+    ]};
+    responses(t,{"tags/3/days":data,"tags/4/days":{...data,rows:[{...data.rows[1],periodTotal:null}]}},{appliedDiff:true});
+    const html = renderToStaticMarkup(await ExpandedReport({...props("/tags/3/days"),
+        search:{from:dates[0],to:dates[7],diff:"1",type:"tags_result",or:"4,5",limit:"20",offset:"20"}}));
+    assert.match(html,/先看當日原值，名次仍按差值排列。.*href="\/tags\/3\/days\?from=2026-10-04&amp;to=2026-10-11&amp;diff=0&amp;type=tags_result&amp;or=4%2C5&amp;limit=20&amp;offset=20".*改按當日原值排名/s);
+    assert.match(html,/checked="".*只看有排名日（2 \/ 8 天）.*每日總量與缺漏.*checked="".*只看有值日（2 \/ 8 天）/s);
+    assert.equal(html.match(/<th [^>]*data-date-gap="true"/g)?.length,6);
+    assert.equal(html.match(/<tr [^>]*data-date-gap="true"/g)?.length,6);
+    assert.match(html,/<th [^>]*data-date-gap="true"[^>]*>2026-10-04<.*2026-10-10.*2026-10-11/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*10\/10「交通」.*2 −（5 ÷ 8）＝ \+1\.375.*若只除以有資料的 2 天，差值約為 -0\.5，正負會相反/s);
+    assert.match(html,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 1\.375.*按 8 天.*期間合計 5.*當日原值 3.*差值 2\.375.*按 8 天/s);
+    assert.match(html,/每日總量與缺漏.*缺少資料.*有資料.*差值按期間 8 天計算 · 有效資料 2 天/s);
+    assert.match(html,/差值按期間 8 天計算.*data-label="當日原值"[^>]*>3<.*data-label="相對期間平均差"[^>]*>2\.375<.*data-label="當日原值"[^>]*>2</s);
+    assert.doesNotMatch(html,/尚無快取|已有快取/);
+    const missing = await render("/tags/4/days");
+    assert.match(missing,/正負可能相反/);
+    assert.doesNotMatch(missing,/10\/10「交通」|差值約為/);
+});
+
+test("empty group rankings widen the exclusive period without dropping other filters or hiding a measured zero",async t=>{
+    const rows = ["甲","乙"].map(group=>({group,views:null,viewsMedian:null,videos:null,videosMedian:null,
+        viewsKnownDays:0,videosKnownDays:0,observedDays:0,requestedDays:7}));
+    const ranking = {...report,rows,total:2,columns:[{key:"group",label:"分組"},{key:"views",label:"觀看",kind:"number"}]};
+    responses(t,{"groups/media/ranking":ranking,"groups/zero/ranking":{...ranking,rows:[rows[0],{...rows[1],views:0}]},
+        "groups/partial/ranking":{...ranking,total:3}},
+        {from:"2026-10-04",to:"2026-10-11",startBoundary:"exclusive",requestedDays:7});
+    const html = renderToStaticMarkup(await ExpandedReport({...props("/groups/media/ranking"),
+        search:{type:"views",days:"7",today:"3",from:"2026-10-04",to:"2026-10-11",offset:"0"}}));
+    assert.match(html,/2 組都沒有可比較的數值，無法排名.*不能視為零.*順序不代表名次/s);
+    assert.match(html,/href="\/groups\/media\/ranking\?type=views&amp;days=30&amp;today=3&amp;from=2026-09-11&amp;to=2026-10-11"/);
+    assert.match(html,/<details [^>]*><summary[^>]*>觀測明細.*2 筆.*<table.*甲.*乙.*<\/table>.*<\/details>/s);
+    for(const path of ["/groups/zero/ranking","/groups/partial/ranking"]) {
+        const open = await render(path);
+        assert.match(open,/<h2[^>]*>觀測資料<\/h2>.*<table/s);
+        assert.doesNotMatch(open,/無法排名|期間內無有效排行數值|觀測明細/);
+    }
+});
+
+test("candidate gaps keep the date, selected metric, safe navigation, cards and source rows accessible",async t=>{
+    const base = "mayor/cities/taipei/people/";
+    const rows = ["泛藍","泛綠","泛紅","泛白"].map(name=>({name,kind:"分類日觀測",source:"2026-10-10",
+        views:null,videos:null,importance:null,change:null}));
+    const metrics = [{label:"已觀測單日量",value:null},{label:"七日已觀測原始量",value:null,detail:"0/28 個分類日桶"},
+        {label:"七日已觀測名單占比",value:null,unit:"%"},{label:"本頁來源影片",value:0,unit:"部"}];
+    const data = {...report,rows,total:4,columns:[{key:"name",label:"分類／影片"},{key:"views",label:"觀看引用",kind:"number"}],metrics,
+        filters:[{key:"date",label:"日期",type:"date",value:"2026-10-10"},
+            {key:"type",label:"觀測度量",type:"select",value:"tags_video",options:[{label:"影片引用",value:"tags_video"}]}],
+        navigation:[{label:"前一日",href:"/"+base+"test/days/2026-10-09?type=tags_video"},
+            {label:"同日縣市觀測",href:"/mayor/cities/taipei?from=2026-10-10&to=2026-10-10&type=tags_video"},
+            {label:"unsafe",href:"javascript:alert(1)"}]};
+    responses(t,{[base+"test/days/2026-10-10"]:data,[base+"test"]:data,
+        [base+"zero"]:{...data,rows:[{...rows[0],importance:0},...rows.slice(1)]},
+        [base+"week"]:{...data,metrics:metrics.map((m,i)=>i===1?{...m,value:0}:m)},
+        [base+"video"]:{...data,total:5,rows:[...rows,{kind:"來源影片",name:{value:"來源",href:"/videos/abc"}}]}},
+        {rollingObservedBuckets:0});
+    for(const path of ["/"+base+"test/days/2026-10-10","/"+base+"test"]) {
+        const html=await render(path);
+        assert.match(html,/2026-10-10 的 4 個分類都缺少觀測值.*影片引用無法與前一日比較.*近 7 天也沒有分類紀錄.*缺值不代表沒有人提及/s);
+        assert.match(html,/href="\/mayor\/cities\/taipei\/people\/test\/days\/2026-10-09\?type=tags_video".*同日縣市觀測/s);
+        assert.match(html,/<details [^>]*><summary[^>]*>觀測明細.*4 筆.*已觀測單日量.*0\/28 筆紀錄（4 類 × 7 天）.*本頁來源影片.*<table.*泛藍.*泛白.*<\/details>/s);
+        assert.match(html,/href="\/mayor\/cities\/taipei\/people\/test\/days\/2026-10-03\?type=tags_video".*上週同日 10\/03/s);
+        assert.match(html,/href="\/mayor\/cities\/taipei\?type=tags_video&amp;from=2026-09-11&amp;to=2026-10-10".*30 天縣市觀測/s);
+        assert.doesNotMatch(html,/javascript:alert|0\/28 個分類日桶|最近有資料/);
+    }
+    for(const key of ["zero","week","video"]) {
+        const html=await render("/"+base+key);
+        assert.doesNotMatch(html,/個分類都缺少觀測值|觀測明細/);
+        assert.match(html,/<h2[^>]*>觀測資料<\/h2>.*<table/s);
+        assert.match(html,/aria-label="切換人物觀測日期".*上週同日 10\/03/s);
+        if(key==="video")assert.match(html,/href="\/videos\/abc"/);
+    }
+});
+
+test("rolling tables retain measured zeros and all dates, without counting coverage itself as a measurement",async t=>{
+    const columns=[{key:"date",kind:"date",label:"日期"},{key:"views",kind:"number",label:"累計觀看"},
+        {key:"videos",kind:"number",label:"影片數"},{key:"observedDays",kind:"number",label:"有快取日數"}];
+    const rows=[{date:"2026-10-09",views:null,videos:null,observedDays:0},
+        {date:"2026-10-10",views:0,videos:null,observedDays:1},
+        {date:"2026-10-11",views:null,videos:2,observedDays:1}];
+    responses(t,{"tags/3/trends":{...report,columns,rows,total:30},"tags/4/trends":{...report,columns,rows:[rows[0]],total:1}});
+    const html=await render("/tags/3/trends");
+    assert.match(html,/只看有值日（2 \/ 3 天）.*<tr data-date-gap="true".*2026\/10\/09.*無觀測值.*2026\/10\/10.*data-label="累計觀看"[^>]*>0<.*2026\/10\/11/s);
+    assert.equal(html.match(/<tr data-date-gap/g)?.length,1);
+    assert.doesNotMatch(await render("/tags/4/trends"),/只看有值日/);
+});
+
+test("raw keyword rankings keep a measured zero and do not duplicate the score or infer a different divisor",async t=>{
+    const date="2026-10-10",sections=[
+        {key:"rank-matrix",title:"逐日排名對照",columns:[{key:"rank",label:"名次"},{key:date,label:date}],
+            rows:[{rank:1,[date]:{value:"交通",detail:"當日 0 · 當日 0 · 期間合計 4"}}]},
+        {key:"daily-metrics",title:"每日總量與缺漏",columns:[{key:"date",label:"日期"}],rows:[{date,status:"available"}]},
+    ];
+    responses(t,{"keywords/test/days":{...report,sections}},{appliedDiff:false,requestedDiff:false,comparableLineage:true});
+    const html=await render("/keywords/test/days");
+    assert.match(html,/按當日原值排名。.*href="\/keywords\/test\/days\?diff=1".*<strong[^>]*>當日原值 0<.*期間合計 4/s);
+    assert.doesNotMatch(html,/當日 0 · 當日 0|差值 =|只看有排名日/);
+});
+
+function recording(t:TestContext,resolve:(path:string,params:URLSearchParams)=>{data:unknown;coverage:Record<string,unknown>}|null) {
+    const calls:URL[]=[];
+    t.mock.method(globalThis,"fetch",async(url:string)=>{
+        const u=new URL(url);
+        calls.push(u);
+        const answer=resolve(u.pathname.split("/api/v1/")[1],u.searchParams);
+        return answer ? Response.json({data:answer.data,meta:{schemaVersion:1,timezone:"Asia/Taipei",coverage:answer.coverage,
+            warnings:[],requestedAt:"2026-10-11T05:00:00Z"}}) : new Response(null,{status:503});
+    });
+    return calls;
+}
+
+const datesOf = (from:string,n:number) => Array.from({length:n},(_,i)=>new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10));
+function dayResult(dates:string[],raw:boolean,terms=true,full=false) {
+    const date=dates.at(-1)!, term=raw?"原值詞":"差值詞", dailyValue=raw?2:1.9, periodTotal=raw?5:1.9;
+    const value=raw?dailyValue:dailyValue-periodTotal/dates.length;
+    const detail=(raw?"當日 ":"差值 ")+value+" · 當日 "+dailyValue+" · 期間合計 "+periodTotal;
+    const data:ReportData={...report,limit:1,total:terms?2:0,rows:terms?[{date,term,rank:1,dailyValue,periodTotal,value}]:[],
+        columns:[{key:"term",label:"詞彙"},{key:"value",label:raw?"當日原值":"相對期間平均差",kind:"number"},
+            {key:"dailyValue",label:"當日原值",kind:"number"},{key:"periodTotal",label:"期間合計",kind:"number"}],
+        filters:[{key:"type",type:"select",value:"tags_video",label:"度量",options:[{value:"tags_video",label:"影片數"}]},
+            {key:"diff",type:"select",value:raw?"0":"1",label:"排名方式",
+                options:[{value:"0",label:"當日原值"},{value:"1",label:"相對期間平均差"}]}],
+        sections:[
+            {key:"rank-matrix",title:"逐日排名對照",columns:[{key:"rank",label:"名次"},...dates.map(key=>({key,label:key}))],
+                rows:terms?[{rank:1,[date]:{value:term,detail}}]:[]},
+            {key:"daily-metrics",title:"每日總量與缺漏",columns:[{key:"date",label:"日期"}],
+                rows:dates.map((date,i)=>({date,status:full||i>=dates.length-2?"available":"unavailable"}))},
+        ]};
+    return {data,coverage:{appliedDiff:!raw,requestedDiff:!raw,comparableLineage:true,source:"urt_show_tag_date"}};
+}
+
+test("implicit sparse ordering uses the raw API response for both tables, filters, example and pagination",async t=>{
+    const dates=datesOf("2026-10-04",8);
+    const calls=recording(t,(_,q)=>dayResult(dates,q.get("diff")==="0"));
+    const search={from:dates[0],to:dates[7],or:"4,5",not:"6",type:"tags_video",limit:"1",offset:"0"};
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search}));
+    assert.equal(calls.length,2);
+    assert.deepEqual(Object.fromEntries(calls[1].searchParams),{...search,diff:"0"});
+    assert.match(html,/value="0" selected="">當日原值.*有缺日，預設按當日原值排名。.*or=4%2C5&amp;not=6.*diff=1".*改按差值排名/s);
+    assert.match(html,/有效資料 2 \/ 8 天.*差值分母含全部 8 天.*10\/11「原值詞」.*2 −（5 ÷ 8）＝ \+1\.375.*正負會相反/s);
+    assert.match(html,/<table.*原值詞.*當日原值 2.*觀測資料.*原值詞.*offset=1&amp;diff=0/s);
+    assert.equal(html.match(/data-label="當日原值"/g)?.length,1);
+    assert.doesNotMatch(html,/差值詞|名次仍按差值/);
+});
+
+test("explicit diff modes and complete rankings never trigger a second ranking read",async t=>{
+    const calls=recording(t,(_,q)=>dayResult(datesOf("2026-10-04",8),q.get("diff")==="0",true,!q.has("diff")));
+    for (const diff of ["1","0",undefined]) {
+        const html=renderToStaticMarkup(await ExpandedReport({...props("/keywords/test/days"),search:{diff}}));
+        assert.match(html,diff==="0"?/按當日原值排名。.*原值詞/s:/差值詞/);
+        assert.doesNotMatch(html,/預設按當日原值|未能確認/);
+    }
+    assert.equal(calls.length,3);
+});
+
+test("a stale raw axis or unavailable raw read retains difference order and an explicit retry",async t=>{
+    const calls=recording(t,(path,q)=>q.has("diff") ? path==="tags/days"?dayResult(datesOf("2026-10-03",8),true):null
+        :dayResult(datesOf("2026-10-04",8),false));
+    for (const path of ["/tags/days","/keywords/test/days"]) {
+        const html=await render(path);
+        assert.match(html,/名次仍按差值排列。.*改按當日原值排名.*未能確認相同條件的原值榜.*差值詞/s);
+        assert.doesNotMatch(html,/原值詞/);
+    }
+    assert.equal(calls.length,4);
+});
+
+test("an empty day ranking links to the checked full interval only if ranked terms exist",async t=>{
+    const calls=recording(t,(path,q)=>q.get("limit")==="1"
+        ?dayResult(datesOf("2026-09-20",14),false,path==="tags/days")
+        :dayResult(datesOf("2026-10-04",8),false,false));
+    const search={type:"tags_video",tagid:"5",or:"1,3",not:"6",diff:"1",days:"7",today:"1",limit:"30",offset:"5"};
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search}));
+    assert.match(html,/2026-10-04 至 2026-10-11.*有效資料 2 \/ 8 天.*沒有可排行的詞彙.*tagid=5&amp;or=1%2C3&amp;not=6&amp;diff=1&amp;limit=30&amp;from=2026-09-20&amp;to=2026-10-03.*2026-10-03 有詞彙排名.*每日總量與缺漏/s);
+    assert.doesNotMatch(html,/這個項目尚無觀測資料/);
+    const totals=await render("/keywords/test/days");
+    assert.match(totals,/試查逐日排行.*2026-09-04 至 2026-09-19/s);
+    assert.doesNotMatch(totals,/有詞彙排名/);
+    assert.equal(calls.length,4);
+    assert.deepEqual(Object.fromEntries(calls[1].searchParams),{type:"tags_video",tagid:"5",or:"1,3",not:"6",diff:"1",limit:"1",from:"2026-09-20",to:"2026-10-03"});
+});
+
+test("a confirmed daily video peak does not imply channel aggregates and preserves the filters on both links",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const from=q.get("from")??"2026-10-04",to=q.get("to")??"2026-10-11";
+        const rows=path==="live/days"?[{date:to,peak:400}]:[];
+        return {data:{...report,rows,total:rows.length,description:"觀測期間 "+from+" 至 "+to},coverage:{from,to}};
+    });
+    const search={tagid:"5",q:"交通",not:"1",days:"7",offset:"20",limit:"20"};
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/live/channels"),search}));
+    assert.equal(calls.length,3);
+    assert.match(html,/觀測期間 2026-10-04 至 2026-10-11.*只加總日誌中大於零的峰值.*每日直播另採影片取樣.*試查頻道排行/s);
+    assert.match(html,/href="\/live\/days\?tagid=5&amp;q=%E4%BA%A4%E9%80%9A&amp;not=1&amp;limit=20&amp;from=2026-10-05&amp;to=2026-10-11".*每日直播 · 2026-10-11 有影片峰值/s);
+    assert.doesNotMatch(html,/有頻道峰值|請調整日期或篩選條件/);
+    for (const call of calls.slice(1)) {
+        assert.equal(call.searchParams.get("limit"),"1");
+        assert.equal(call.searchParams.get("q"),"交通");
+        assert.equal(call.searchParams.has("offset"),false);
+    }
+});
+
+test("each live report verifies its own peak field and a dated route leaves the original date behind",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const from=q.get("from")??"2026-10-11",to=q.get("to")??"2026-10-11";
+        const rows=!q.has("from")?[]:path==="live/channels"?[{peakDate:to,peak:50}]:[{date:to,peak:20}];
+        return {data:{...report,total:rows.length,rows},coverage:{from,to,source:path==="live/channels"?"stored-log-row-peaks":"log"}};
+    });
+    assert.match(await render("/live/channels"),/2026-10-10 有頻道峰值.*2026-09-27 至 2026-10-10/s);
+    const html=await render("/live/days/2026-10-11");
+    assert.match(html,/href="\/live\/days\?from=2026-10-04&amp;to=2026-10-10".*2026-10-10 有影片峰值/s);
+    assert.equal(calls.length,5);
+});
+
+test("group evidence respects the exclusive boundary and a measured zero",async t=>{
+    const calls=recording(t,(_,q)=>{
+        const from=q.get("from")??"2026-10-04";
+        const rows=[{group:"甲",views:q.has("from")?0:null,videos:null,viewsKnownDays:q.has("from")?1:0,videosKnownDays:0}];
+        return {data:{...report,total:1,rows},coverage:{from,to:"2026-10-11",startBoundary:"exclusive",requestedDays:q.has("from")?30:7}};
+    });
+    assert.match(await render("/groups/main/ranking"),/from=2026-09-11&amp;to=2026-10-11.*有排行數值.*2026-09-12 至 2026-10-11/s);
+    assert.equal(calls.length,2);
+});
+
+test("candidate and city recovery label the observed metric and distinguish rolling dates from daily observations",async t=>{
+    const calls=recording(t,(path,q)=>{
+        const type="tags_video",date=q.has("limit")?"2026-10-03":"2026-10-11";
+        const filters=[{key:"type",value:type,label:"度量",type:"select"},{key:"date",value:date,label:"日期",type:"date"}];
+        if (path.includes("/people/")) {
+            const metrics=[{label:"本頁來源影片",value:0},{label:"已觀測單日量",value:q.has("limit")?0:null}];
+            const rows=[{kind:"分類日觀測",views:null,videos:null,importance:null,change:null}];
+            return {data:{...report,filters,metrics,rows,total:1},coverage:{date,metric:type}};
+        }
+        const series=[{name:"甲",unit:"影片引用",points:[{time:date,value:q.has("limit")?0:null}]}];
+        return {data:{...report,series,filters},coverage:{from:q.get("from"),to:q.get("to"),metric:type}};
+    });
+    const search={type:"tags_video",view:"share",offset:"0"};
+    const city=renderToStaticMarkup(await ExpandedReport({...props("/mayor/cities/taipei"),search}));
+    assert.match(city,/type=tags_video&amp;view=share&amp;from=2026-09-11&amp;to=2026-10-10".*2026-10-03 有七日趨勢值/s);
+    assert.doesNotMatch(city,/有單日觀測/);
+    const person=await render("/mayor/cities/taipei/people/test/days/2026-10-11");
+    assert.match(person,/people\/test\/days\/2026-10-03\?type=tags_video".*人物觀測 · 有單日觀測.*2026-10-03/s);
+    assert.equal(calls.length,4);
+});
+
+test("the raw order lookup times out without waiting for the slower public API timeout",async()=>{
+    const {data,coverage}=dayResult(datesOf("2026-10-04",8),false);
+    let calls=0;
+    const result=await preferredRanking(async()=>{calls++;return new Promise<never>(()=>{});},"tags/days",{},{
+        data,meta:{schemaVersion:1,timezone:"Asia/Taipei",dataset:"fixture",source:"mariadb",
+            updatedAt:null,requestedAt:"2026-10-11T05:00:00Z",warnings:[],coverage},
+    },5);
+    assert.equal(result,null);
+    assert.equal(calls,1);
+});
+
+test("a failed live probe gives a dated trial without claiming a result or losing the search",async t=>{
+    const calls=recording(t,(_,q)=>q.has("limit") ? null
+        : {data:report,coverage:{from:"2026-10-11",to:"2026-10-11"}});
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/live/days/2026-10-11"),search:{q:"one",date:"2026-10-11"}}));
+    assert.match(html,/href="\/live\/days\?q=one&amp;from=2026-10-04&amp;to=2026-10-10".*試查每日直播.*2026-10-04 至 2026-10-10/s);
+    assert.doesNotMatch(html,/有影片峰值/);
+    assert.equal(calls.length,2);
+});
+
+test("long group trend recovery checks only 30 previous dates and keeps the selected metric",async t=>{
+    const calls=recording(t,(_,q)=>{
+        const from=q.get("from")??"2025-10-10",to=q.get("to")??"2026-10-11";
+        const series=[{name:"甲",unit:"部",points:[{time:to,value:q.has("limit")?0:null}]}];
+        return {data:{...report,series},coverage:{from,to,startBoundary:"exclusive",metric:"count_videos",requestedDays:q.has("limit")?30:366}};
+    });
+    const html=renderToStaticMarkup(await ExpandedReport({...props("/groups/main/trends"),search:{type:"count_videos",days:"366"}}));
+    assert.match(html,/type=count_videos&amp;days=30&amp;from=2025-09-10&amp;to=2025-10-10.*有七日趨勢值.*2025-09-11 至 2025-10-10/s);
+    assert.equal(calls.length,2);
 });

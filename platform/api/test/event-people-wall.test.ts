@@ -18,6 +18,7 @@ describe('event people and wall Laravel fields',()=>{
  it('people returns the header and structured people/media blocks besides the paged rows',async()=>{
   const {people}=await handlers();
   expect(people).toMatchObject({event:'合成議題',date:'2026-10-17',dailyId:19,people:{analysisId:22,mainSubject:'主角'},media:{analysisId:23,mainSubject:'媒體主體',all:['甲台','乙台']}});
+  expect(people.citedDetails).toEqual([{id:'FactVideo01',title:'事實影片',publishedAt:'2026-10-17T09:00:00Z'}]);
   expect(people.rows).toHaveLength(1);expect(people.total).toBe(3);
   expect(people.people.groups.map((g:any)=>[g.kind,g.rows.map((r:any)=>r.person)])).toEqual([['supporting',['甲']],['opposing',[]],['other',['丙']]]);
   expect(people.people.groups[0].rows[0]).toMatchObject({role:'立委',stance:'支持',strength:'強',description:'描述'});
@@ -30,6 +31,9 @@ describe('event people and wall Laravel fields',()=>{
   expect(wall).toMatchObject({title:'合成議題：來源影片牆',variant:'event',tabs:[],event:'合成議題',date:'2026-10-17',dailyId:19,resolution:{kind:'exact'}});
   expect(wall.streams.every((s:any)=>typeof s.id==='string'&&typeof s.label==='string'&&typeof s.slot==='number')).toBe(true);
   expect(wall.citedVideos.map((v:any)=>[v.videoId,v.label,v.kind,v.media])).toEqual([['FactVideo01','事實標題','fact','甲台'],['OpinionVid1','觀點內容','opinion','乙台'],['PersonVid01','甲','supporting','甲台'],['OtherPers01','丙','other','丙台']]);
+  expect(wall.citedVideos[0].publishedAt).toBe('2026-10-17T09:00:00Z');
+  expect(wall.citedVideos[1].publishedAt).toBeNull();
+  expect(wall.sourceVideos.map((v:any)=>v.publishedAt)).toEqual(['2026-10-17T10:00:00Z','2026-10-16T09:00:00Z']);
   expect(wall.citedVideos[0].title).toBe('事實影片');expect(wall.citedVideos[1].title).toBeNull();
   expect(wall.sourceVideos.map((v:any)=>[v.videoId,v.kind,v.source.channelId])).toEqual([['SourceNew01','source',7],['SourceOld01','source',7]]);
   expect(wall.sourceVideosTotal).toBe(2);

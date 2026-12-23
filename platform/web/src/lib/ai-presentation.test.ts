@@ -20,7 +20,7 @@ const day=(rows:TopicRow[],extra:Partial<AiDaysData>={}):AiDaysData=>({date:'202
 
 test('daily topics keep summary rows with a nonzero side, but load no YouTube player until asked', () => {
  const html=render(createElement(AiDailyBoard,{data:day([topic]),dated:true}));
- for(const label of ['媒體數','關鍵字','人物','媒體陣營'])assert.match(html,new RegExp(`>${label}<`));
+ for(const label of ['關鍵字','人物','媒體陣營'])assert.match(html,new RegExp(`>${label}<`));
  // Angle and party views are 0 on both sides here, so those rows say nothing and are left out.
  for(const label of ['報導角度','政黨觀點'])assert.doesNotMatch(html,new RegExp(`>${label}<`));
  assert.match(html,/<figcaption[^>]*>.*src="\/media\/channels\/1\/a{64}\.png".*甲台.*<\/figcaption>/);
@@ -28,11 +28,11 @@ test('daily topics keep summary rows with a nonzero side, but load no YouTube pl
  assert.match(html,/aria-label="播放影片：甲台 - 颱風路徑"/);
  assert.match(html,/href="https:\/\/www\.youtube\.com\/watch\?v=AbCdEfGh123"/);
  // Within a shown row, a zero side stays printed but greyed.
- assert.match(html,/<span class="whitespace-nowrap text-zinc-600 dark:text-zinc-400">泛藍媒體 0 則<\/span>/);
- assert.match(html,/<span class="whitespace-nowrap">泛綠媒體 7 則<\/span>/);
+ assert.match(html,/<span class="whitespace-nowrap text-zinc-600 dark:text-zinc-400">泛藍媒體 0 次<\/span>/);
+ assert.match(html,/<span class="whitespace-nowrap">泛綠媒體 7 次<\/span>/);
 });
 
-test('the day summary reads channels → cited videos → topics; the stored record is only a tooltip', () => {
+test('the day counts stay available with their units; the stored record is only a tooltip', () => {
  const html=render(createElement(AiDailyBoard,{data:day([topic]),dated:true}));
  assert.match(html,/title="紀錄 #5581 · 資料類型 oneday"/);
  assert.doesNotMatch(html,/>[^<]*紀錄 #5581/);
@@ -61,12 +61,12 @@ test('each linked channel opens the cited event, with snapshot or original fallb
  const html=render(createElement(AiDailyBoard,{data:day([snapshot,regrouped],{condition:'green'}),dated:true}));
  const links=[...html.matchAll(/<a [^>]*href="(\/channels\/1\/ai\/days\?[^"]+)"[^>]*>(.*?)<\/a>/g)];
  assert.equal(links.length,2);
- for (const link of links) assert.match(link[2],/甲台.*看事件.*查看頻道事件/);
+ for (const link of links) assert.match(link[2],/甲台.*看事件與 2 支影片/);
  const queries=links.map(m=>Object.fromEntries(new URL(m[1].replaceAll('&amp;','&'),'https://example.org').searchParams));
  assert.deepEqual(queries[0],{pk:'1',event:'天氣 & 交通',daily:'5581',snapshot:runId,topic:'5581:0',condition:'green'});
  assert.deepEqual(queries[1],{pk:'1',event:'颱風路徑',item:'0',topic:'derived-2026-10-20-green-0',condition:'green'});
  assert.ok(html.includes('href="/people/'+encodeURIComponent('人物甲')+'?date=2026-10-20"'));
- assert.match(html,/未核對頻道.*來源尚未核對/);
+ assert.match(html,/未核對頻道.*來源尚未核對，無法追溯影片/);
  assert.doesNotMatch(html,/href="\/channels\/1"/);
 });
 
@@ -74,23 +74,27 @@ test('daily counts distinguish the source threshold from topic citations and pre
  const stats={channels:2,channelsWithEvents:1,eventRows:1,videoRefs:2};
  const html=render(createElement(AiDailyBoard,{data:day([{...topic,videoCount:3}],{sourceStats:stats}),dated:true}));
  assert.match(html,/共讀取 2 個頻道的摘要/);
- const visible=html.split('<details')[0]!;
- assert.match(visible,/達門檻頻道／已讀頻道.*1 \/ 2.*有標題且引用至少 2 支影片/s);
- assert.match(visible,/達門檻事件的影片引用.*>2<span.*來自 1 則頻道事件.*各議題合計 3 次影片引用/s);
- assert.match(html,/<details class="[^"]*"><summary[^>]*>事件與議題的引用數怎麼算？<\/summary>.*兩種引用數不能相加.*<\/details>.*<article/s);
- assert.match(html,/引用至少 2 支影片.*只列 1 支影片.*跨事件或跨議題可重複/s);
+ // One details block holds every count with its rules, between the source line and the topics.
+ const counts=html.slice(html.indexOf('<details'),html.indexOf('</details>'));
+ assert.ok(html.indexOf('</details>')<html.indexOf('<article'));
+ assert.match(counts,/<summary[^>]*>讀到 2 \/ 2 個頻道的摘要/);
+ assert.match(counts,/達門檻頻道／已讀頻道.*1 \/ 2.*有標題且引用至少 2 支影片/s);
+ assert.match(counts,/達門檻事件的影片引用.*>2<span.*只計達門檻的 1 則頻道事件.*各議題合計 3 次影片引用/s);
+ assert.match(counts,/算 2 次、1 支.*引用至少 2 支影片.*只列 1 支影片.*兩種引用數不能相加/s);
  const regrouped=render(createElement(AiDailyBoard,{data:day([topic],{condition:'blue',source:'channel-summaries',sourceStats:stats}),dated:true}));
  assert.doesNotMatch(regrouped,/引用至少 2 支影片/);
- assert.match(regrouped.split('<details')[0]!,/事件有標題即可/);
- assert.match(regrouped,/同一影片在同一議題只算一次/);
+ assert.match(regrouped,/事件有標題即可/);
 });
 
-test('daily source explains stored evidence, missing snapshots and regrouped topics beside counts',()=>{
- const source=(extra:Partial<AiDaysData>)=>render(createElement(AiDailyBoard,{data:day([topic],extra),dated:true})).split('<details')[0]!;
- assert.match(source({}),/已存彙整.*當時的頻道名單.*href="\/ai\/days\/2026-10-20\/prompt".*最新單日摘要.*至少 2 支影片/);
+test('the source line states its limits before any disclosure, and the prompt preview keeps its rule',()=>{
+ const page=(extra:Partial<AiDaysData>)=>render(createElement(AiDailyBoard,{data:day([topic],extra),dated:true}));
+ const source=(extra:Partial<AiDaysData>)=>page(extra).split('<details')[0]!;
+ assert.match(source({}),/已存彙整.*當時的頻道名單.*AI 分組，未經人工查證/);
  assert.match(source({lineage:{state:'immutable-snapshot',runId:'abc'}}),/生成當時的摘要快照/);
  assert.match(source({lineage:{state:'snapshot-unavailable',runId:null}}),/來源快照無法讀取/);
- const grouped=source({source:'channel-summaries',dailyId:null,condition:'blue'});
- assert.match(grouped,/重新分組.*href="\/ai\/days\/2026-10-20\/blue\/prompt".*至少 1 支影片/);
- assert.doesNotMatch(grouped,/已存彙整/);
+ const regrouped={source:'channel-summaries',dailyId:null,condition:'blue'} as const;
+ assert.match(source(regrouped),/重新分組.*沒有議題分析頁/);
+ assert.doesNotMatch(source(regrouped),/已存彙整/);
+ assert.match(page({}),/href="\/ai\/days\/2026-10-20\/prompt".*最新單日摘要.*至少 2 支影片/);
+ assert.match(page(regrouped),/href="\/ai\/days\/2026-10-20\/blue\/prompt".*至少 1 支影片/);
 });

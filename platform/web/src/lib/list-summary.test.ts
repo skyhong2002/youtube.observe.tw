@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {listConditions} from './list-summary';
-import {navigationMatch, NAV_GROUPS, RESEARCH_LINKS} from './site-nav';
+import {navigationMatch, NAV_GROUPS, MOBILE_NAV_GROUPS, RESEARCH_LINKS} from './site-nav';
 import WallPlayer from '../components/WallPlayer';
 
 test('collapsed list controls disclose thresholds, order, scope and exact ranked windows',()=>{
@@ -12,6 +12,11 @@ test('collapsed list controls disclose thresholds, order, scope and exact ranked
         ['依觀看數排序','2026-10-01 至 2026-10-11（台北時間）','觀看至少 1,000','指定頻道 #3','限定頻道 #2、#3']);
     assert.deepEqual(listConditions({since:'2026-10-01T05:01:00.000Z',until:'2026-10-11T05:01:00.000Z'}),['排行精確時間窗']);
     assert.deepEqual(listConditions({}, {column:'view_week',scope:'tag',min:0,minMetric:'subscribers'}),['依近七日觀看增量排序','訂閱人數至少 0']);
+});
+
+test('mobile task groups retain every desktop report and its selected query exactly once',()=>{
+    const hrefs=(groups:typeof NAV_GROUPS)=>groups.flatMap(group=>group.links.map(link=>link.href)).sort();
+    assert.deepEqual(hrefs(MOBILE_NAV_GROUPS),hrefs(NAV_GROUPS));
 });
 
 test('each nested report and tool selects only its own navigation link',()=>{

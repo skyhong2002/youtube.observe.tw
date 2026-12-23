@@ -13,6 +13,10 @@ export function Pagination({collection,search,path}:{collection:PaginationCollec
  const hasNext=collection.hasNext??(!unknown&&offset+limit<total),withinOffsetBound=offset+limit<=100000;
  if(!unknown&&total<=limit&&offset===0&&!hasNext)return null;
  const shown=collection.rows?.length;
+ // A search reads one extra row to test for continuation. This is distinct
+ // from an exact archive count, which may not have run.
+ if(unknown && collection.totalStatus==='not-computed' && collection.hasNext===false && offset===0 && shown!==undefined)
+  return shown ? <p className="my-4 text-center text-sm text-zinc-600 dark:text-zinc-400">已列出本次查詢的 {count(shown)} 筆影片，沒有下一頁。</p> : null;
  if(offset>0&&shown===0)return <nav className="my-4 space-y-3 rounded-xl border border-zinc-300 p-4 text-sm dark:border-zinc-700" aria-label="頁碼">
   <p className="text-base font-semibold">{!unknown&&offset>=total?'已超出最後一頁':'目前頁面沒有資料'}</p>
   <p>目前從第 {count(offset+1)} 筆開始{unknown?(collection.totalStatus==='unavailable'?'，總數暫時無法取得':'，總數未計算'):'，共 '+count(total)+' 筆'}。回到第一頁會保留原有篩選條件。</p>

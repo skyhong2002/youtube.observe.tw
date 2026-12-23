@@ -243,8 +243,8 @@ export interface AiEventData {
 }
 /** Additive /ai/events/:id/people fields: Laravel event-people's header (event, date, daily id)
  * and its people/media blocks (main subject, AI-category groups, listed media) as stored. */
-export interface AiEventPeopleFields { event:string;date:string|null;dailyId:number;people:EventPresentation['people'];media:EventPresentation['media'] }
-export interface AiEventWallVideo { videoId:string;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null }
+export interface AiEventPeopleFields { citedDetails?:{id:string;title:string;publishedAt:string|null}[];event:string;date:string|null;dailyId:number;people:EventPresentation['people'];media:EventPresentation['media'] }
+export interface AiEventWallVideo { videoId:string;publishedAt?:string|null;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null }
 /** /ai/events/:id/wall. title..evidenceCoverage keep the live-wall shape; the rest is additive:
  * citedVideos is Laravel's wall, sourceVideos the uncited local source videos (newest first, at most 48). */
 export interface AiEventWallData {

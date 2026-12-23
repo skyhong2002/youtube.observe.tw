@@ -102,17 +102,34 @@ test('live peaks keep the original evidence and explain a lower master record on
  const live={id:'test',title:'直播',currentViewers:300,todayPeak:400,allTimePeak:310,trend:[],tags:[],youtubeUrl:''} as unknown as LiveRow;
  const render=(allTimePeak:number|null)=>renderToStaticMarkup(createElement(LiveTable,{rows:[{...live,allTimePeak}]}));
  const html=render(310);
- assert.match(html,/今日取樣與日誌峰值.*直播主檔/);
+ assert.match(html,/觀測日峰值.*最後在線、當日取樣與每日紀錄.*直播摘要另行更新/);
  assert.match(html,/>400<\/td>.*>310<\/td>/);
- for(const peak of [400,500,null])assert.doesNotMatch(render(peak),/直播主檔/);
+ for(const peak of [400,500,null])assert.doesNotMatch(render(peak),/直播摘要另行更新/);
 });
 
 test('a home snapshot does not label an old live count as current',async t=>{
  const live={id:'FixtureLive',title:'測試直播',channelTitle:'範例頻道',currentViewers:300,todayPeak:400,updatedAt:'2026-10-11T10:00:00Z'};
  responses(t,{home:{exploration:{keywords,categories:{status:'available',rows:[]}},events:[],live:[live,{...live,id:'same-stamp',updatedAt:meta.updatedAt}],channels:[],summary:{channels:0,videos:0,liveChannels:1,liveViewers:300}}});
  const html=renderToStaticMarkup(await HomePage());
+ assert.match(html,/觀測已過期 · 72 天前/);
  assert.match(html,/各直播最後觀測加總（未去重）/);
  assert.match(html,/最近記錄 300 人.*最後觀測 2026\/10\/11/s);
  assert.match(html,/最近記錄 300 人.*最後觀測 2026\/12\/23/s);
  assert.doesNotMatch(html,/>直播中<|目前在線 300 人/);
+});
+
+test('live snapshots age out after the source query window and missing timestamps stay unknown',async()=>{
+ const {observationAge}=await import('../components/ObservationAge');
+ const stamp='2026-10-11T10:00:00Z',at=Date.parse(stamp);
+ assert.equal(observationAge(stamp,at+3599999),null);
+ assert.equal(observationAge(stamp,at+3600000),'1 小時前');
+ assert.equal(observationAge(stamp,at+86400000),'1 天前');
+ assert.match(observationAge(null,at)!,/無法確認/);
+});
+
+test('one observation gives its value, date and complete table without a misleading trend line',async()=>{
+ const {TimeChart}=await import('../components/Charts');
+ const html=renderToStaticMarkup(createElement(TimeChart,{points:[{time:'2026-10-11',value:0}],label:'在線',unit:'人'}));
+ assert.match(html,/0 人.*2026.*唯一有效觀測.*查看數值表格/s);
+ assert.doesNotMatch(html,/role="img"/);
 });

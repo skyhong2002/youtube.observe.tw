@@ -33,7 +33,7 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
         <div className="mb-3 flex items-center gap-2 text-sm sm:hidden">
             <label className="flex flex-1 items-center gap-2">排序
                 <select className="min-h-10 flex-1 rounded-full border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" value={sort?.key ?? ""} onChange={(event) => event.target.value ? choose(event.target.value) : setSort(null)}>
-                    <option value="">同時在線排名</option>
+                    <option value="">最後觀測在線排名</option>
                     {columns.filter((item) => item.key !== "rank").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
             </label>

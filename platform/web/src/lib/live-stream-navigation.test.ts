@@ -65,3 +65,13 @@ test('scriptless gateway links the full research navigation on desktop and phone
  assert.match(fallback,/href="\/login">登入/);
  assert.doesNotMatch(fallback,/<script|<form/);
 });
+
+test('grouped live navigation lists all destinations once and keeps the scoped report selected',async()=>{
+ const {Tabs}=await import('../components/ReportUI');
+ const active='/live/current',items=familyTabs(active,{q:'交通',hours:'24'});
+ const html=renderToStaticMarkup(createElement(Tabs,{active,items}));
+ assert.match(html,/現在與預告.*直播預告.*歷史排行.*期間排行.*趨勢分析.*每日趨勢/s);
+ assert.equal(html.match(/aria-current="page"/g)?.length,1);
+ assert.equal(html.match(/<a /g)?.length,items.length);
+ assert.match(html,/current\?q=%E4%BA%A4%E9%80%9A&amp;hours=24/);
+});

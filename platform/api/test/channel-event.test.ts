@@ -25,8 +25,8 @@ it('follows the exact immutable channel event and verifies its inputs independen
         if(sql.includes('FROM urt_ai_date')){expect(params).toContain(7);return [daily];}
         if(sql.includes('FROM ts_ai_runs'))return [{run_id:runId,status:'published',input_json:JSON.stringify(snapshot),result_json:daily.result_json}];
         if(sql.includes('FROM urt_video'))return [
-            {u_id:39,videoId:'AbcDefGh001',title:'來源影片'},
-            {u_id:38,videoId:'AbcDefGh002',title:'不同頻道'},
+            {u_id:39,videoId:'AbcDefGh001',title:'來源影片',publishedAt:'2026-10-12 12:00:00'},
+            {u_id:38,videoId:'AbcDefGh002',title:'不同頻道',publishedAt:'2026-10-12 16:00:00'},
             {u_id:39,videoId:'AbcDefGh003',title:'重複影片'},
             {u_id:39,videoId:'AbcDefGh003',title:'重複影片'}
         ];
@@ -38,7 +38,7 @@ it('follows the exact immutable channel event and verifies its inputs independen
     const report=await channelAiDays(reader,39,q,identity);
     expect(report).toMatchObject({channelEvent:{
         channelId:39,channelTitle:'甲台',snapshot:true,date:'2026-10-12',title:event,description:'第一手摘要',related:[],people:['人物甲'],
-        videos:[{title:'來源影片'},{title:null,status:'所屬頻道不符'},{title:null,status:'本地影片識別重複'},{title:null,status:'本地來源缺漏'}]
+        videos:[{title:'來源影片',publishedAt:'2026-10-12T04:00:00.000Z'},{title:null,publishedAt:null,status:'所屬頻道不符'},{title:null,status:'本地影片識別重複'},{title:null,status:'本地來源缺漏'}]
     }});
     for(const change of [{pk:'82'},{event:'另一事件'},{item:'0'},{snapshot:'b'.repeat(64)}])
         await expect(channelAiDays(reader,39,{...q,...change},identity)).rejects.toThrow(NotFound);

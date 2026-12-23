@@ -19,7 +19,12 @@ const groupTitles:Record<string,[string,string]>={
  viewsKnownDays:['觀看','有值日數'],videosKnownDays:['影片','有值日數'],
  observedDays:['有資料','日數'],requestedDays:['選定','日數'],
 };
+const dailyStatus = new Map([
+ ['已有快取','有資料'],['尚無快取','缺少資料'],['詞彙快取無法解析','詞彙資料無法讀取'],
+]);
 function displayColumn(column:ReportColumn) {
+ if(column.key==='observedBuckets'&&column.label==='已觀測分類日桶')return {...column,label:'已有紀錄（4 類 × 7 天）'};
+ if(column.key==='pendingBuckets'&&column.label==='累積中分類日桶')return {...column,label:'仍在更新的紀錄'};
  if(column.key==='observedDays'&&column.label==='有快取日數')return {...column,label:'有資料日數'};
  if(column.key==='missingDays'&&column.label==='無快取日數')return {...column,label:'缺少資料日數'};
  return column;
@@ -29,14 +34,47 @@ function ColumnTitle({column,group}:{column:ReportColumn;group:boolean}){
  return <>{short?<><span className="hidden sm:inline">{column.label}</span><span className="sm:hidden">{short[0]}<br/>{short[1]}</span></>:column.label}{column.unit&&<span>（{column.unit}）</span>}</>;
 }
 
-export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=false,foldUniform=false,card=false,mobileCards=false}:{columns:ReportColumn[];rows:Record<string,ReportValue|ReportCell>[];label:string;showMobileScrollHint?:boolean;foldUniform?:boolean;card?:boolean;mobileCards?:boolean}){
- const all=rawColumns.map(displayColumn);
+type DateView='ranking'|'totals'|'trend';
+type Row=Record<string,ReportValue|ReportCell>;
+function dateGaps(view:DateView|undefined,columns:ReportColumn[],rows:Row[]){
+ if(!view)return;
+ // Matrix rows are unpaginated. A source can be present with no ranked terms.
+ // For totals and rolling metrics, coverage counters are not measurements.
+ const matrix=view==='ranking';
+ const dates=matrix?columns.slice(1).map(c=>c.key):rows.map(row=>row.date);
+ const empty=new Set<string>();
+ for(const [i,date] of dates.entries()){
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const present=matrix?rows.some(row=>row[date]!=null):
+   (view==='totals'?['channels','videos','views']:['views','videos','average']).some(key=>Number.isFinite(rows[i][key]));
+  if(!present)empty.add(date);
+ }
+ if(empty.size && (empty.size<dates.length || view==='totals'))return {empty,total:dates.length,known:dates.length-empty.size};
+}
+
+export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=false,foldUniform=false,card=false,mobileCards=false,differenceDays,dateView,rawFirst=false}:{
+ columns:ReportColumn[];rows:Row[];label:string;showMobileScrollHint?:boolean;foldUniform?:boolean;card?:boolean;
+ mobileCards?:boolean;differenceDays?:number;dateView?:DateView;rawFirst?:boolean;
+}){
+ // Raw day reports expose the ranking score and its identical source value.
+ // Collapse only that exact duplicate, never two different metrics that tie.
+ const duplicate=rawColumns.some(c=>c.key==='dailyValue'&&c.label==='當日原值') &&
+  rawColumns.some(c=>c.key==='value'&&c.label==='當日原值') && rows.every(r=>r.value===r.dailyValue);
+ const all=rawColumns.filter(c=>!duplicate||c.key!=='value').map(displayColumn);
+ // In the detail list, place the observed value beside the term. Keep the API
+ // row order and rank numbers, including ties, exactly as returned.
+ if(rawFirst){
+  const score=all.findIndex(c=>c.key==='value'),raw=all.findIndex(c=>c.key==='dailyValue');
+  if(score>=0&&raw>score)all.splice(score,0,...all.splice(raw,1));
+ }
  const people=all.length>1&&all[0].key==='date'&&all.slice(1).every(c=>/^person_\d+$/.test(c.key));
  const daily=all.length>1&&all[0].key==='rank'&&all.slice(1).every(c=>/^\d{4}-\d{2}-\d{2}$/.test(c.key));
+ const gaps=dateGaps(dateView,all,rows);
+ const gapColumn=(key:string)=>daily&&gaps?.empty.has(key)||undefined;
  const latestRight=daily&&all[1].key<all[all.length-1].key;
  const group=all[0]?.key==='group'&&all.some(c=>c.key==='viewsMedian')&&all.some(c=>c.key==='videosMedian');
  // Equal values for different people or dates are still distinct observations.
- const uniform=foldUniform&&!people&&!daily?uniformColumns(all,rows,all.length>3?reportLeadIndex(all,rows):-1):[];
+ const uniform=foldUniform&&!people&&!daily&&!rawFirst&&!duplicate?uniformColumns(all,rows,all.length>3?reportLeadIndex(all,rows):-1):[];
  const folded=new Set(uniform.map(u=>u.column.key));
  const columns=folded.size?all.filter(column=>!folded.has(column.key)):all;
  const wide=columns.length>3||people||daily,lead=wide?reportLeadIndex(columns,rows):-1,stack=!mobileCards&&!wide&&stackOnPhones(columns,rows);
@@ -54,12 +92,12 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
    column.key==='channel'?'max-sm:order-1':column.key==='tags'?'max-sm:order-3':
    ['evidence','trend','peakVideo'].includes(column.key)?'max-sm:order-4':extra.has(column)?'max-sm:order-6':'max-sm:order-2';
   return ' '+[cards.cell,full?cards.wide:'',title?'':cards.label,priority,
-   ['peak','current','total','score','value'].includes(column.key)?'max-sm:font-semibold':''].join(' ');
+   ['peak','current','total','score',(rawFirst||duplicate)?'dailyValue':'value'].includes(column.key)?'max-sm:font-semibold':''].join(' ');
  };
  const cellClass=(column:ReportColumn,i:number,head=false)=>
   (i===lead?(head?tableStyle.leadHead:tableStyle.lead):numericColumn(column)?tableStyle.num:tableStyle.cell)
-  +(group?' max-sm:px-1':'')+(people&&head&&i>0?' max-w-36 whitespace-normal [overflow-wrap:anywhere]':'');
- return <>
+  +((rawFirst||duplicate)&&column.key==='dailyValue'?' font-semibold':'')+(group?' max-sm:px-1':'')+(people&&head&&i>0?' max-w-36 whitespace-normal [overflow-wrap:anywhere]':'');
+ const table=<>
   {uniform.length>0&&<p className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
    <span>每列相同：</span>{uniform.map(({column,value})=><span key={column.key} className="whitespace-nowrap">
     {column.label}{column.unit?`（${column.unit}）`:''} <strong className="font-medium tabular-nums text-zinc-800 dark:text-zinc-200">{shareColumn(column)?share(value):count(value)}{column.kind==='percent'?'%':''}</strong>
@@ -68,16 +106,16 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
   {group&&<p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400 sm:hidden">觀看加總只計已觀測影片，中位數只計有值日。— 表示無觀測值。</p>}
   <TableScroller key={daily?all[1].key+all.at(-1)!.key:undefined} card={card} label={label+'表格，可左右捲動'} startAtEnd={latestRight} dateColumns={daily} showMobileScrollHint={showMobileScrollHint}>
    <table className={'w-full text-left text-sm '+tableStyle.nowrap+(stack?' '+tableStyle.stack:'')
-     +(daily?' max-sm:table-fixed max-sm:w-[calc(3rem+var(--dates)*var(--date-width))] max-sm:[--date-width:calc((100cqw-3rem)/2)] max-[21.25rem]:[--date-width:calc(100cqw-3rem)] max-sm:[&_th:first-child]:w-12 max-sm:[&_th:not(:first-child)]:snap-start max-sm:[&_td]:whitespace-normal max-sm:[&_td]:[overflow-wrap:anywhere]':'')
+     +(daily?' max-sm:table-fixed max-sm:min-w-full max-sm:w-[calc(3rem+var(--shown-dates,var(--dates))*var(--date-width))] max-sm:[--date-width:calc((100cqw-3rem)/2)] max-[21.25rem]:[--date-width:calc(100cqw-3rem)] max-sm:[&_th:first-child]:w-12 max-sm:[&_th:not(:first-child)]:snap-start max-sm:[&_td]:whitespace-normal max-sm:[&_td]:[overflow-wrap:anywhere]':'')
      +(mobileCards?' '+cards.table+' max-sm:[&_.table-lead-box]:max-w-none! max-sm:[&_.truncate]:max-w-none max-sm:[&_.truncate]:whitespace-normal max-sm:[&_.truncate]:overflow-visible max-sm:[&_details]:w-full max-sm:[&_.table-lead]:bg-transparent':'')} style={daily?{'--dates':columns.length-1} as React.CSSProperties:undefined}>
     <thead className="bg-(--table-head-bg) text-xs text-zinc-600 dark:text-zinc-400">
-     <tr>{columns.map((column,i)=><th key={column.key} scope="col" className={cellClass(column,i,true)}><ColumnTitle column={column} group={group}/></th>)}</tr>
+     <tr>{columns.map((column,i)=><th key={column.key} scope="col" data-date-gap={gapColumn(column.key)} className={cellClass(column,i,true)}><ColumnTitle column={column} group={group}/></th>)}</tr>
     </thead>
     <tbody className={mobileCards?cards.body+' sm:divide-y sm:divide-zinc-100 sm:dark:divide-zinc-800':'divide-y divide-zinc-100 dark:divide-zinc-800'}>
-     {rows.map((row,index)=><tr className={tableStyle.row+(mobileCards?' '+cards.row+' max-sm:[&:not(:has(input:checked))>td[data-extra]]:hidden':'')} key={index}>
-      {columns.map((column,i)=><td data-label={mobileCards&&column.unit?column.label+'（'+column.unit+'）':column.label} data-extra={extra.has(column)||undefined} key={column.key} className={cellClass(column,i)+mobileCell(column,i)}>
+     {rows.map((row,index)=><tr data-date-gap={!daily&&typeof row.date==="string"&&gaps?.empty.has(row.date)||undefined} className={tableStyle.row+(mobileCards?' '+cards.row+' max-sm:[&:not(:has(input:checked))>td[data-extra]]:hidden':'')} key={index}>
+      {columns.map((column,i)=><td data-date-gap={gapColumn(column.key)} data-label={mobileCards&&column.unit?column.label+'（'+column.unit+'）':column.label} data-extra={extra.has(column)||undefined} key={column.key} className={cellClass(column,i)+mobileCell(column,i)}>
        {i===lead?<div className={tableStyle.leadBox}><Cell value={row[column.key]} column={column} lead/></div>
-        :<Cell value={row[column.key]} column={column} phoneClip={phoneClip} people={people} daily={daily}/>}
+        :<Cell value={row[column.key]} column={column} phoneClip={phoneClip} people={people} daily={daily} differenceDays={differenceDays} rawFirst={rawFirst}/>}
       </td>)}
       {extra.size>0&&<td className="order-5 col-span-full border-0 p-0 sm:hidden">
        <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-(--line) text-sm text-brand-700 dark:text-brand-300">
@@ -90,8 +128,23 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
    </table>
   </TableScroller>
  </>;
+ if(!gaps)return table;
+ if(!gaps.known)return <details>
+  <summary className="cursor-pointer py-3 text-sm">共 {gaps.total} 天均無總量數值，查看每日來源狀態</summary>
+  {table}
+ </details>;
+ // One copy of the table, with the full axis available before hydration. Keep
+ // the mobile snap width in sync with the visible column count.
+ return <div className="[&:has(>label>input:checked)]:[--shown-dates:var(--known-dates)] [&:has(>label>input:checked)_[data-date-gap]]:hidden!"
+  style={{'--known-dates':gaps.known} as React.CSSProperties}>
+  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+   <input type="checkbox" defaultChecked className="size-4 accent-brand-700"/>
+   <span><span className="sr-only">{label}，</span>只看{daily?'有排名':'有值'}日（{gaps.known} / {gaps.total} 天）</span>
+  </label>
+  {table}
+ </div>;
 }
-function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean}){
+function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false,differenceDays,rawFirst}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean;differenceDays?:number;rawFirst?:boolean}){
  const cell=value!==null&&typeof value==='object'?value:{value:value??null};
  // Native disclosure remains keyboard-operable without hydrating every row.
  if(column.key==='tags'&&column.label==='頻道分類'&&typeof cell.value==='string'){
@@ -110,7 +163,7 @@ function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false}
     ?`${shareColumn(column)?share(cell.value):count(cell.value)}${column.kind==='percent'?'%':''}`
     :typeof cell.value==='boolean'
      ?cell.value?'是':'否'
-     :cell.value;
+     :column.key==='statusLabel'?dailyStatus.get(cell.value)??cell.value:cell.value;
  // One line per cell: long text is cut with an ellipsis and keeps the full text as its title.
  const clip=daily?'inline-block max-w-full whitespace-normal align-top [overflow-wrap:anywhere] sm:max-w-xs':lead?tableStyle.leadText+' inline-block align-top sm:max-w-xs':(column.key==='channel'||cell.media?.kind==='channel'?'inline-block min-w-0 max-w-40 truncate align-top':tableStyle.clip)+(phoneClip?' max-sm:max-w-36':'');
  // Source names share that one clipped line; each keeps its own icon and the list keeps the full title.
@@ -130,6 +183,30 @@ function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false}
   return <span className="inline-block w-24 whitespace-normal align-top" title={cell.detail}>
    <span className="font-medium">{rendered}{typeof cell.value==='number'&&' 部影片引用'}</span>
    <small className="block text-xs text-zinc-600 dark:text-zinc-400">{detail}</small>
+  </span>;
+ }
+ if(daily && (rawFirst || cell.detail.startsWith('當日 '))){
+  // Keep the API's formatted numbers, including zero and the original precision.
+  const [score,raw,total,...more]=cell.detail.split(' · ');
+  if(raw?.startsWith('當日 ') && total?.startsWith('期間合計 ') && !more.length &&
+    (score===raw || (score.startsWith('差值 ') && differenceDays))){
+   return <span className="inline-flex max-w-full flex-col gap-0.5 whitespace-normal align-top tabular-nums [overflow-wrap:anywhere]">
+    {rendered}
+    <strong className="text-base font-semibold">{raw.replace('當日 ','當日原值 ')}</strong>
+    <small className="text-xs text-zinc-600 dark:text-zinc-400">
+     {score!==raw&&<span className="block">{score}（按 {differenceDays} 天）</span>}{total}
+    </small>
+   </span>;
+  }
+ }
+ if(daily && differenceDays && cell.detail.startsWith('差值 ')){
+  // Preserve the API's rounding and only annotate a confirmed difference ranking.
+  const [score,...context]=cell.detail.split(' · ');
+  return <span className="inline-flex max-w-full flex-col gap-0.5 align-top tabular-nums">
+   {rendered}
+   <span className="whitespace-normal text-[13px] font-semibold">{score}
+    <span className="ml-1 text-xs font-normal text-zinc-600 dark:text-zinc-400">按 {differenceDays} 天</span></span>
+   {context.length>0&&<small className="whitespace-normal text-xs text-zinc-600 dark:text-zinc-400">{context.join(' · ')}</small>}
   </span>;
  }
  if(daily)return <span className="inline-flex max-w-full flex-col gap-0.5 align-top">

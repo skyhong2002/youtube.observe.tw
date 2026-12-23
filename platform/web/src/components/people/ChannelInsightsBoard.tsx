@@ -9,7 +9,8 @@ import {DataNotice, Heading, Tabs} from "../ReportUI";
 import {ReportMethod} from "../ReportMethod";
 import Sparkline, {DIRECTION_TEXT, seriesDirection} from "../Sparkline";
 import {distributionColors} from "./distribution-colors";
-import {ObservationEmpty, RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ObservationTrend} from "./ObservationTrend";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {PersonAvatar} from "./PersonAvatar";
@@ -192,13 +193,13 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
         <Tabs items={familyTabs(path, search, meta.coverage)} active={path}/>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
             <RangePicker path={path} search={search} days={c.days} date={c.to}/>
-            <div className="flex flex-wrap gap-x-5 text-sm">
+            {data.events > 0 && <div className="flex flex-wrap gap-x-5 text-sm">
                 <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={"/ai/aspects"+queryString(range)}>跨頻道比較 →</Link>
                 <Link className={"inline-flex min-h-11 items-center hover:underline "+secondary} prefetch={false} href={`/channels/${channelId}/ai?history=1`}>歷史模型評分</Link>
-            </div>
+            </div>}
         </div>
-        {(c.observedDays < c.days || c.withheldSources > 0 || c.unresolvedVideos > 0) && <aside role="status" className="mb-4 text-sm text-amber-800 dark:text-amber-300">
-            {c.observedDays < c.days && <>有 {count(c.days-c.observedDays)} 天缺少分析，未計入統計。</>}
+        {((c.observedDays > 0 && c.observedDays < c.days) || c.withheldSources > 0 || c.unresolvedVideos > 0) && <aside role="status" className="mb-4 text-sm text-amber-800 dark:text-amber-300">
+            {c.observedDays > 0 && c.observedDays < c.days && <>有 {count(c.days-c.observedDays)} 天缺少分析，未計入統計。</>}
             {c.withheldSources > 0 && <> 暫不顯示 {count(c.withheldSources)} 筆來源分析。</>}
             {c.unresolvedVideos > 0 && <> 無法核對 {count(c.unresolvedVideos)} 筆影片引用，已從影片數排除。</>}
         </aside>}
@@ -225,7 +226,13 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
                 <Timeline path={path} search={filters} data={data}/>
             </div>
         </div> : <ObservationEmpty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
-            path={path} search={search} date={c.to} days={c.days} channelId={channelId}/>}
+            path={path} search={search} coverage={c} source={{kind: "channel", channelId}}>
+                <div className="flex flex-wrap gap-x-5">
+                    <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={"/ai/aspects"+queryString(range)}>同期間跨頻道比較 →</Link>
+                    <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={`/channels/${channelId}/ai?history=1`}>歷史模型評分 →</Link>
+                </div>
+                <p className="text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">歷史評分是舊模型對整個頻道的描述，不分期間，不能與每日事件的統計直接比較。</p>
+            </ObservationEmpty>}
         <ReportMethod path={path} meta={meta} notes={notes}/>
     </div>;
 }
