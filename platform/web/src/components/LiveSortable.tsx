@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import TableScroller from "./TableScroller";
 
@@ -7,11 +7,13 @@ export type LiveSortValue = number | string | null;
 export interface LiveSortColumn { key: string; label: string; numeric?: boolean; text?: boolean; className?: string; hint?: string }
 export interface LiveSortRow {
     key: string; values: Record<string, LiveSortValue>; card: ReactNode; cells: ReactNode;
-    /** Phone evidence behind a native disclosure. */
-    detail?: { summary: ReactNode; body: ReactNode };
+    /** Phone evidence behind a native disclosure; each fact is keyed by the column it explains. */
+    detail?: { chart?: ReactNode; facts: LiveFact[]; links?: ReactNode };
     /** Values the closed card leaves out, by column key: the chosen sort's value must stay visible. */
     evidence?: Record<string, ReactNode>;
 }
+/** `name` announces a reading on the closed disclosure. */
+export interface LiveFact { key: string; name?: string; content: ReactNode }
 export type Sort = { key: string; descending: boolean };
 /** Unknown values stay last in both directions; ties keep the incoming (viewer ranking) order. */
 export function sortLiveRows<T extends Pick<LiveSortRow, "values">>(rows: T[], sort: Sort | null): T[] {
@@ -26,6 +28,13 @@ export function sortLiveRows<T extends Pick<LiveSortRow, "values">>(rows: T[], s
 
 /** What a closed phone card adds for the chosen sort; metrics it already leads with add nothing. */
 export const sortEvidence = (row: Pick<LiveSortRow, "evidence">, sort: Sort | null) => (sort && row.evidence?.[sort.key]) || null;
+
+/** The opened facts, without the one already shown on the card as the chosen sort's value. */
+export const detailFacts = (row: Pick<LiveSortRow, "evidence" | "detail">, sort: Sort | null) =>
+    (row.detail?.facts ?? []).filter((fact) => !(sortEvidence(row, sort) && fact.key === sort?.key));
+
+/** Names what the disclosure still holds, so it never promises a reading the sort moved onto the card. */
+export const detailLabel = (facts: LiveFact[]) => facts.flatMap((fact) => fact.name ?? []).join("、") + "與來源";
 
 /** Sorts the listed live rows in the browser, as the legacy DataTables did; `complete` loads every
  * remaining row before a custom sort. */
@@ -65,9 +74,12 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
                 {sortEvidence(row, sort) && <div className="mt-2 border-l-2 border-brand-600 pl-2 text-sm tabular-nums">{sortEvidence(row, sort)}</div>}
                 {row.detail && <details className="group/detail mt-2 border-t border-zinc-200 dark:border-zinc-800">
                     <summary className="-mb-3 flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] text-zinc-700 group-open/detail:mb-0 dark:text-zinc-300 [&::-webkit-details-marker]:hidden">
-                        {row.detail.summary}<span aria-hidden="true" className="shrink-0 group-open/detail:rotate-180">▾</span>
+                        <span className="min-w-0 flex-1">{detailLabel(detailFacts(row, sort))}</span>{row.detail.chart}<span aria-hidden="true" className="shrink-0 group-open/detail:rotate-180">▾</span>
                     </summary>
-                    {row.detail.body}
+                    <dl className="space-y-1.5 text-[13px] leading-normal">
+                        {detailFacts(row, sort).map((fact) => <Fragment key={fact.key}>{fact.content}</Fragment>)}
+                    </dl>
+                    {row.detail.links}
                 </details>}
             </li>)}
         </ul>

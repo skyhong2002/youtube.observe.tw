@@ -1,7 +1,7 @@
 import {Suspense} from "react";
 import Link from "next/link";
 import SectionTabs from "@/components/SectionTabs";
-import {Heading,DataNotice,Unavailable,Tabs,Metric} from "@/components/ReportUI";
+import {Heading,DataNotice,Unavailable,Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import {AI_DAILY_CONDITIONS,dayHref} from "@/components/AiDailyBoard";
 import {familyTabs} from "@/lib/report-navigation";
@@ -90,16 +90,24 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                     <button className={ui.primary+" max-sm:w-full"} type="submit">套用期間</button>
                 </form>
             </>}
-            <div className="space-y-1 text-sm leading-relaxed">
-                <p><strong>按預覽當下的資料組裝</strong> · 每個頻道取期間相符的最新一份{typeName}摘要，最多 {count(data.sourceLimit)} 個頻道。事件至少須引用 {condition==="all"?2:1} 支影片。</p>
-                <p>每個議題須有 2 至 6 家媒體報導，每家限選 1 則{data.bounds&&`，要求模型產出 ${data.bounds.min}–${data.bounds.max} 個議題`}。預覽不會呼叫模型或寫入資料。{period?.custom&&"跨日範圍僅供預覽，每日彙整只處理單日。"}</p>
-                {period&&!period.custom&&<p className="text-zinc-600 dark:text-zinc-400">
-                    <Link prefetch={false} className={ui.link+" underline underline-offset-2"} href={dayHref(period.from,condition)}>同日議題</Link>另有自己的來源選取。{media?.length===0&&"目前納入 0 個媒體，不代表當天沒有議題。"}
-                </p>}
-            </div>
-            <section className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="提示詞統計">
-                <Metric label="納入的媒體" value={media?count(media.length):"—"} unit="個" detail={`${count(data.sourceCount)} 個頻道符合來源條件 · 未納入 ${count(data.omitted)} 個`}/>
-                <Metric label="來源事件" value={media?count(events):"—"} unit="個" detail={media?`影片引用合計 ${count(videos)} 次`:"未提供引用統計"}/>
+            <section aria-label="提示詞統計" className="text-sm leading-relaxed tabular-nums">
+                <p className="text-base font-medium">{media
+                    ?<>本次預覽納入 {count(media.length)} 個頻道、{count(events)} 則事件，共 <span className="whitespace-nowrap">{count(videos)} 次影片引用。</span></>
+                    :"本次預覽未提供頻道與引用統計。"}</p>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+                    預覽依目前資料重選來源。{period?.custom?"跨日範圍僅供預覽，每日彙整只處理單日。":period&&<>
+                        <Link prefetch={false} className={ui.link+" underline underline-offset-2"} href={dayHref(period.from,condition)}>同日議題</Link>
+                        {media?.length===0?"仍可能有引用。":"實際引用的來源可能不同。"}
+                    </>}
+                </p>
+                {data.omitted>0&&<p>符合來源條件的頻道中，有 {count(data.omitted)} 個未納入預覽。</p>}
+                <details>
+                    <summary className={ui.link+" min-h-11 cursor-pointer py-2.5 font-medium"}>預覽如何選取來源與組合提示詞</summary>
+                    <div className="space-y-1 text-zinc-600 dark:text-zinc-400">
+                        <p>{count(data.sourceCount)} 個頻道符合來源條件。每個頻道取期間相符的最新一份{typeName}摘要，最多 {count(data.sourceLimit)} 個頻道。事件至少須引用 {condition==="all"?2:1} 支影片。</p>
+                        <p>每個議題須有 2 至 6 家媒體報導，每家限選 1 則{data.bounds&&`，要求模型產出 ${data.bounds.min}–${data.bounds.max} 個議題`}。預覽不會呼叫模型或寫入資料。</p>
+                    </div>
+                </details>
             </section>
             <PromptStatus data={data}/>
             {period&&!period.custom&&media&&<Suspense fallback={<p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">正在對照同日議題…</p>}>
@@ -116,7 +124,7 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
         <ReportMethod path={path} meta={meta} notes={[
             ...data.notes,
             "媒體事件來源取自提示詞。依各事件引用影片數合計由多到少排列，同一影片在不同事件可重複計入。每則事件最多列 8 個關鍵字。",
-            "「全部」條件只納入引用 2 則以上影片的事件；其他條件納入至少 1 則。事件名稱須在該份摘要中唯一，並附描述和格式正確的影片編號。無符合事件、缺少媒體名稱、名稱重複或摘要無法解析的媒體列在最後，註明未納入的原因。超過上限的媒體只計數。",
+            "「全部」條件只納入引用至少 2 支影片的事件。其他條件至少須引用 1 支影片。事件名稱須在該份摘要中唯一，並附描述和格式正確的影片編號。無符合事件、缺少媒體名稱、名稱重複或摘要無法解析的媒體列在最後，註明未納入的原因。超過上限的媒體只計數。",
             "逐頻道對照按頻道編號配對兩次各自讀取的資料，只列出議題引用過的頻道與本次預覽讀到的頻道。預覽未提供來源選取階段的逐筆原因。",
             "日期以台北時間計。填入開始日期與結束日期可預覽自訂期間（最多 31 天），讀取區間正好是開始日期 00:00:00 至結束日期 23:59:59 的頻道摘要（週或累計等資料類型）；前後日切換回到單日並保留目前條件。",
         ]}/>

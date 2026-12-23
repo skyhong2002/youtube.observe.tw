@@ -54,6 +54,6 @@ export function SavedRow({item,onRemoved}:{item:AccountSave;onRemoved:()=>void})
     <button ref={edit} type="button" className={button} disabled={busy||!item.available} onClick={()=>{setText(item.note);setError('');setEditing(true);}}>{item.note?'修改註記':'加註記'}<span className="sr-only">：{name}</span></button>
     <button type="button" className={button} disabled={busy} aria-expanded={item.available?undefined:confirming} onClick={()=>item.available?void run(false):setConfirming(true)}>{busy?'處理中…':'取消收藏'}<span className="sr-only">：{name}</span></button>
    </div></>}
-  {confirming?<ConfirmPanel className="mt-3" title={`取消收藏「${name}」？`} confirmLabel="確認取消收藏" busy={busy} error={error} onConfirm={()=>void run(false)} onCancel={()=>{setConfirming(false);setError('');}}>來源目前無法使用，取消後要等來源恢復才能再收藏{item.note?'，註記也會一併刪除':''}。</ConfirmPanel>:error&&<p role="alert" className={'mt-2 '+danger}>{error}</p>}
+  {confirming?<ConfirmPanel className="mt-3" title={`取消收藏「${name}」？`} confirmLabel="確認取消收藏" cancelLabel="保留收藏" busy={busy} error={error} onConfirm={()=>void run(false)} onCancel={()=>{setConfirming(false);setError('');}}>來源目前無法使用，取消後要等來源恢復才能再收藏{item.note?'，註記也會一併刪除':''}。</ConfirmPanel>:error&&<p role="alert" className={'mt-2 '+danger}>{error}</p>}
  </li>;
 }

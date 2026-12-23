@@ -175,7 +175,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(html,new RegExp(`<td>${anchor({class:'flex min-h-6 min-w-0 items-center gap-1.5 hover:underline',title:'來源頻道',href:'/channels/8'})}<span class="inline-flex shrink-0[^>]*>[\\s\\S]*?<span class="${clip.replace('max-w-xs','max-w-36')}">來源頻道</span></a></td>`));
  // Taxonomy takes up to two lines rather than one clipped line.
  assert.match(html,new RegExp(`<td><span class="${escape('line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] text-xs text-zinc-600 dark:text-zinc-400')}" title="新聞">${anchor({href:'/live/current?tagid=3'})}新聞</a></span></td>`));
- assert.match(html,/20<small class="[^"]+">10\/21 當日 · 部分取樣<\/small>/);
+ assert.match(html,/<b class="text-base font-medium">20<\/b><small class="[^"]+">10\/21 當日 · 部分取樣<\/small>/);
  // The desktop table fits the content column: the YouTube link stays on the phone cards and the video page.
  assert.doesNotMatch(html,/youtube\.com\/watch|min-width:1280px/);
  // live.php 時間: dense start time (publication time until YouTube reports a start), observation time beside the count.
@@ -187,6 +187,10 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(trend,/<polyline points=/);
  assert.match(trend,/title="台北時間 05:00–07:12 共 2 筆取樣：5 → 9 人"/);
  assert.match(trend,/>05:00–07:12<\/small>/);
+ // The separate summary peak keeps its column and says in place when it trails the day's peak.
+ const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
+ assert.match(lower(12),/>12<\/span><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);
+ for(const value of [null,20,30])assert.doesNotMatch(lower(value),/低於日峰值/);
  bodyRows(html).forEach(row=>assertVideoIdentityRow(row,liveVideoName,liveThumb));
 });
 
@@ -263,7 +267,7 @@ test('desktop and mobile video reports distinguish literal title hits from resul
  for(const layout of [mobile!,desktop!]){
   assert.match(layout,/搜尋「交通」涵蓋標題與影片說明/);
   assert.match(layout,/各項統計未必在同一時間觀測/);
-  assert.match(layout,/資料最後記錄.*dateTime="2026-10-11T10:00:00Z">2026\/10\/11 下午06:00<\/time>/s);
+  assert.match(layout,/資料最後記錄.*dateTime="2026-10-11T10:00:00Z">2026-10-11 18:00<\/time>/s);
   assert.match(layout,/<time>未記錄<\/time>/);
   assert.match(layout,/href="\/videos\/AbCdEfGh123"[^>]*>合成：過期直播<span[^>]*>命中位置未確認，請核對標題與說明。.*開啟核對 →<\/span><\/span><\/a>/);
   assert.match(layout,/合成：<mark[^>]*>交通<\/mark>現場直播/);

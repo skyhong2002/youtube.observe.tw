@@ -143,8 +143,8 @@ test('empty mayor windows offer dated queries anchored to the chart, retaining m
  const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
  assert.match(chart,/所選 30 天的影片引用沒有可繪製的觀測值.*其他日期也可能缺少資料/s);
  assert.match(chart,/href="\/mayor\/cities\/taipei\?limit=8&amp;type=tags_video&amp;view=share&amp;from=2026-07-13&amp;to=2026-10-10"/);
- assert.match(chart,/查前一期（2026-08-12 至 2026-09-10）/);
- assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=/);
+ assert.match(chart,/試查前一期 · 30 天全未查.*2026-08-12 至 2026-09-10/s);
+ assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=|bg-brand-700/);
  const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
  assert.match(people,/\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video.*2026-10-10 每日觀測.*關鍵字趨勢/s);
  assert.doesNotMatch(people,/<article|0\.0%|—/);
@@ -163,8 +163,8 @@ test('a checked 56-day miss leads with 30 untouched dates, then the four new dat
   {type:'tags_video',view:'share',limit:'8',from:'2026-06-17',to:'2026-07-16'},
   {type:'tags_video',view:'share',limit:'8',from:'2026-07-13',to:'2026-10-10'},
  ]);
- assert.match(html,/已核對 56 天.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
- assert.doesNotMatch(html,/重新查詢|有七日趨勢值/);
+ assert.match(html,/已核對 56 天.*尚未確認其他期間有資料。.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
+ assert.doesNotMatch(html,/重新查詢|有七日趨勢值|bg-brand-700/);
  const form=renderToStaticMarkup(createElement(MayorSwitcher,{...props,from:search.from,to:search.to}));
  assert.match(form,/自訂日期範圍.*name="type" value="tags_video".*name="view" value="share".*value="2026-09-11".*value="2026-10-10"/s);
  for(const evidence of [undefined,'甲 0 影片引用']){
@@ -172,6 +172,9 @@ test('a checked 56-day miss leads with 30 untouched dates, then the four new dat
   const result=renderToStaticMarkup(createElement(MayorShare,{...props,checked:{...check,note,evidence}}));
   assert.match(result,/from=2026-07-17&amp;to=2026-09-10.*試查更早期間.*試查 90 天/s);
   assert.ok(result.indexOf(evidence??'重新查詢')>result.indexOf(note));
+  assert.equal(result.match(/<a [^>]*bg-brand-700/g)?.length??0,evidence?1:0);
+  assert.equal(result.includes('尚未確認其他期間有資料。'),!evidence);
+  assert.doesNotMatch(result.slice(result.indexOf('<nav aria-label="改查其他期間"')),/bg-brand-700/);
   assert.doesNotMatch(result,/七日趨勢有值 0 筆/);
  }
 });
@@ -201,7 +204,7 @@ test('the longest city period offers a previous period and labels the shorter co
  const points=Array.from({length:366},(_,i)=>({time:new Date(Date.UTC(2025,9,10+i)).toISOString().slice(0,10),value:null}));
  const props={city:'taipei',view:'raw' as const,search:{days:'366',type:'tags_views'},series:[{name:'甲',unit:'觀看引用',points}]};
  const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
- assert.match(chart,/查前一期（2024-10-09 至 2025-10-09）/);
+ assert.match(chart,/試查前一期 · 366 天全未查.*2024-10-09 至 2025-10-09/s);
  assert.doesNotMatch(chart,/改查截至/);
  const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
  assert.match(people,/tags\/compare\?[^"]*from=2026-07-13&amp;to=2026-10-10".*末 90 天關鍵字趨勢/s);

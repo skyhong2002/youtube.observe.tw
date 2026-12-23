@@ -9,7 +9,7 @@ import SiteFooter from '../components/SiteFooter';
 import {proxy} from '../proxy';
 import {invalidQueryRecovery} from './invalid-query-recovery';
 import {invalidQueryStyle} from './query-repair';
-import {NAV_GROUPS,RESEARCH_LINKS} from './site-nav';
+import {NAV_GROUPS,REPORT_NAV_GROUPS,RESEARCH_LINKS} from './site-nav';
 
 const origin='http://localhost:3100';
 async function rejected(path:string){
@@ -42,6 +42,14 @@ test('every rejected route keeps the site frame, its section and a working way o
   const html=await rejected(path);
   assert.doesNotMatch(html,/<script|<button type="button"|\son\w+=|\sstyle=/,path);
   for(const {href} of [...NAV_GROUPS.flatMap(group=>group.links),...RESEARCH_LINKS])assert.ok(html.includes(`href="${attribute(href)}"`),path+' '+href);
+  const sections=[...html.matchAll(/<nav [^>]*aria-label="主要導覽">([\s\S]*?)<\/nav>/g)];
+  assert.equal(sections.length,2);
+  const reports=REPORT_NAV_GROUPS.flatMap(group=>group.links.map(link=>attribute(link.href)));
+  for(const [,section] of sections){
+   const hrefs=[...section!.matchAll(/<a href="([^"]+)"/g)].map(m=>m[1]);
+   assert.deepEqual(hrefs.slice(0,reports.length),reports);
+   for(const {label} of REPORT_NAV_GROUPS)assert.ok(section!.includes(label));
+  }
   const current=[...html.matchAll(/href="([^"]+)" aria-current="(?:page|location)"/g)].map(match=>match[1]);
   assert.ok(current.length&&current.every(href=>href===section),path+' '+current);
   assert.match(html,new RegExp(`<h1>${heading}</h1>`),path);

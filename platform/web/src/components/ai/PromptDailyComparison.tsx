@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {DailyCitationScope} from "./DailyCitationScope";
 import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import {channelDayHref} from "@/lib/ai-date-evidence";
 import {comparePrompt,omissionReason,type ComparedChannel,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
@@ -12,7 +13,7 @@ const VISIBLE=8;
 interface Props extends PromptSelection {date:string;typeName:string;conditionLabel:string}
 
 function DailyCell({channel:{daily},uncited,all}:{channel:ComparedChannel;uncited:number;all:boolean}){
-    if(!daily)return <span className={muted}>{uncited?"議題未引用，未提供是否讀過":"不在已讀頻道中"}</span>;
+    if(!daily)return <span className={muted}>{uncited?"未見議題引用，無法確認是否已讀":"不在已讀頻道中"}</span>;
     const threshold=!all?"":daily.qualified?"，達 2 支門檻":daily.qualified===false?"，未達 2 支門檻":"，引用的事件未達 2 支門檻";
     return <>
         {count(daily.events)} 則事件、{count(daily.references)} 次影片引用{threshold}
@@ -20,8 +21,8 @@ function DailyCell({channel:{daily},uncited,all}:{channel:ComparedChannel;uncite
     </>;
 }
 function PromptCell({channel:{daily,prompt}}:{channel:ComparedChannel}){
-    if(prompt.state==="unselected")return <><strong>來源選取時未列入</strong><span className={"block text-xs "+muted}>尚未檢查名稱、格式或引用數</span></>;
-    if(prompt.state==="unlisted")return <><strong>未列出</strong><span className={"block text-xs "+muted}>未通過來源選取，或超出頻道上限，無法分辨</span></>;
+    if(prompt.state==="unselected")return <strong>來源選取時未列入</strong>;
+    if(prompt.state==="unlisted")return <strong>未列出，原因不詳</strong>;
     const same=daily?.recordIds.length?daily.recordIds.includes(prompt.recordId)?"，同一筆":"，與同日議題不同筆":"";
     return <>
         {prompt.state==="included"?<><strong>已納入</strong> · {count(prompt.events)} 則事件、{count(prompt.references)} 次影片引用</>
@@ -57,11 +58,12 @@ function Criteria({daily,condition,conditionLabel,typeName}:{daily:AiDaysData}&P
         ["來源",origin,"按預覽當下的資料重新選取"],
         ["選取",daily.source==="daily-cache"?"沿用上述頻道，不按現行條件重選":`當日最新一份單日、累計或未標類型的摘要，不限產生者${all?"":`，屬「${conditionLabel}」分類`}`,
             `期間起訖相符的最新一份${typeName}摘要，由系統（CLI）產生且未刪除${all?"":`，屬「${conditionLabel}」分類`}`],
-        ["門檻",all?"事件有標題，引用至少 2 支影片":"事件有標題即可",
-            `頻道名稱不重複。事件名稱在摘要中不重複、附描述、影片編號全部有效，引用至少 ${all?2:1} 支影片`],
+        ["門檻",all?"頻道統計只計有標題且引用至少 2 支影片的事件。議題也可引用只列 1 支影片的事件。":"事件有標題即可列入頻道統計。",
+            `頻道名稱不重複。事件名稱在摘要中不重複、附描述、影片編號格式正確，引用至少 ${all?2:1} 支影片`],
     ];
     return <details className="text-sm leading-relaxed">
         <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>比較兩邊的選取條件</summary>
+        <p className="mb-2">按頻道編號配對。各議題分開計算引用次數，逐頻道對照時，同一則事件即使被多個議題引用，也只計一次。</p>
         <dl className="mb-2 space-y-3">
             {rows.map(([label,stored,current])=><div className="grid gap-x-4 sm:grid-cols-[3rem_1fr_1fr]" key={label}>
                 <dt className="font-medium">{label}</dt>
@@ -74,15 +76,21 @@ function Criteria({daily,condition,conditionLabel,typeName}:{daily:AiDaysData}&P
 
 export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
     const {date,condition,conditionLabel,typeName,media,sourceCount}=props,all=condition==="all";
-    const {channels,uncited,unresolved}=comparePrompt(daily,props),stats=daily.sourceStats;
+    const {channels,uncited,unresolved}=comparePrompt(daily,props);
     const has=(state:ComparedChannel["prompt"]["state"])=>channels.some(c=>c.prompt.state===state);
     const table={date,uncited,all},rest=channels.slice(VISIBLE);
     return <section className={ui.panel} aria-labelledby="prompt-comparison">
         <h2 className="text-base font-semibold" id="prompt-comparison">與同日議題逐頻道對照</h2>
-        <p className="mt-1 text-sm leading-relaxed tabular-nums">
-            <strong>同日議題</strong> 已讀 {count(stats?.channels??daily.sourceChannels)} 個頻道{stats&&<>，{count(stats.channelsWithEvents)} 個達門檻，達門檻事件引用 {count(stats.videoRefs)} 次</>}。
-            <strong> 本次預覽</strong> {count(sourceCount)} 個符合來源條件，納入 {count(media.length)} 個。
-        </p>
+        <div className="mt-2">
+            <DailyCitationScope daily={daily} preview={<>{count(sourceCount)} 個符合來源條件，納入 {count(media.length)} 個頻道</>}/>
+        </div>
+        <div className={"mt-2 space-y-1 text-sm leading-relaxed "+muted}>
+            {daily.lineage?.state==="snapshot-unavailable"&&<p>生成時的來源快照無法讀取。</p>}
+            {has("unselected")&&<p>預覽未提供「來源選取時未列入」的個別原因。</p>}
+            {has("unlisted")&&<p>預覽沒有列出完整名單，無法確認個別頻道是否超出上限。</p>}
+            {uncited>0&&<p>另有 {count(uncited)} 個已讀頻道無法從議題引用辨識，未提供名單，無法逐一對照。</p>}
+            {unresolved>0&&<p>議題中另有 {count(unresolved)} 個媒體名稱對應不到頻道摘要，未列入對照。</p>}
+        </div>
         {channels.length>0&&<div className="mt-2">
             <Channels rows={channels.slice(0,VISIBLE)} label="頻道對照" {...table}/>
             {rest.length>0&&<details>
@@ -90,11 +98,6 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
                 <Channels rows={rest} label="其餘頻道對照" {...table}/>
             </details>}
         </div>}
-        <div className={"mt-2 space-y-1 text-sm leading-relaxed "+muted}>
-            {has("unselected")&&<p>「來源選取時未列入」表示查無同時符合期間、{typeName}類型、系統產生、未刪除{!all&&`與「${conditionLabel}」分類`}的摘要。預覽沒有逐筆原因，無法斷定是哪一項不符。</p>}
-            {uncited>0&&<p>另有 {count(uncited)} 個頻道已讀但未被議題引用，同日議題沒有提供名單，無法逐一對照。</p>}
-            {unresolved>0&&<p>議題中另有 {count(unresolved)} 個媒體名稱對應不到頻道摘要，未列入對照。</p>}
-        </div>
         <Criteria daily={daily} condition={condition} conditionLabel={conditionLabel} typeName={typeName}/>
     </section>;
 }

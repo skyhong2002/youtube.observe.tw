@@ -22,7 +22,7 @@ const cite=(channelId:number,videos:number,extra:Partial<Evidence>={}):Evidence=
     source:{table:"urt_channel_ai",id:100+channelId},...extra,
 });
 const topic=(evidence:Evidence[],id="1:0"):AiDaysData["rows"][number]=>({
-    id,dailyId:1,title:"合成議題"+id,channelCount:evidence.length,videoCount:0,score:0,keywords:[],people:[],evidence,unresolvedReferences:[],
+    id,dailyId:1,title:"合成議題"+id,channelCount:evidence.length,videoCount:evidence.reduce((n,e)=>n+e.videoIds.length+(e.withheldVideoReferenceCount??0),0),score:0,keywords:[],people:[],evidence,unresolvedReferences:[],
 });
 const daily=(rows:AiDaysData["rows"],stats:[number,number,number],extra:Partial<AiDaysData>={}):AiDaysData=>({
     date:"2026-10-11",dateFrom:null,dateTo:null,dailyId:1,condition:"all",rows,channels:stats[0],source:"daily-cache",updatedAt:null,rawVideoRows:4,
@@ -43,9 +43,10 @@ test("the reported day: two stored channels, one over the threshold, none select
     assert.deepEqual(channels.map(c=>[c.channelId,c.daily?.references,c.daily?.qualified,c.prompt.state]),
         [[1,2,true,"unselected"],[2,1,false,"unselected"]]);
     const html=view();
-    assert.match(html,/已讀 2 個頻道，1 個達門檻，達門檻事件引用 2 次.*0 個符合來源條件，納入 0 個/s);
-    assert.match(html,/合成頻道1.*2 次影片引用，達 2 支門檻.*摘要 #101.*來源選取時未列入.*尚未檢查名稱、格式或引用數.*合成頻道2.*未達 2 支門檻/s);
-    assert.equal(html.match(/無法斷定是哪一項不符/g)?.length,1);
+    assert.match(html.split('<table')[0]!.replace(/<[^>]+>/g,''),/已讀 2 個頻道.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*提示詞預覽0 個符合來源條件，納入 0 個頻道/s);
+    assert.match(html,/合成頻道1.*2 次影片引用，達 2 支門檻.*摘要 #101.*來源選取時未列入.*合成頻道2.*未達 2 支門檻/s);
+    assert.equal(html.match(/預覽未提供「來源選取時未列入」的個別原因/g)?.length,1);
+    assert.doesNotMatch(html,/尚未檢查|缺少名稱|事件檢查未通過|未通過來源選取/);
     assert.match(html,/href="\/channels\/1\/ai\/days\?date=2026-10-11"/);
     assert.doesNotMatch(html,/未記錄是哪一項/);
 });
@@ -69,6 +70,7 @@ test("known planner reasons, record identity and shared channels are matched by 
     assert.deepEqual(channels.map(c=>[c.channelId,c.title,c.prompt.state]),[[2,"新名稱","omitted"],[3,"頻道 3","omitted"],[1,"合成頻道1","included"]]);
     assert.deepEqual([channels[2]!.daily?.events,channels[2]!.daily?.references],[1,2]);
     const html=view({...selection,daily:data});
+    assert.match(html,/議題實際引用.*2 個議題.*共 5 次影片引用.*合成頻道1.*1 則事件、2 次影片引用.*逐頻道對照時.*只計一次/s);
     assert.match(html,/新名稱.*事件檢查未通過.*未記錄是哪一項不符.*摘要 #900，與同日議題不同筆/s);
     assert.match(html,/頻道 3.*不在已讀頻道中.*頻道沒有名稱/s);
     assert.match(html,/合成頻道1.*已納入.*摘要 #101，同一筆/s);
@@ -81,17 +83,18 @@ test("a source cap and unnamed channels are stated as unknown, never as a select
     assert.equal(channels.find(c=>c.channelId===2)?.prompt.state,"unlisted");
     const html=view({sourceCount:5,media:[included(1),included(9)],daily:{...daily([topic([cite(1,2),cite(2,1)])],[4,2,4]),
         rows:[{...topic([cite(1,2),cite(2,1)]),unresolvedReferences:[{channelTitle:"未知台",event:"甲"},{channelTitle:"未知台",event:"乙"}]}]}});
-    assert.match(html,/未通過來源選取，或超出頻道上限，無法分辨/);
-    assert.match(html,/合成頻道9.*議題未引用，未提供是否讀過/s);
-    assert.match(html,/另有 2 個頻道已讀但未被議題引用.*另有 1 個媒體名稱對應不到/s);
-    assert.doesNotMatch(html,/無法斷定是哪一項不符/);
+    assert.match(html,/無法確認個別頻道是否超出上限.*未列出，原因不詳/s);
+    assert.doesNotMatch(html,/來源選取時未列入|未通過來源選取/);
+    assert.match(html,/合成頻道9.*未見議題引用，無法確認是否已讀/s);
+    assert.match(html,/另有 2 個已讀頻道無法從議題引用辨識.*另有 1 個媒體名稱對應不到/s);
+    assert.match(html,/議題實際引用.*可追溯部分.*共 3 次影片引用/s);
 });
 
 test("conditions, regrouped sources and long lists keep their own scope",()=>{
     const many=Array.from({length:11},(_,i)=>cite(i+1,1));
     const html=view({condition:"blue",conditionLabel:"泛藍",daily:daily([topic(many)],[11,11,11],{condition:"blue",source:"channel-summaries"})});
     assert.match(html,/其餘 3 個頻道/);
-    assert.match(html,/與「泛藍」分類的摘要/);
+    assert.match(html,/屬「泛藍」分類/);
     assert.match(html,/重新分組.*事件有標題即可.*引用至少 1 支影片/s);
     assert.doesNotMatch(html,/已存彙整|2 支門檻/);
     assert.match(view(),/已存彙整，頻道取自當時的名單/);

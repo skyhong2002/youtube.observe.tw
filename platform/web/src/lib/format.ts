@@ -17,7 +17,7 @@ export function compact(value: number | null | undefined) {
         return `${number.format(Math.round(value / 100) / 100)} 萬`;
     return number.format(value);
 }
-/** Taipei date-time as 「2026/10/21 上午05:01」 (date only: 「2026/10/21」). Built from numeric parts:
+/** Taipei date-time as 「2026-10-21 05:01」 (date only: 「2026-10-21」). Built from numeric parts:
  * Node's and browsers' ICU data put different spaces into zh-TW output, which broke hydration. */
 export function dateTime(value: string | null | undefined, dateOnly = false) {
     if (!value) return "未記錄";
@@ -26,10 +26,8 @@ export function dateTime(value: string | null | undefined, dateOnly = false) {
     );
     if (!Number.isFinite(date.getTime())) return "未記錄";
     const p = Object.fromEntries(taipeiParts.formatToParts(date).map((part) => [part.type, part.value]));
-    const day = `${p.year}/${p.month}/${p.day}`;
-    if (dateOnly) return day;
-    const hour = Number(p.hour);
-    return `${day} ${hour < 12 ? "上午" : "下午"}${String(hour % 12 || 12).padStart(2, "0")}:${p.minute}`;
+    const day = `${p.year}-${p.month}-${p.day}`;
+    return dateOnly ? day : `${day} ${p.hour}:${p.minute}`;
 }
 const taipeiParts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** Taipei calendar date (YYYY-MM-DD) for a date-only value or an ISO instant such as the API's UTC `...Z` timestamps. */
@@ -75,6 +73,6 @@ export function shortDateTime(value: string | null | undefined) {
     if (!value) return "—";
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "—";
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date).map((part) => [part.type, part.value]));
+    const parts = Object.fromEntries(taipeiParts.formatToParts(date).map((part) => [part.type, part.value]));
     return `${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }

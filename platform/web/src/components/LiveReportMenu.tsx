@@ -45,7 +45,7 @@ export function LiveReportMenu({tabs,inline=false}: {tabs:Tab[];inline?:boolean}
     const summary=useRef<HTMLElement>(null);
     const current=tabs.find(t=>t.current);
     return <nav aria-label="直播報表" className={inline?'min-w-0 text-sm':'mb-3 text-sm'}>
-      {wide ? <Groups tabs={tabs}/> : inline ? <LiveDisclosure summary={<span className="min-w-0">
+      {wide ? <Groups tabs={tabs}/> : inline ? <LiveDisclosure side="start" summary={<span className="min-w-0">
         <span className="block text-xs text-zinc-600 dark:text-zinc-400">直播報表</span>
         <span className="block truncate font-semibold text-brand-800 dark:text-brand-300">{current?.label ?? '選擇報表'}</span>
       </span>}><Groups tabs={tabs}/></LiveDisclosure> : <details className="group/live" onKeyDown={event=>{

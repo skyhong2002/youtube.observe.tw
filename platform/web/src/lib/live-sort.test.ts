@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {sortEvidence,sortLiveRows} from '../components/LiveSortable';
+import {detailFacts,detailLabel,sortEvidence,sortLiveRows} from '../components/LiveSortable';
 
 const rows=[
  {key:'a',values:{current:30,channel:'乙台',start:Date.parse('2026-10-23T01:00:00Z'),trend:null}},
@@ -60,7 +60,8 @@ test('only YouTube player info reports are read from postMessage',()=>{
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AppRouterContext} from 'next/dist/shared/lib/app-router-context.shared-runtime';
-import {LiveCurrent,peakDate} from '../components/LiveCurrent';
+import {menuShift} from '../components/LiveDisclosure';
+import {LiveCurrent,peakDate,sampleGap} from '../components/LiveCurrent';
 import type {LiveRow} from './api';
 
 const live:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
@@ -82,7 +83,7 @@ test('phone cards lead with the dated last count and same-day peak; samples and 
  const [closed,opened]=phone(html).split('<details');
  assert.match(closed!,/原始排名 21.*最後觀測在線.*>300<.*10\/11 18:00.*觀測日峰值.*>400<.*10\/11 當日 · 部分取樣/s);
  assert.doesNotMatch(closed!,/摘要峰值|最近取樣/);
- assert.match(opened!,/17:55–17:59 · 400 → 350 人（−12\.5%，2 筆）.*摘要峰值.*>310 人.*低於觀測日峰值.*2026\/10\/11 下午06:00（台北時間）.*href="\/live\/videos\/test\/trend".*YouTube 原始來源/s);
+ assert.match(opened!,/17:55–17:59 · 400 → 350 人（−12\.5%，2 筆）.*摘要峰值.*>310 人.*低於觀測日峰值.*2026-10-11 18:00（台北時間）.*href="\/live\/videos\/test\/trend".*YouTube 原始來源/s);
  assert.doesNotMatch(html,/載入全部直播後排序/);
  assert.match(html,/每 60 秒檢查.*立即.*更新/s);
  assert.match(html,/<noscript>.*無法換排序或自動檢查/s);
@@ -114,6 +115,38 @@ test('a chosen sort surfaces the value a closed card leaves out and repeats noth
  assert.equal(sortEvidence(row,null),null);
 });
 
+test('opening a card does not repeat the reading its sort already shows, and the entry names only what is left',()=>{
+ const detail={facts:[{key:'trend',name:'取樣',content:'t'},{key:'allTimePeak',name:'摘要峰值',content:'p'},{key:'observed',content:'o'},{key:'start',content:'s'},{key:'tags',content:'g'}]};
+ const row={detail,evidence:{trend:'t',allTimePeak:'p',start:'s',tags:'g'}};
+ const left=(key:string|null)=>detailFacts(row,key?{key,descending:true}:null);
+ for(const key of [null,'current','todayPeak','channel'])assert.deepEqual(left(key),detail.facts);
+ for(const key of ['trend','allTimePeak','start','tags'])assert.deepEqual(left(key),detail.facts.filter(fact=>fact.key!==key));
+ assert.equal(detailLabel(left(null)),'取樣、摘要峰值與來源');
+ assert.equal(detailLabel(left('trend')),'摘要峰值與來源');
+ assert.equal(detailLabel(left('allTimePeak')),'取樣與來源');
+});
+
+test('a sample log that trails the last observation states the gap and never replaces either reading',()=>{
+ assert.deepEqual(sampleGap(live),{minutes:1,difference:50});
+ assert.equal(sampleGap({...live,updatedAt:null}),null);
+ assert.equal(sampleGap({...live,trend:[]}),null);
+ assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:59:00Z'}),null);
+ assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:58:00Z'}),null);
+ const html=current([live]),table=html.slice(html.indexOf('<table'));
+ assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人。/);
+ assert.match(table,/>300<\/strong>.*400 → 350 人.*較最後早 1 分<.*>多 50 人</s);
+ assert.match(phone(current([{...live,currentViewers:1350,updatedAt:'2026-10-11T12:04:00Z'}])),/早 2 小時 5 分、少 1,000 人/);
+ assert.match(phone(current([{...live,currentViewers:350,updatedAt:'2026-10-11T10:59:00Z'}])),/早 1 小時、人數相同/);
+ assert.doesNotMatch(current([{...live,updatedAt:'2026-10-11T09:59:00Z'}]),/較最後早|末筆比最後觀測早/);
+});
+
+test('an opened filter menu scrolls into view without hiding its button under the site header',()=>{
+ assert.equal(menuShift(400,700,844,61),0);
+ assert.equal(menuShift(500,1000,844,61),164);
+ assert.equal(menuShift(100,1000,844,61),31);
+ assert.equal(menuShift(40,1000,844,61),0);
+});
+
 import {renderToReadableStream} from 'react-dom/server';
 import {createRequire,registerHooks} from 'node:module';
 // These server components read the API; pick the server entry of Next's marker for them only.
@@ -136,6 +169,10 @@ test('live controls name the report and every filter while closed, and forms kee
   assert.match(html,/aria-label="直播報表".*最新觀測排行.*<details[^>]*class="[^"]*live-controls.*篩選條件.*已套用 4 項/s);
   assert.equal(html.match(/<details[^>]*name="live-controls"/g)?.length,2);
   assert.doesNotMatch(html,/<details[^>]* open/);
+  // Both panels open in the page flow: an overlay shares a layer with the table header that follows the page.
+  const panels=[...html.matchAll(/<\/summary><div class="([^"]*)"/g)].map(m=>m[1]!);
+  assert.equal(panels.length,2);
+  for(const classes of panels)assert.doesNotMatch(classes,/(?:^|\s)(?:absolute|fixed|z-)/);
   for(const [name,value] of [['q','交通'],['tagid','5'],['not','1,2'],['channelIds','7']])assert.match(html,new RegExp(`name="${name}"[^>]*value="${value}"`),name);
   assert.match(html,/<option value="24" selected="">/);
   assert.match(html,/action="\/live\/current" method="get"/);
@@ -162,7 +199,7 @@ test('the page puts an expired snapshot first, then one control row and the rank
 test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{
  const html=current([live],{total:52});
  assert.match(html,/列出 1 場.*最後在線、當日取樣與每日紀錄.*來自另一份直播摘要/s);
- assert.match(html,/>400<small.*>310<\/td>/s);
+ assert.match(html,/>400<\/b><small.*>310<\/span><small[^>]*>.*低於日峰值/s);
  assert.match(phone(html),/低於觀測日峰值/);
  for(const allTimePeak of [400,500,null])assert.doesNotMatch(current([{...live,allTimePeak}]),/低於觀測日峰值/);
 });

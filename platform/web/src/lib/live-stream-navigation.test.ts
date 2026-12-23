@@ -57,10 +57,17 @@ test('the gateway fallback shortcuts match both canonical live destinations', ()
 });
 
 test('scriptless gateway links the full research navigation on desktop and phones',async()=>{
- const {NAV_GROUPS,RESEARCH_LINKS}=await import('./site-nav');
+ const {NAV_GROUPS,REPORT_NAV_GROUPS,RESEARCH_LINKS}=await import('./site-nav');
  const fallback=readFileSync(new URL('../../public/errors/unavailable.html',import.meta.url),'utf8').split('</header>')[0]!;
  for(const {href} of [...NAV_GROUPS.flatMap(group=>group.links),...RESEARCH_LINKS]){
   assert.equal(fallback.split('<li><a href="'+href+'"').length-1,2,href);
+ }
+ const groups=[...fallback.matchAll(/<nav [^>]*aria-label="主要導覽[^"]*">([\s\S]*?)<\/nav>/g)];
+ assert.equal(groups.length,2);
+ for(const [,nav] of groups){
+  const links=[...nav!.matchAll(/<a href="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(links.slice(0,9),REPORT_NAV_GROUPS.flatMap(group=>group.links.map(link=>link.href)));
+  for(const {label} of REPORT_NAV_GROUPS)assert.ok(nav!.includes('aria-label="'+label+'"'));
  }
  assert.match(fallback,/href="\/login">登入/);
  assert.doesNotMatch(fallback,/<script|<form/);

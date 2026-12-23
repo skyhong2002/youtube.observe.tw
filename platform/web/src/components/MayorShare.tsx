@@ -77,20 +77,24 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
  if(part==='chart')return <figure className={ui.panel+' mx-0 mt-4 mb-5'} aria-label={raw?`候選人${unit}趨勢`:"候選人媒體聲量占比趨勢"}>
    <figcaption className="space-y-1"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">{raw?`${unit}趨勢`:'媒體聲量占比趨勢'} <span className="inline-block text-sm font-normal text-zinc-600 dark:text-zinc-300">{period}</span></h2>
     {rawObserved&&<div className="inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="group" aria-label="縱軸">{([['raw','原始量'],['share','占比']] as const).map(([key,label])=><button type="button" key={key} aria-pressed={view===key} onClick={()=>pickView(key)} className={'rounded px-2.5 py-1 max-sm:min-h-10 '+(view===key?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')}>{label}</button>)}</div>}</div>
-    {!rawObserved&&<div className="space-y-2 py-2 text-sm">
-     <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
-     <p className="text-zinc-600 tabular-nums dark:text-zinc-300">{checked?.note??"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>
-     {checked && !checked.empty &&
-      <Link className={(checked.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2 tabular-nums [overflow-wrap:anywhere]"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
-       <span>{checked.evidence??"重新查詢"}</span><span>{checked.from} 至 {checked.to}</span>
+    {!rawObserved&&<div className="grid gap-3 py-2 text-sm leading-relaxed tabular-nums lg:grid-cols-[1fr_auto]">
+     <div className="min-w-0 space-y-1.5">
+      <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
+      {checked&&<p className="text-zinc-600 dark:text-zinc-300">{checked.note}</p>}
+      {!checked?.evidence&&<p className="font-medium">{checked?"尚未確認其他期間有資料。":"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>}
+      {checked && !checked.empty &&
+       <Link className={(checked.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2 [overflow-wrap:anywhere]"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
+        <span>{checked.evidence??"重新查詢"}</span><span>{checked.from} 至 {checked.to}</span>
+       </Link>}
+     </div>
+     <nav aria-label="改查其他期間" className="grid content-start gap-2 border-(--line) max-lg:border-t max-lg:pt-3 sm:grid-flow-col sm:auto-cols-fr lg:border-l lg:pl-4">
+      {previousStart&&previousEnd&&dates.length>1&&<Link className={ui.button+' flex-col'} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
+       <span>{checked?'試查更早期間':'試查前一期'} · {dates.length} 天全未查</span>
+       <span className="text-[13px] font-normal">{previousStart} 至 {previousEnd}</span>
       </Link>}
-     <nav aria-label="改查其他期間" className="flex flex-wrap gap-2 tabular-nums">
-      {previousStart&&previousEnd&&dates.length>1&&<Link className={(checked?.empty?ui.primary.replace('rounded-full','rounded-md'):ui.button)+' flex-col max-sm:w-full'} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
-       {checked?<><span>試查更早期間 · {dates.length} 天全未查</span><span className="text-xs">{previousStart} 至 {previousEnd}</span></>
-        :<>試查前一期（{previousStart} 至 {previousEnd}）· {dates.length} 天全未查</>}
-      </Link>}
-      {start&&wider&&<Link className={ui.button+' flex-col max-sm:w-full'} prefetch={false} href={cityWindow(city,query,start,end)}>
-       <span>試查 {wider} 天 · 含未查日期 {wider-requestedDays} 天</span><span className="text-xs">{start} 至 {end}</span>
+      {start&&wider&&<Link className={ui.button+' flex-col'} prefetch={false} href={cityWindow(city,query,start,end)}>
+       <span>試查 {wider} 天 · 含未查日期 {wider-requestedDays} 天</span>
+       <span className="text-[13px] font-normal">{start} 至 {end}</span>
       </Link>}
      </nav>
     </div>}

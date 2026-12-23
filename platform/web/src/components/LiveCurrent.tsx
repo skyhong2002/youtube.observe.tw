@@ -5,7 +5,7 @@ import {clockTime,compact,count,dateTime,shortDateTime,taipeiCalendarDate,youtub
 import {table} from '@/lib/table-styles';
 import {ChannelAvatar} from './ChannelAvatar';
 import {LivePreviewThumb} from './LivePreview';
-import {LiveSortable,type LiveSortColumn} from './LiveSortable';
+import {LiveSortable,type LiveFact,type LiveSortColumn} from './LiveSortable';
 import {RefreshControl} from './RefreshControl';
 import {Empty} from './ReportUI';
 import Sparkline,{DIRECTION_TEXT,seriesDirection} from './Sparkline';
@@ -15,7 +15,7 @@ const COLUMNS:LiveSortColumn[]=[
     {key:'rank',label:'直播',className:table.leadHead,hint:'依最後觀測在線的原始名次'},
     {key:'current',label:'最後觀測在線',numeric:true,className:'number',hint:'下方為該筆觀測的台北時間'},
     {key:'todayPeak',label:'觀測日峰值',numeric:true,className:'number',hint:'最後在線、當日取樣與每日紀錄的最大值'},
-    {key:'trend',label:'最近取樣',hint:'依走勢起訖的增減比例排序'},
+    {key:'trend',label:'最近取樣',hint:'另一份取樣日誌，末筆可能早於最後觀測；依走勢起訖的增減比例排序'},
     {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number',hint:'另一份直播摘要，更新時間不同'},
     {key:'channel',label:'頻道',text:true},
     {key:'tags',label:'頻道分類',text:true},
@@ -44,6 +44,25 @@ function SampleRange({row}:{row:LiveRow}) {
     const change=start.value>0?(end.value-start.value)/start.value*100:null;
     return <>{clockTime(start.time)}–{clockTime(end.time)} · {count(start.value)} → {count(end.value)} 人（{change!==null && (change>0?'+':change<0?'−':'')+Math.abs(change).toFixed(1)+'%，'}{row.trend.length} 筆）</>;
 }
+/** How the sample log's last reading trails the last observation. The two come from separate records,
+ * so the gap is stated rather than joined; null when either time is unknown or the log is not behind. */
+export function sampleGap(row:Pick<LiveRow,'trend'|'updatedAt'|'currentViewers'>) {
+    const end=row.trend.at(-1);
+    const minutes=end&&row.updatedAt?Math.floor((Date.parse(row.updatedAt)-Date.parse(end.time))/60000):NaN;
+    return end&&minutes>=1?{minutes,difference:end.value-row.currentViewers}:null;
+}
+type Gap=NonNullable<ReturnType<typeof sampleGap>>;
+const lagText=({minutes}:Gap)=>[minutes>=60&&Math.floor(minutes/60)+' 小時',minutes%60>0&&minutes%60+' 分'].filter(Boolean).join(' ');
+const differenceText=({difference}:Gap)=>difference?(difference>0?'多 ':'少 ')+count(Math.abs(difference))+' 人':'人數相同';
+const SampleNote=({row}:{row:LiveRow})=>{
+    const gap=sampleGap(row);
+    return row.trend.length?<span className={'block '+quiet}>另一份取樣日誌{gap&&'，末筆比最後觀測早 '+lagText(gap)+'、'+differenceText(gap)}。</span>:null;
+};
+const summaryPeakLower=(row:LiveRow)=>row.allTimePeak!=null&&row.todayPeak>row.allTimePeak;
+const SummaryPeakNote=({row}:{row:LiveRow})=>summaryPeakLower(row)
+    ?<span className={'block '+quiet}>摘要另行更新，低於觀測日峰值；比較同一天請用觀測日峰值。</span>:null;
+const startLabel=(row:LiveRow)=>row.startedAt||!row.publishedAt?'開播時間':'發布時間';
+const StartValue=({row}:{row:LiveRow})=><>{dateTime(startOf(row))}{!row.startedAt&&row.publishedAt&&'（開播時間尚未取得）'}</>;
 const Trend=({row,className}:{row:LiveRow;className:string})=>row.trend.length
     ? <span className={'shrink-0 '+DIRECTION_TEXT[seriesDirection(row.trend.map(point=>point.value))]}><Sparkline values={row.trend.map(point=>point.value)} className={className}/></span>
     : null;
@@ -88,23 +107,33 @@ function PhoneCard({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
         </dl>
     </>;
 }
-function PhoneDetail({row}:{row:LiveRow}) {
+/** Everything the closed phone card leaves out, keyed by column so a chosen sort is not repeated here. */
+const phoneFacts=(row:LiveRow):LiveFact[]=>[
+    {key:'trend',name:'取樣',content:<Fact label="最近取樣"><SampleRange row={row}/><SampleNote row={row}/></Fact>},
+    {key:'allTimePeak',name:'摘要峰值',content:<Fact label="摘要峰值">{count(row.allTimePeak)}{row.allTimePeak!=null&&' 人'}<SummaryPeakNote row={row}/></Fact>},
+    {key:'observed',content:<Fact label="觀測時間">{dateTime(row.updatedAt)}{row.updatedAt&&'（台北時間）'}</Fact>},
+    {key:'start',content:<Fact label={startLabel(row)}><StartValue row={row}/></Fact>},
+    {key:'tags',content:<Fact label="頻道分類"><Tags row={row} className={link}/></Fact>},
+];
+function PhoneLinks({row}:{row:LiveRow}) {
     const source=youtubeUrl(row.youtubeUrl);
-    return <>
-        <dl className="space-y-1.5 text-[13px] leading-normal">
-            <Fact label="最近取樣"><SampleRange row={row}/></Fact>
-            <Fact label="摘要峰值">{count(row.allTimePeak)}{row.allTimePeak!=null&&' 人'}
-                {row.allTimePeak!=null && row.todayPeak>row.allTimePeak && <span className="block text-xs text-zinc-600 dark:text-zinc-400">摘要另行更新，低於觀測日峰值；比較同一天請用觀測日峰值。</span>}
-            </Fact>
-            <Fact label="觀測時間">{dateTime(row.updatedAt)}{row.updatedAt&&'（台北時間）'}</Fact>
-            <Fact label={row.startedAt||!row.publishedAt?'開播時間':'發布時間'}>{dateTime(startOf(row))}{!row.startedAt&&row.publishedAt&&'（開播時間尚未取得）'}</Fact>
-            <Fact label="頻道分類"><Tags row={row} className={link}/></Fact>
-        </dl>
-        <p className="m-0 mt-1 flex flex-wrap gap-x-4 text-[13px]">
-            <Link className={'inline-flex min-h-10 items-center text-brand-700 dark:text-brand-400 '+link} href={`/live/videos/${encodeURIComponent(row.id)}/trend`} prefetch={false}>單支直播趨勢 →</Link>
-            {source && <a className={'inline-flex min-h-10 items-center text-brand-700 dark:text-brand-400 '+link} href={source} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a>}
-        </p>
-    </>;
+    return <p className="m-0 mt-1 flex flex-wrap gap-x-4 text-[13px]">
+        <Link className={'inline-flex min-h-10 items-center text-brand-700 dark:text-brand-400 '+link} href={`/live/videos/${encodeURIComponent(row.id)}/trend`} prefetch={false}>單支直播趨勢 →</Link>
+        {source && <a className={'inline-flex min-h-10 items-center text-brand-700 dark:text-brand-400 '+link} href={source} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a>}
+    </p>;
+}
+/** The sample log in its own column: its span and readings, then how it trails the last observation. */
+function DesktopSamples({row}:{row:LiveRow}) {
+    if(!row.trend.length)return <>—</>;
+    const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row);
+    return <span className="inline-flex flex-col items-start" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}>
+        <span className="inline-flex items-center gap-1">
+            <Trend row={row} className="h-4 w-6"/>
+            <small className={quiet+' leading-4 tabular-nums'}>{clockTime(start.time)}{row.trend.length>1&&'–'+clockTime(end.time)}</small>
+        </span>
+        <small className="text-xs leading-4 tabular-nums">{count(start.value)}{row.trend.length>1&&' → '+count(end.value)} 人</small>
+        {gap && <small className={quiet+' leading-4 tabular-nums'}><span className="block">較最後早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></small>}
+    </span>;
 }
 function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
     const start=startOf(row);
@@ -119,22 +148,19 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
         </td>
         <td className="number"><strong>{count(row.currentViewers)}</strong>
             <small className={'block '+quiet}>{row.updatedAt?<time dateTime={row.updatedAt} title={dateTime(row.updatedAt)}>{shortDateTime(row.updatedAt)}</time>:'時間未記錄'}</small></td>
-        <td className="number">{count(row.todayPeak)}
+        <td className="number"><b className="text-base font-medium">{count(row.todayPeak)}</b>
             <small className={'block '+quiet}>{peakLabel(peakDate(row,asOf))}{row.partialLogEvidence&&' · 部分取樣'}</small></td>
-        <td>{row.trend.length ? <span className="inline-flex flex-col items-start gap-0.5" title={`台北時間 ${clockTime(row.trend[0]!.time)}–${clockTime(row.trend.at(-1)!.time)} 共 ${row.trend.length} 筆取樣：${count(row.trend[0]!.value)} → ${count(row.trend.at(-1)!.value)} 人`}>
-            <Trend row={row} className="h-5 w-16"/>
-            <small className={quiet+' leading-3 tabular-nums'}>{clockTime(row.trend[0]!.time)}{row.trend.length>1&&'–'+clockTime(row.trend.at(-1)!.time)}</small>
-            <small className="text-xs tabular-nums">{count(row.trend[0]!.value)}{row.trend.length>1&&' → '+count(row.trend.at(-1)!.value)} 人</small>
-        </span> : '—'}</td>
-        <td className="number">{count(row.allTimePeak)}</td>
+        <td><DesktopSamples row={row}/></td>
+        <td className="number"><span className="text-zinc-700 dark:text-zinc-300">{count(row.allTimePeak)}</span>
+            {summaryPeakLower(row)&&<small className={'block leading-4 '+quiet} title="摘要另行更新，比較同一天請用觀測日峰值"><span className="block">低於日峰值</span><span className="block">另次更新</span></small>}</td>
         <td><Channel row={row} className={table.clip.replace('max-w-xs','max-w-36')}/></td>
         <td>{row.tags.length ? <span className={'line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] '+quiet} title={row.tags.map(tag=>tag.name).join('、')}><Tags row={row} className="hover:underline"/></span> : '—'}</td>
         <td><small><time dateTime={start??undefined} title={dateTime(start)}>{shortDateTime(start)}</time>{!row.startedAt&&row.publishedAt&&<span className={'block '+quiet}>發布時間</span>}</small></td>
     </>;
 }
 
-/** Latest live observations. The count to cite, its time and the same-day peak lead every row; samples,
- * the separately refreshed summary peak and sources open on demand, or surface when they are the sort. */
+/** Latest live observations. The count to cite, its time and the same-day peak lead every row; on phones,
+ * samples, the separately refreshed summary peak and sources open on demand, or surface when they are the sort. */
 export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];offset?:number;total:number|null;complete?:string;asOf:string}) {
     return <>
         <div className="mb-1 flex flex-wrap items-center gap-x-2 sm:mb-3">
@@ -148,6 +174,7 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];
                 <dl className="mb-2 space-y-1.5 rounded-lg bg-zinc-50 p-3 text-[13px] leading-normal dark:bg-zinc-900">
                     <Fact label="合計">只加總目前列出的 {count(rows.length)} 場，同一觀眾可能重複計入。</Fact>
                     <Fact label="觀測日峰值">最後在線、當日取樣與每日紀錄的最大值。比較同一天請用這一欄。</Fact>
+                    <Fact label="最近取樣">另一份當日取樣日誌。末筆較早時，列出與最後觀測相差的時間和人數。</Fact>
                     <Fact label="摘要峰值">來自另一份直播摘要，更新時間不同，可能較低。</Fact>
                 </dl>
             </details>
@@ -161,14 +188,15 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];
                 values:{rank,current:row.currentViewers,todayPeak:row.todayPeak,trend:trendChange(row),allTimePeak:row.allTimePeak,channel:row.channelTitle||null,tags:row.tags.map(tag=>tag.name).join('、')||null,start:start?Date.parse(start):null},
                 card:<PhoneCard row={row} rank={rank} asOf={asOf}/>,
                 evidence:{
-                    trend:<>最近取樣 <SampleRange row={row}/></>,
-                    allTimePeak:<>摘要峰值 <strong>{count(row.allTimePeak)}</strong>{row.allTimePeak!=null&&' 人'}</>,
-                    tags:<>頻道分類 {row.tags.map(tag=>tag.name).join('、')||'—'}</>,
-                    start:<>{row.startedAt||!row.publishedAt?'開播時間':'發布時間（開播時間尚未取得）'} {shortDateTime(start)}</>,
+                    trend:<>最近取樣 <SampleRange row={row}/><SampleNote row={row}/></>,
+                    allTimePeak:<>摘要峰值 <strong>{count(row.allTimePeak)}</strong>{row.allTimePeak!=null&&' 人'}<SummaryPeakNote row={row}/></>,
+                    tags:<>頻道分類 <Tags row={row} className={link}/></>,
+                    start:<>{startLabel(row)} <StartValue row={row}/></>,
                 },
                 detail:{
-                    summary:<><span className="min-w-0 flex-1">取樣、摘要峰值與來源</span><Trend row={row} className="h-5 w-16"/></>,
-                    body:<PhoneDetail row={row}/>,
+                    chart:<Trend row={row} className="h-5 w-16"/>,
+                    facts:phoneFacts(row),
+                    links:<PhoneLinks row={row}/>,
                 },
                 cells:<DesktopCells row={row} rank={rank} asOf={asOf}/>,
             };

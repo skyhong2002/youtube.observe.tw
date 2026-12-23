@@ -86,6 +86,8 @@ test('follow and save toggles stay focusable while busy and expose their state',
 test('confirmations name the action, keep errors beside it and lock while sending',()=>{
  const props={title:'撤銷「腳本」？',confirmLabel:'確認撤銷',onConfirm:noop,onCancel:noop};
  const open=render(createElement(ConfirmPanel,props,'無法復原。'));const id=open.match(/aria-labelledby="([^"]+)"/)?.[1];assert.ok(id&&open.includes(`id="${id}"`));assert.match(open,/tabindex="-1"/);assert.match(open,/確認撤銷<\/button>[\s\S]*取消<\/button>/);
+ const keep=render(createElement(ConfirmPanel,{...props,confirmLabel:'確認取消收藏',cancelLabel:'保留收藏'}));
+ assert.match(keep,/確認取消收藏<\/button>.*保留收藏<\/button>/);
  const sending=render(createElement(ConfirmPanel,{...props,busy:true,error:'操作較頻繁，請稍候再試。'}));assert.equal((sending.match(/disabled=""/g)??[]).length,2);assert.match(sending,/處理中…/);assert.match(sending,/role="alert"[^>]*>操作較頻繁/);
 });
 test('undo is offered only when the removal can be reversed',()=>{
@@ -104,7 +106,7 @@ test('keys with the same name and prefix are told apart by their record id',()=>
  const key=(id:string)=>({id,prefix:'example',label:'合成資料',createdAt:'2026-10-11T10:00:00.000Z',lastUsedAt:null,revokedAt:null});
  // Ids are BIGINT strings; the last digits must survive.
  const [a,b]=['9007199254740993','9007199254740992'].map(id=>render(createElement(KeyLine,{k:key(id)})));
- assert.notEqual(a,b);assert.match(a!,/編號 9007199254740993/);assert.match(a!,/2026\/10\/11 下午06:00/);
+ assert.notEqual(a,b);assert.match(a!,/編號 9007199254740993/);assert.match(a!,/2026-10-11 18:00/);
  assert.equal(keyName(key('12')),'「合成資料」（編號 12）');
 });
 test('disabled controls turn grey instead of fading their label',()=>{

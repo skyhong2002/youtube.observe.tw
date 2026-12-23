@@ -4,7 +4,7 @@ import { listConditions, videoSorts } from "./list-summary";
 import { reportFamilyIndex } from "./report-family-index";
 import { reportRequestStatus, type InvalidRequest, type QueryRepair } from "./request-status";
 import { decodeReportSegments, resolveRoute } from "./routes";
-import { NAV_GROUPS, navigationMatch, RESEARCH_LINKS, type NavLink } from "./site-nav";
+import { REPORT_NAV_GROUPS, navigationMatch, RESEARCH_LINKS, type NavLink } from "./site-nav";
 
 /** Escape for HTML text and quoted attributes. Control characters and noncharacters are parse
  * errors even when escaped, and the gateway refuses HTML with any parse error, so they go. */
@@ -123,12 +123,12 @@ function header(pathname:string, q:string, next:string) {
     const search=`<form action="/videos" role="search" aria-label="影片搜尋"><input type="search" name="q" aria-label="搜尋影片標題與描述" placeholder="搜尋影片" maxlength="${SEARCH_MAX_LENGTH}" value="${escape(q)}" required><button aria-label="搜尋">${icon(SEARCH)}</button></form>`;
     const tools=RESEARCH_LINKS.map(link).join('');
     return `<header id="top"><div class="bar wrap"><a class="mark" href="/" aria-label="有影儀表板 首頁"></a>
-<nav class="wide sections" aria-label="主要導覽">${NAV_GROUPS.flatMap(group=>group.links).map(link).join('')}</nav>
+<nav class="wide sections" aria-label="主要導覽">${REPORT_NAV_GROUPS.map(group=>`<div role="group" aria-label="${group.label}">${group.links.map(link).join('')}</div>`).join('')}</nav>
 <details class="wide tools" name="site-menu"><summary>工具 <span aria-hidden="true">▾</span></summary><nav class="panel" aria-label="研究工具">${tools}</nav></details>
 <div class="wide find">${search}</div>
 <details class="find-toggle" name="site-menu"><summary aria-label="搜尋影片">${icon(SEARCH,20,'closed')}${icon(CLOSE,20,'opened')}</summary><div class="panel">${search}</div></details>
 <div class="account"><input type="checkbox" id="theme" class="sr-only" aria-label="切換這一頁的深淺色"><label for="theme" title="切換這一頁的深淺色">${icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',18,'moon')}${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',18,'sun')}</label><a href="/login?${escape(new URLSearchParams({next}).toString())}">登入</a></div>
-<details class="menu" name="site-menu"><summary aria-label="導覽選單">${icon('<path d="M4 6h16M4 12h16M4 18h16"/>',22,'closed')}${icon(CLOSE,22,'opened')}</summary><nav class="panel" aria-label="主要導覽">${NAV_GROUPS.map(group=>`<p>${group.label}</p><div>${group.links.map(link).join('')}</div>`).join('')}<p>研究工具</p><div>${tools}</div></nav></details>
+<details class="menu" name="site-menu"><summary aria-label="導覽選單">${icon('<path d="M4 6h16M4 12h16M4 18h16"/>',22,'closed')}${icon(CLOSE,22,'opened')}</summary><nav class="panel" aria-label="主要導覽">${REPORT_NAV_GROUPS.map(group=>`<p>${group.label}</p><div>${group.links.map(link).join('')}</div>`).join('')}<p>研究工具</p><div>${tools}</div></nav></details>
 </div></header>`;
 }
 
@@ -177,7 +177,7 @@ header nav a[aria-current]{background:var(--on-bg);color:var(--on);font-weight:6
 .find-toggle{margin-left:auto}.find-toggle summary,.menu summary{display:flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;border-radius:.375rem;color:var(--soft)}
 .opened,[open]>summary .closed{display:none}[open]>summary .opened{display:block}
 .panel{position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 4rem);overflow-y:auto;padding:.75rem;border-bottom:1px solid var(--line);background:var(--bg);box-shadow:0 10px 15px -3px #0000001a}
-.panel p{padding:0 .5rem;font-size:.75rem;font-weight:500;color:var(--muted)}.panel div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem;margin-top:.25rem}.panel div+p{margin-top:.75rem;padding-top:.5rem;border-top:1px solid var(--line)}
+.panel p{padding:0 .5rem;font-size:.75rem;font-weight:500;color:var(--muted)}.panel div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem;margin-top:.25rem}.panel div:has(>a:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}.menu .panel a{justify-content:center;background:var(--field);padding-inline:.25rem}.panel div+p{margin-top:.75rem;padding-top:.5rem;border-top:1px solid var(--line)}
 header form{display:flex;align-items:center;border:1px solid var(--edge);border-radius:.375rem;background:var(--field)}header form:focus-within{border-color:var(--fill)}
 header form input{flex:1;min-width:0;height:2.5rem;padding:0 0 0 .75rem;border:0;background:none;font-size:1rem;outline:0}header form button{display:flex;align-items:center;justify-content:center;flex:none;width:2.5rem;height:2.5rem;padding:0;border:0;background:none;color:var(--muted)}header form button:hover{color:var(--brand)}
 .account{display:flex;align-items:center;gap:.25rem;color:var(--soft)}.account label{padding:.5rem;border-radius:.375rem}.account a{padding:.375rem .5rem;border-radius:.375rem;white-space:nowrap}#theme:focus-visible+label{outline:3px solid var(--accent)}.moon{display:var(--moon)}.sun{display:var(--sun)}
@@ -200,6 +200,6 @@ footer{margin-top:3.5rem;font-size:.875rem;color:var(--muted)}footer a:hover{col
 .rights{display:flex;flex-direction:column;gap:.75rem;margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--line);font-size:.75rem;line-height:1.5rem}.rights a{display:inline-flex;align-items:center;gap:.25rem;align-self:start;min-height:2rem;white-space:nowrap}
 @media(max-width:39.99rem){.repair:has(.swap) button{margin-top:0}.repair :is(label,input,select,.primary){width:100%}}
 @media(min-width:40rem){.card{padding:2.25rem 2.5rem}.panel div{grid-template-columns:repeat(3,minmax(0,1fr))}.links{max-width:28rem;column-gap:4rem}.rights{flex-direction:row;align-items:center;justify-content:space-between}.rights a{align-self:auto}}
-@media(min-width:64rem){.bar{gap:.75rem}.wide{display:block}.find-toggle,.menu{display:none}.bar>.mark{max-width:none;margin-right:.5rem}.sections{display:flex;gap:.25rem}.sections a{justify-content:center}.tools{position:relative;margin-left:-.5rem}.tools .panel{inset:100% 0 auto auto;width:14rem;margin-top:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:.5rem}.tools[open]>summary{background:var(--hover)}.find{width:9rem;margin-left:auto}header form input{font-size:.875rem}.columns{grid-template-columns:minmax(0,1fr) auto;gap:5rem}.links{max-width:none}}
+@media(min-width:64rem){.bar{gap:.75rem}.wide{display:block}.find-toggle,.menu{display:none}.bar>.mark{max-width:none;margin-right:.5rem}.sections,.sections>div{display:flex;gap:.25rem}.sections>div+div{padding-left:.25rem;border-left:1px solid var(--line)}.sections a{justify-content:center;padding-inline:.375rem}.tools{position:relative;margin-left:-.5rem}.tools .panel{inset:100% 0 auto auto;width:14rem;margin-top:.5rem;padding:.5rem;border:1px solid var(--line);border-radius:.5rem}.tools[open]>summary{background:var(--hover)}.find{width:9rem;margin-left:auto}header form input{font-size:.875rem}.columns{grid-template-columns:minmax(0,1fr) auto;gap:5rem}.links{max-width:none}}
 @media(min-width:80rem){.sections a{padding-inline:.75rem}.find{width:11rem}}
 `;

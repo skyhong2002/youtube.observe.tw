@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react';
 import Link from 'next/link';
-import type {VideoCollection,ReportMeta,VideoRow} from '@/lib/api';
+import {keywordTextSearch} from '@/lib/keyword-text-search';
+import type {Search,VideoCollection,ReportMeta,VideoRow} from '@/lib/api';
 import {count,dateTime} from '@/lib/format';
 import {EVIDENCE_FIELD_LABELS,TAG_SOURCE_ATTRIBUTION,evidenceParts,keywordEvidenceOf,type KeywordEvidence} from '@/lib/keyword-ranking';
 import {VideoMetrics} from './VideoMetrics';
@@ -21,10 +22,11 @@ import type {KeywordMetadata} from '@/lib/keyword-metadata';
 const disclosure='flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-zinc-300 [&::-webkit-details-marker]:hidden';
 type Period={from:string|null;to:string|null;days:string|null;since?:string|null;until?:string|null};
 const periodLabel=(p:Period|undefined)=>p?.since&&p?.until?`發布時間 ${dateTime(p.since)} 至 ${dateTime(p.until)}（不含截止時間，台北時間）`:p?.from||p?.to?`發布日期 ${p.from??'不限'} 至 ${p.to??'不限'}（台北時間）`:p?.days&&/^\d+$/.test(p.days)?`往前 ${p.days} 日發布（含今天共 ${Number(p.days)+1} 個台北日曆日）`:p?.days?`往前 ${p.days} 日發布`:'全部已收錄期間';
-export function KeywordProfile({keyword,description,data,meta,notice,tabs,filters,pagination,period,metadata}:{
- keyword:string;description:string;data:VideoCollection;meta:ReportMeta;
+export function KeywordProfile({keyword,description,data,meta,notice,tabs,filters,pagination,period,metadata,search={}}:{
+ keyword:string;search?:Search;description:string;data:VideoCollection;meta:ReportMeta;
  notice:ReactNode;tabs:ReactNode;filters:ReactNode;pagination:ReactNode;period?:Period;metadata?:KeywordMetadata;
 }){
+ const textSearch=keywordTextSearch(keyword,search,meta.requestedAt);
  const pictureless=metadata?.illustration?.kind==='empty'||metadata?.illustration?.kind==='unavailable'||metadata?.illustration?.kind==='disabled';
  return <div className="space-y-3 lg:space-y-4">
   <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -62,7 +64,11 @@ export function KeywordProfile({keyword,description,data,meta,notice,tabs,filter
     </section>
    </aside>
    <div className="min-w-0 space-y-4">
-    <h2 className="text-lg font-semibold tracking-tight">符合共同標籤的影片 <span className="text-sm font-normal text-zinc-500">{data.total===null?(data.totalStatus==='unavailable'?'總數暫時無法取得':'總數未計算'):`${count(data.total)} 部`}</span></h2>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+     <h2 className="text-lg font-semibold tracking-tight">符合共同標籤的影片 <span className="text-sm font-normal text-zinc-700 dark:text-zinc-300">{data.total===null?(data.totalStatus==='unavailable'?'總數暫時無法取得':'總數未計算'):`已比對符合 ${count(data.total)} 部`}</span></h2>
+     {textSearch&&<Link className="inline-flex min-h-10 min-w-0 items-center text-sm text-brand-700 [overflow-wrap:anywhere] underline-offset-4 hover:underline dark:text-brand-400" href={textSearch}>改用文字搜尋「{keyword}」 →<LinkPending/></Link>}
+     <p className="basis-full text-[13px] leading-5 text-zinc-600 dark:text-zinc-400">僅列出完成標籤比對且符合條件的影片。{textSearch&&'文字搜尋改查標題和說明，不限此標籤。'}{textSearch&&search.q&&search.q!==keyword?'會取代原搜尋文字。':''}</p>
+    </div>
     {/* A page past the results is not "no matches": the counted total says otherwise. */}
     {!data.rows.length&&data.total!==null&&data.total>0?<p className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400" data-keyword-results="page-empty">這一頁沒有可呈現的影片，但目前條件共 {count(data.total)} 部符合；請改看其他頁碼。</p>:<KeywordVideoList rows={data.rows} total={data.total}/>}
     {pagination}

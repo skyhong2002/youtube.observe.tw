@@ -36,12 +36,12 @@ test('the day counts stay available with their units; the stored record is only 
  const html=render(createElement(AiDailyBoard,{data:day([topic]),dated:true}));
  assert.match(html,/title="紀錄 #5581 · 資料類型 oneday"/);
  assert.doesNotMatch(html,/>[^<]*紀錄 #5581/);
- assert.match(html,/跨頻道議題<\/dt><dd[^>]*>1<span[^>]*>個<\/span>/);
+ assert.match(html,/議題實際引用<\/dt><dd>1 個議題，.*共 9 次影片引用/);
  assert.doesNotMatch(html,/條件：/);
  // A missing raw count leaves its row out instead of showing a dash.
  assert.doesNotMatch(html,/當日收錄影片/);
  const withRaw=render(createElement(AiDailyBoard,{data:day([topic],{rawVideoRows:12}),dated:true}));
- assert.match(withRaw,/當日收錄影片<\/dt><dd[^>]*>12<span[^>]*>支<\/span>/);
+ assert.match(withRaw,/當日收錄影片共 12 支/);
 });
 
 test('an empty day names the day and condition and offers the previous day and all media', () => {
@@ -73,14 +73,16 @@ test('each linked channel opens the cited event, with snapshot or original fallb
 test('daily counts distinguish the source threshold from topic citations and preserve repeated references',()=>{
  const stats={channels:2,channelsWithEvents:1,eventRows:1,videoRefs:2};
  const html=render(createElement(AiDailyBoard,{data:day([{...topic,videoCount:3}],{sourceStats:stats}),dated:true}));
- assert.match(html,/共讀取 2 個頻道的摘要/);
+ const card=html.slice(html.indexOf('<article'),html.indexOf('<ul aria-label="各頻道事件"')).replace(/<[^>]+>/g,'');
+ assert.match(card,/颱風接近本議題列出 2 個頻道，共 3 次影片引用（去重後 2 支）。/);
+ assert.doesNotMatch(card,/媒體集團/);
  // One details block holds every count with its rules, between the source line and the topics.
  const counts=html.slice(html.indexOf('<details'),html.indexOf('</details>'));
  assert.ok(html.indexOf('</details>')<html.indexOf('<article'));
  assert.match(counts,/<summary[^>]*>讀到 2 \/ 2 個頻道的摘要/);
- assert.match(counts,/達門檻頻道／已讀頻道.*1 \/ 2.*有標題且引用至少 2 支影片/s);
- assert.match(counts,/達門檻事件的影片引用.*>2<span.*只計達門檻的 1 則頻道事件.*各議題合計 3 次影片引用/s);
- assert.match(counts,/算 2 次、1 支.*引用至少 2 支影片.*只列 1 支影片.*兩種引用數不能相加/s);
+ const text=counts.replace(/<[^>]+>/g,'');
+ assert.match(text,/讀取範圍已讀 2 個頻道的摘要.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*提示詞預覽按目前資料重選/);
+ assert.match(text,/引用至少 2 支影片.*只列 1 支影片.*兩種引用數不能相加.*算 2 次、去重後 1 支/);
  const regrouped=render(createElement(AiDailyBoard,{data:day([topic],{condition:'blue',source:'channel-summaries',sourceStats:stats}),dated:true}));
  assert.doesNotMatch(regrouped,/引用至少 2 支影片/);
  assert.match(regrouped,/事件有標題即可/);
@@ -97,4 +99,14 @@ test('the source line states its limits before any disclosure, and the prompt pr
  assert.doesNotMatch(source(regrouped),/已存彙整/);
  assert.match(page({}),/href="\/ai\/days\/2026-10-20\/prompt".*最新單日摘要.*至少 2 支影片/);
  assert.match(page(regrouped),/href="\/ai\/days\/2026-10-20\/blue\/prompt".*至少 1 支影片/);
+});
+
+test('missing summaries, unavailable video lists and invalid IDs stay visible outside the methodology',()=>{
+ const evidence=[{...topic.evidence[0]!,videoIds:[],withheldVideoReferenceCount:9,invalidReferenceCount:1}];
+ const html=render(createElement(AiDailyBoard,{data:day([{...topic,evidence,unresolvedReferences:[{channelTitle:'乙台',event:'防災'}]}],{sourceChannels:1}),dated:true}));
+ assert.match(html.split('<details')[0]!,/1 個頻道的摘要未讀到/);
+ const card=html.slice(html.indexOf('<article')).replace(/<[^>]+>/g,'');
+ assert.match(card,/列出 2 個頻道，可追溯部分共 9 次影片引用.*無法去重.*1 個編號無效.*乙台.*來源尚未核對/);
+ assert.doesNotMatch(card,/去重後 0 支/);
+ assert.match(html,/未提供事件統計/);
 });

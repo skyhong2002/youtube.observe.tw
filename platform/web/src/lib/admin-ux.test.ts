@@ -129,3 +129,18 @@ test('the exclusion list promises only what the review status has confirmed',()=
  assert.match(exclusionsNote({checking:false,writeEnabled:true,rankingApplied:true}),/可以重新列入熱門標籤排行/);
  assert.doesNotMatch(render(createElement(RankingExclusionsView,{rows:[],busy:null,onRestore:noop,canExclude:false})),/按「排除」/);
 });
+
+import {WorkflowOptions} from '../app/ops/ingestion/WorkflowOptions';
+test('statistics use optional fields while advanced values remain editable without loss',()=>{
+ const form=(job:string,options:string)=>render(createElement(WorkflowOptions,{job,options,parsed:parseOptions(options),disabled:false,description:'hint',onChange:()=>{}}));
+ const stats=form('youtube.videos.stats','{"limit":25,"videoId":"001"}');
+ assert.match(stats,/處理筆數上限.*value="25".*指定影片 ID.*value="001"/s);
+ assert.doesNotMatch(stats,/<textarea/);
+ assert.match(form('youtube.channels.stats','{}'),/指定頻道編號.*更新間隔/s);
+ for(const raw of ['{"today":true}','{"limit":null}','{']){
+  const html=form('youtube.videos.stats',raw);
+  assert.match(html,/<textarea/);assert.match(html,/disabled=""[^>]*>切換為欄位/);
+ }
+ assert.match(form('example','{}'),/<textarea/);
+ assert.doesNotMatch(form('toString','{}'),/影片統計參數/);
+});

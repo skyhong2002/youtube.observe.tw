@@ -1,5 +1,6 @@
 'use client';
 import { useId, useState, type ReactNode } from 'react';
+import {WorkflowOptions} from './WorkflowOptions';
 import TableScroller from '@/components/TableScroller';
 import { ErrorNotice } from '@/components/reader/StateNotice';
 import { button, card, field, muted, primary } from '@/components/reader/styles';
@@ -107,8 +108,8 @@ export default function IngestionConsole() {
     <StepCard title="2. 檢查參數並加入佇列">
       <label className="grid max-w-xl gap-1 font-medium">工作<select className={`${field} w-full font-normal`} disabled={locked || !jobs.length} value={job} onChange={e => invalidate(() => { setJob(e.target.value); setRunId(`ops-${commandId()}`); setOptions('{}'); })}><option value="">{jobs.length ? '請選擇' : '尚未載入工作清單'}</option>{jobs.map(name => <option key={name}>{name}</option>)}</select></label>
       <label className="grid max-w-xl gap-1 font-medium">本次執行編號<input className={`${field} w-full font-mono font-normal disabled:cursor-not-allowed disabled:bg-zinc-100 dark:disabled:bg-zinc-800`} disabled={locked || !job} maxLength={100} autoComplete="off" spellCheck={false} value={runId} onChange={e => invalidate(() => setRunId(e.target.value))} /></label>
-      <label className="grid gap-1 font-medium">工作參數（JSON）<textarea className={`${field} w-full font-mono font-normal disabled:cursor-not-allowed disabled:bg-zinc-100 dark:disabled:bg-zinc-800`} disabled={locked || !job} rows={9} value={options} onChange={e => invalidate(() => setOptions(e.target.value))} spellCheck={false} aria-invalid={!parsed.ok || undefined} aria-describedby={`${id}-options`} /></label>
-      <div id={`${id}-options`} className={`grid gap-1 ${muted}`}>{!parsed.ok && <p role="alert" className="mb-0 text-red-700 dark:text-red-300">{parsed.message}</p>}<p className="mb-0">例如影片統計可填 {`{"limit":25}`}。AI 工作須明確填入台北時間 from、to 與適用條件。檢查參數不會呼叫來源 API 或更新資料。</p></div>
+      <WorkflowOptions key={job} job={job} disabled={locked || !job} options={options} parsed={parsed} description={`${id}-options`} onChange={text=>invalidate(()=>setOptions(text))}/>
+      <div id={`${id}-options`} className={`grid gap-1 ${muted}`}>{!parsed.ok && <p role="alert" className="mb-0 text-red-700 dark:text-red-300">{parsed.message}</p>}<p className="mb-0">{!job?'影片及頻道統計可直接填欄位，其他工作使用 JSON。':job.startsWith('ai.')?'AI 工作須明確填入台北時間 from、to 與適用條件。':''}檢查參數不會呼叫來源 API 或更新資料。</p></div>
       <div className="flex flex-wrap items-center gap-2"><button type="button" className={checked ? button : primary} disabled={locked || !token || !job || !runId || !parsed.ok} onClick={() => void run('preview')}>檢查參數</button><button type="button" className={checked ? primary : button} disabled={locked || !checked} onClick={() => void run('enqueue')}>加入背景佇列</button>{queuedId && !Array.from(outcomes.unresolved?.values()??[]).some(w=>w.queueId===queuedId) && <button type="button" className={button} disabled={locked || !token} onClick={() => void queueStatus(queuedId)}>更新佇列狀態</button>}</div>
       <p role="status" className={`mb-0 ${muted}`}>{busy === 'preview' || busy === 'run' || busy === 'queue' ? '處理中…' : missing || (!checked && !queuedId ? '參數檢查通過後，才能加入佇列；改動任何欄位都要重新檢查。' : '')}</p>
       <PendingLookups outcomes={outcomes} disabled={locked || !token} lookup={queueStatus}/>

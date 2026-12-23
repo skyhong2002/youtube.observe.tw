@@ -47,9 +47,10 @@ export function LiveControls({search,path,meta,asOf}:{search:Search;path:string;
     const mode=present(search.tagid)?'tagid':'or';
     const pill='min-h-11 rounded-full border border-zinc-300 bg-white px-3.5 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300';
     return <div className="mb-1 sm:mb-3">
-        <div className="relative grid grid-cols-2 gap-2 lg:grid-cols-1">
+        {/* `items-start` keeps the closed half its own height beside an open panel. */}
+        <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
             <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>
-            <LiveDisclosure key={formKey} className="live-controls" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
+            <LiveDisclosure key={formKey} side="end" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
                 <span className="block text-xs text-zinc-600 lg:shrink-0 lg:text-sm lg:font-semibold lg:text-brand-700 dark:text-zinc-400 lg:dark:text-brand-300">篩選條件</span>
                 <span className="block truncate font-semibold text-zinc-900 lg:hidden dark:text-zinc-100">{conditions.short}</span>
                 <span className="hidden text-zinc-600 [overflow-wrap:anywhere] lg:inline dark:text-zinc-300">{conditions.full}{lead && '（'+lead+'）'}</span>

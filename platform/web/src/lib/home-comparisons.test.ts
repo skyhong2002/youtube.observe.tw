@@ -43,9 +43,9 @@ test('home and ranking distinguish the selected publication cutoff from the newe
  const ranking=renderToStaticMarkup(createElement(KeywordRankingView,{exploration:{keywords},meta}));
  for(const html of [caption,ranking]){
   assert.match(html,/影片發布 10\/05–10\/11/);
-  assert.match(html,/資料截至 <time dateTime="2026-10-11T10:00:00Z">2026\/10\/11 18:00/);
+  assert.match(html,/資料截至 <time dateTime="2026-10-11T10:00:00Z">2026-10-11 18:00/);
  }
- assert.match(ranking,/首頁資料更新於 2026\/12\/23/);
+ assert.match(ranking,/首頁資料更新於 2026-12-23/);
 });
 
 test('comparison identifies the shared characters, both sources and the unmarked length fallback',async t=>{
@@ -103,8 +103,8 @@ test('a home snapshot does not label an old live count as current',async t=>{
  const html=renderToStaticMarkup(await HomePage());
  assert.match(html,/觀測已過期 · 72 天前/);
  assert.match(html,/各直播最後觀測加總（未去重）/);
- assert.match(html,/最近記錄 300 人.*最後觀測 2026\/10\/11/s);
- assert.match(html,/最近記錄 300 人.*最後觀測 2026\/12\/23/s);
+ assert.match(html,/最近記錄 300 人.*最後觀測 2026-10-11/s);
+ assert.match(html,/最近記錄 300 人.*最後觀測 2026-12-23/s);
  assert.doesNotMatch(html,/>直播中<|目前在線 300 人/);
 });
 

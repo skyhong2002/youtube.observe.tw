@@ -41,8 +41,10 @@ test('preview counts refer to current sources and link to the same day and condi
  }));
  const render=async()=>renderToStaticMarkup(await AiDayPromptBoard({path:'/ai/days/prompt',apiPath:'ai/days/prompt',search:{condition:'blue'}}));
  const html=await render();
- assert.match(html,/按預覽當下的資料組裝.*至少須引用 1 支影片.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*目前納入 0 個媒體.*提示詞統計/s);
- assert.match(html,/要求模型產出 3–25 個議題.*提示詞統計/s);
+ const summary=html.slice(html.indexOf('提示詞統計'),html.indexOf('<details>',html.indexOf('提示詞統計')));
+ assert.match(summary,/本次預覽納入 0 個頻道、0 則事件，共 .*0 次影片引用.*預覽依目前資料重選來源.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*仍可能有引用/s);
+ assert.doesNotMatch(summary,/要求模型|至少須引用/);
+ assert.match(html,/預覽如何選取來源與組合提示詞.*至少須引用 1 支影片.*要求模型產出 3–25 個議題.*<\/details>.*沒有符合條件的媒體事件/s);
  assert.doesNotMatch(html.slice(html.indexOf('提示詞統計')),/輸出事件數|3 – 25/);
  assert.match(html,/正在對照同日議題/);
  period.to='2026-10-13T15:59:59Z';

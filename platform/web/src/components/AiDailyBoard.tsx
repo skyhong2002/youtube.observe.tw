@@ -13,6 +13,7 @@ import {promptHref} from "@/lib/ai-day-prompt-preview";
 import {eventTabs} from "@/lib/report-navigation";
 import {channelCoverage,channelsNotCited,topicTally,type ChannelCoverage} from "@/lib/ai-topic-sources";
 import {CitationCount} from "@/components/ai/CitationCount";
+import {DailyCitationScope} from "@/components/ai/DailyCitationScope";
 import {DayTopicIndex} from "@/components/ai/DayTopicIndex";
 import {AiDateEmpty,DateJump} from "@/components/ai/AiDateControls";
 import {dayHref} from "@/lib/ai-date-evidence";
@@ -62,8 +63,9 @@ function NotCited({channels}:{channels:ChannelCoverage[]}){
 function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:number;condition:string;date:string|null;coverage:ChannelCoverage[]}){
     const [analysis,history,,wall]=topic.grouping?[]:eventTabs(`/ai/days/${topic.dailyId}/events`,{event:topic.title});
     const s=topic.summary??EMPTY_SUMMARY,href=`/ai/days/${topic.dailyId}/events?event=${encodeURIComponent(topic.title)}`;
+    const networks=[typeof topic.networkCount==="number"?`${count(topic.networkCount)} 個`:"",topic.networks?.join("、")].filter(Boolean).join(" · ");
     const rows:[string,React.ReactNode][]=[
-        ...(topic.networks?.length?[["媒體集團",topic.networks.join("、")] as [string,React.ReactNode]]:[]),
+        ...(networks?[["媒體集團",networks] as [string,React.ReactNode]]:[]),
         ["關鍵字",<Counts rows={s.keywords} key="k"/>],
         ["人物",<Counts rows={s.people} people date={date} key="p"/>],
         // A camp, angle or party row where both sides are 0 says nothing about this topic; it is left out.
@@ -76,7 +78,10 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
             <span className="shrink-0 tabular-nums text-zinc-600 dark:text-zinc-400">{index+1}.</span>
             {topic.grouping?<span>{topic.title}</span>:<Link className="hover:text-brand-700 hover:underline dark:hover:text-brand-400" href={href} prefetch={reportLinkPrefetch(href)}>{topic.title}</Link>}
         </h2>
-        <p className="mt-1 text-sm leading-relaxed tabular-nums text-zinc-600 dark:text-zinc-400">{typeof topic.networkCount==="number"&&<><span className="whitespace-nowrap">{count(topic.networkCount)} 個媒體集團</span> · </>}<span className="whitespace-nowrap">{count(topic.channelCount)} 個頻道</span> · <CitationCount tally={topicTally(topic)}/></p>
+        <p className="mt-1 text-sm leading-relaxed tabular-nums text-zinc-800 dark:text-zinc-200">
+            <span className="whitespace-nowrap">本議題列出 {count(topic.channelCount)} 個頻道，</span>
+            {topic.unresolvedReferences.length>0&&"可追溯部分"}共 <CitationCount tally={topicTally(topic)}/>。
+        </p>
         <ul aria-label="各頻道事件" className="mt-3 divide-y divide-zinc-200 text-sm leading-relaxed dark:divide-zinc-800">
             {topic.evidence.map((e,i)=>{
                 const withheld=e.withheldVideoReferenceCount??0,linked=e.source.id>0&&e.channelId>0;
@@ -123,7 +128,6 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
     </article>;
 }
 function DailySource({data}: {data: AiDaysData}) {
-    if (data.source === "none") return null;
     const stored = data.source === "daily-cache";
     const source = !stored ? "取自目前已發布的頻道摘要。"
         : data.lineage?.state === "immutable-snapshot" ? "頻道統計取自生成當時的摘要快照。"
@@ -137,9 +141,7 @@ function DailySource({data}: {data: AiDaysData}) {
 
 export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;type?:string}){
     const condition=data.condition||"all",anchor=data.date??taipeiToday(),prev=shiftDate(anchor,-1),next=shiftDate(anchor,1),stats=data.sourceStats;
-    const readChannels=count(stats?.channels??data.sourceChannels);
-    const threshold=condition==="all"?"有標題且引用至少 2 支影片":"事件有標題即可";
-    const summaryRefs=data.rows.reduce((n,t)=>n+topicTally(t).references,0);
+    const readChannels=stats?.channels??data.sourceChannels,missing=data.channels-readChannels;
     // One topic needs neither an index nor a comparison: its card already lists every channel.
     const indexed=data.rows.length>1,coverage=indexed?channelCoverage(data.rows):[];
     const preview=data.date&&data.source!=="none"&&AI_DAILY_CONDITIONS.some(([key])=>key===condition)?promptHref(data.date,condition):null;
@@ -163,29 +165,23 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
             </DateJump>
             <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:conditionHref(key),label,current:condition===key}))}/>
         </div>
-        {/* Two lines state the source and its limits; the counts behind them open in place, so the topics lead. */}
-        <div>
+        {data.source!=="none"&&<div className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
             <DailySource data={data}/>
-            <details className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                <summary className="min-h-11 cursor-pointer py-2.5 font-medium">讀到 {readChannels} / {count(data.channels)} 個頻道的摘要 · 看統計與計數方式</summary>
-                <dl aria-label="這一天的整理範圍" title={record} className="divide-y divide-zinc-200 border-y border-zinc-200 tabular-nums dark:divide-zinc-800 dark:border-zinc-800">
-                    {data.rawVideoRows!==null&&<DailyCount label={data.date?"當日收錄影片":"期間收錄影片"} value={count(data.rawVideoRows)} unit="支" detail={`名單內 ${count(data.channels)} 個頻道發布`}/>}
-                    <DailyCount label="達門檻頻道／已讀頻道" value={`${count(stats?.channelsWithEvents)} / ${readChannels}`} unit="個" detail={threshold}/>
-                    <DailyCount label="達門檻事件的影片引用" value={count(stats?.videoRefs)} unit={stats?"次":undefined} detail={stats?`只計達門檻的 ${count(stats.eventRows)} 則頻道事件`:"未提供事件統計"}/>
-                    <DailyCount label="跨頻道議題" value={count(data.rows.length)} unit="個" detail={`各議題合計 ${count(summaryRefs)} 次影片引用，可含單支引用`}/>
-                </dl>
-                <div className="flex flex-wrap items-center gap-x-3">
-                    <span>事件和議題的引用範圍不同，請勿相加。</span>
-                    {preview&&<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日提示詞預覽 →</Link>}
+            {missing>0&&<p className="font-medium text-amber-800 dark:text-amber-300">名單中有 {count(missing)} 個頻道的摘要未讀到，來源統計可能不完整。</p>}
+            <details>
+                <summary className="min-h-11 cursor-pointer py-2.5 font-medium">讀到 {count(readChannels)} / {count(data.channels)} 個頻道的摘要 · 看統計與計數方式</summary>
+                <DailyCitationScope daily={data} record={record} preview={preview&&<>
+                    按目前資料重選。<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日提示詞預覽 →</Link>
+                </>}/>
+                <div className="mt-2 space-y-1">
+                    <p>{condition==="all"?"達門檻的事件須有標題且引用至少 2 支影片。議題也可引用只列 1 支影片的事件。":"事件有標題即可達門檻。議題只計能對應到來源事件的引用。"}兩種引用數不能相加。</p>
+                    <p>同一支影片被兩則事件引用，算 2 次、去重後 1 支。各議題分開計算，跨議題可能重複引用。</p>
+                    {data.rawVideoRows!==null&&<p>{data.date?"當日":"期間"}收錄影片共 {count(data.rawVideoRows)} 支，範圍是名單內頻道，無論議題有沒有引用。</p>}
+                    {preview&&<p>預覽採最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在預覽頁逐頻道對照。</p>}
+                    <p>關鍵字與人物旁的「則」是提及該詞的頻道事件數。影片按編號去重，編號格式有效也未必能播放。</p>
                 </div>
-                <details>
-                    <summary className="min-h-11 cursor-pointer py-2.5">計數單位與重複引用範例</summary>
-                <p className="mt-3">「則」是頻道事件，「次」是影片引用，「支」是不重複的影片。同一支影片被兩則事件引用，算 2 次、1 支。關鍵字與人物旁的數字是提到它的頻道事件則數。</p>
-                <p className="mt-1">共讀取 {readChannels} 個頻道的摘要。{condition==="all"?"頻道統計只算有標題且引用至少 2 支影片的事件。議題也可納入只列 1 支影片的事件。":"頻道統計涵蓋所有有標題的事件。議題只計入能對應到來源事件的引用。"}兩種引用數不能相加，因為統計範圍不同。跨議題也可能重複計入同一支影片。摘要列出的影片編號未必都能開啟。</p>
-                {preview&&<p className="mt-1">同日提示詞預覽採最新單日摘要，須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在該頁逐頻道對照。</p>}
-                </details>
             </details>
-        </div>
+        </div>}
         {data.rows.length?<div className={indexed?"grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6":""}>
             {indexed&&<DayTopicIndex topics={data.rows} coverage={coverage}/>}
             <div className="min-w-0 space-y-4">{data.rows.map((topic,index)=><Topic key={topic.id} topic={topic} index={index} condition={condition} date={data.date} coverage={indexed?coverage:[]}/>)}</div>
@@ -196,13 +192,5 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                 {condition!=="all"&&<Link className={ui.link} href={conditionHref("all")}>改看全部媒體</Link>}
                 <Link className={ui.link} href={"/ai/periods"+(condition==="all"?"":`?condition=${encodeURIComponent(condition)}`)} prefetch={false}>用日期範圍查跨日議題</Link>
             </AiDateEmpty>}
-    </div>;
-}
-
-function DailyCount({label,value,unit,detail}:{label:string;value:string;unit?:string;detail:string}){
-    return <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 py-1.5 sm:grid-cols-[13rem_6rem_1fr]">
-        <dt className="text-zinc-900 dark:text-zinc-100">{label}</dt>
-        <dd className="text-right text-base font-semibold text-zinc-950 dark:text-zinc-50">{value}<span className="ml-1 text-xs font-normal">{unit}</span></dd>
-        <dd className="max-sm:col-span-2 max-sm:text-xs">{detail}</dd>
     </div>;
 }
