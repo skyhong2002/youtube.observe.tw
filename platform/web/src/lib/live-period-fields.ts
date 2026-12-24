@@ -34,7 +34,9 @@ export function periodModel(path:string, fields:NonNullable<ReportData['filters'
         : shifted+' 結束 · 共 '+(Number(days)+(aggregate?1:0))+' 日（含首尾）';
     return {choices,mode,date,from:from==='year'?'':from,to,days,offset,aggregate,continuous,calendar,
         // How the dates were reached, for beside the dates themselves; nothing when both were typed in.
-        basis:mode==='year'?'年初至結束日':mode==='day'||to&&mode!=='recent'?'':to&&!(offset&&offset!=='0')?'起日由迄日往前推算':'迄日為'+shifted.replace(' ',''),
+        basis:mode==='year'?'年初至結束日':mode==='day'||to&&mode!=='recent'?'':to&&shifted===end?'起日由迄日往前推算'
+            // Only a continuous report shifts the end of a range that has its own start.
+            :'迄日為'+(to?' '+shifted:(mode==='range'&&!continuous?end:shifted).replace(' ','')),
         max:aggregate?(path==='/live/hours'?31:366):90, description,
         keys:['from','to','days',...('date' in values?['date']:[]),...(offset!==undefined?['today']:[])]};
 }

@@ -103,6 +103,10 @@ test('an applied live period gives the dates read, their own count and only the 
     // The start is cut off at the first day the source has: the count follows the dates, not the request.
     assert.equal(applied('/live/channels',{from:'',to:'2022-11-20',days:'7'},'2022-11-19','2022-11-20'),'2022-11-19 至 2022-11-20（共 2 日） · 起日由迄日往前推算');
     assert.equal(applied('/live/continuous',{...blank,days:'7',today:'1'},'2026-10-04','2026-10-10'),'2026-10-04 至 2026-10-10（共 7 日） · 迄日為最近來源日往前 1 日');
+    // Hours ignore the shift once a start is given; with only an end they apply it. Continuous reports do the reverse.
+    assert.equal(applied('/live/hours',{...blank,from:'2026-10-05',today:'2'},'2026-10-05','2026-10-11'),'2026-10-05 至 2026-10-11（共 7 日） · 迄日為最近來源日');
+    assert.equal(applied('/live/hours',{from:'',to:'2026-10-11',today:'2'},'2026-10-02','2026-10-09'),'2026-10-02 至 2026-10-09（共 8 日） · 迄日為 2026-10-11 往前 2 日');
+    assert.equal(applied('/live/continuous',{from:'',to:'2026-10-11',today:'2'},'2026-10-05','2026-10-11'),'2026-10-05 至 2026-10-11（共 7 日） · 起日由迄日往前推算');
     assert.equal(applied('/live/periods',{...blank,date:'2026-10-11'},'2026-10-11','2026-10-11'),'2026-10-11');
     // Without the dates read, the submitted wording stays.
     assert.match(applied('/live/channels',{...blank,days:'7'},'',''),/最近來源日 結束 · 共 8 日/);

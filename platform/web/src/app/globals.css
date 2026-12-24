@@ -912,6 +912,8 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   /* The person's name is a line of its own here, so the bar runs beside the whole grid row. */
   .mayor-readings tbody tr[data-focused] { position: relative; }
   .mayor-readings tbody tr[data-focused] th { position: static; }
+  /* Every row, so the reading bars keep one scale and the marker covers none of them. */
+  .mayor-readings tbody td:first-of-type { padding-left: .5rem; }
   .mayor-readings td { font-size: .8125rem; }
 }
 

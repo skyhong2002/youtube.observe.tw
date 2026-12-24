@@ -43,7 +43,8 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         if ((liveTags || tagTrend) && f.key==='type') return selection;
         // 今年起 starts on 1 January whatever start date is also given, so that date is not listed as applied.
         if (tagTrend && year && f.key==='from') return;
-        if (tagTrend && !to && f.key==='from' && calendarDate(range?.from)) return;
+        // A start after the default end is swapped with it; then the date typed in is still named.
+        if (tagTrend && !to && f.key==='from' && range?.from===f.value) return;
         if (tagTrend && year && f.key==='to') return calendarDate(range?.to) ? undefined : '結束日 '+f.value;
         if (tagTrend && f.key==='today') return to ? undefined : '結束日往前 '+f.value+' 天';
         if (tagTrend && f.key==='days') {

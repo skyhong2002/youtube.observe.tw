@@ -329,6 +329,9 @@ test("filter summaries use the applied duration, result cap and inclusive range 
     // Categories filter the trend although its API does not list them as filters.
     const chosen=await renderSettled(await ExpandedReport({...props("/tags/1/trends"),search:{tagid:"1",or:"2"}}));
     assert.match(chosen.match(/已套用.*?<\/summary>/s)![0],/分類全符合 #1 · 分類任一符合 #2/);
+    // A start later than the default end is swapped by the API: name the date typed in beside the dates read.
+    responses(t,{"tags/1/trends":{...report,filters:[field("days","7"),{...from,value:"2026-10-11"},to,type]}},{from:"2026-10-10",to:"2026-10-11"});
+    assert.match((await settledRender("/tags/1/trends")).match(/已套用.*?<\/summary>/s)![0],/2026-10-10<\/span> 至 .*開始日期 .*2026-10-11/);
     // 今年起 ignores a start date sent with it, so only the dates actually read are named.
     responses(t,{"tags/1/trends":{...report,filters:[field("days","year"),{...from,value:"2026-05-01"},{...to,value:"2026-06-01"},type]}},{from:"2026-01-01",to:"2026-06-01"});
     const year=(await settledRender("/tags/1/trends")).match(/已套用.*?<\/summary>/s)![0];
