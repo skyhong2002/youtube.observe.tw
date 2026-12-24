@@ -47,6 +47,18 @@ describe.skipIf(!url)('prompt scope and historical hourly parsing MariaDB parity
   }
   const empty=await app.inject('/api/v1/ai/days/2088-04-02/blue/prompt?type=week');expect(empty.json().data).toMatchObject({sourceCount:0,blocked:'no_source_events'});
  });
+ it('per-channel source checks agree with the stored records and never change the selection',async()=>{
+  const read=async(path:string)=>{const r=await app.inject('/api/v1/ai/days/'+path);expect(r.statusCode,r.body).toBe(200);return r.json().data;};
+  const check=(data:any,id:number)=>data.sourceChecks.channels.find((c:any)=>c.channelId===id);
+  const blue=await read('2088-04-01/blue/prompt?type=week');expect(blue.sourceChecks).toMatchObject({status:'complete',truncated:false});
+  expect(check(blue,ids[0]!)).toMatchObject({included:true,failed:null,conditionTags:[3],records:{period:1,dataType:1,producer:1,active:1,dataTypes:['week']}});
+  expect(check(await read('2088-04-01/prompt'),ids[0]!)).toMatchObject({failed:'data_type',passed:['period']});
+  expect(check(await read('2088-04-03/blue/prompt?type=week'),ids[2]!)).toMatchObject({failed:'condition',conditionTags:[4]});
+  // Producer matching is byte-exact, and a deleted record is told apart from a missing one.
+  expect(check(await read('2088-04-04/prompt?type=week'),ids[0]!)).toMatchObject({failed:'producer'});
+  expect(check(await read('2088-04-07/prompt?type=week'),ids[0]!)).toMatchObject({failed:'active',records:{period:1,active:0}});
+  expect(check(await read('2088-04-02/prompt?type=week'),ids[0]!)).toBeUndefined();
+ });
  it('legacy extraction follows publication guards and explicitly accounts for unrenderable records',async()=>{
   const r=await app.inject('/api/v1/ai/hours?date=2088-04-01&type='+type);expect(r.statusCode,r.body).toBe(200);expect(r.json().data.rows.map((row:any)=>row.event)).toEqual(['Wrapped historical event']);
   expect(r.json().data.evidenceCoverage).toMatchObject({visibleSources:4,withheldSources:1,divergedSources:1,decoding:{sourceRows:4,decodedSources:1,emptySources:1,malformedSources:1,unsupportedSources:1,extractedLegacySources:1}});

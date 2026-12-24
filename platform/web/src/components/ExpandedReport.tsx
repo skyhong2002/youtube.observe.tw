@@ -19,7 +19,8 @@ import {ReportMethod} from './ReportMethod';
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { api, rejectMalformedPayload, type Search, type VideoData, type ReportMeta } from "@/lib/api";
-import { count, first, share } from "@/lib/format";
+import { count, first, share, taipeiCalendarDate } from "@/lib/format";
+import { CloudEmpty, cloudWindow, emptyCloud, LiveEmpty } from "./EmptyRecovery";
 import {
     type ReportData,
     safeReportHref,
@@ -259,15 +260,15 @@ function TrendDates({data,coverage,live}:{data:ReportData;coverage:ReportMeta["c
     </div>;
 }
 
-function sectionEmpty(path:string, key?:string) {
-    if (/^\/channels\/\d+\/cloud$/.test(path) && (key==="short" || key==="long")) {
-        return {title:`尚無可顯示的${key==="short"?"短期":"長期"}詞彙權重`,
+function sectionEmpty(path:string, key:string|undefined, coverage:ReportMeta["coverage"], description:string) {
+    if (/\/cloud$/.test(path) && (key==="short" || key==="long")) {
+        return {title:`尚無可顯示的${cloudWindow(key,coverage)}詞彙權重`,
             description:"這段期間沒有可用的原始權重，無法據此比較詞彙熱度。"};
     }
     if (/^\/ai\/(events\/\d+|days\/\d+\/events)\/history$/.test(path)) {
         return {title:"尚無經編輯審核的事件關聯",description:"跨日來源脈絡依 AI 分析的對應整理，只有經編輯確認的關聯才會列在這裡。"};
     }
-    return {title:"這個項目尚無觀測資料"};
+    return {title:"這個項目尚無觀測資料",description};
 }
 
 async function liveVideoTitle(id:string, title:string) {
@@ -378,7 +379,7 @@ function ChannelEstimate({data,series,path,search}:{data:ReportData;series:Serie
     </section>;
 }
 
-function ReportCharts({data,path,search}:{data:ReportData;path:string;search:Search}) {
+function ReportCharts({data,path,search,emptyHint}:{data:ReportData;path:string;search:Search;emptyHint:string}) {
     const series=data.series;
     if (!series?.length) return null;
     const available:Series[]=[], missing:Series[]=[];
@@ -394,7 +395,7 @@ function ReportCharts({data,path,search}:{data:ReportData;path:string;search:Sea
                     <SectionHeading title={item.name} />
                     <div className={ui.panel}>
                         {item.points.length ? <TimeChart points={item.points} label={item.name} unit={item.unit} compact={shown.length>1} hourly={path.endsWith("/hours")}/>
-                            : <Empty title="這個期間尚無觀測點" />}
+                            : <Empty title="這個期間尚無觀測點" description={emptyHint} />}
                     </div>
                 </section>
             ))}
@@ -475,9 +476,15 @@ export async function ExpandedReport({
     const mayorCity = path === "/mayor" ? String((Array.isArray(search.city) ? search.city[0] : search.city) || "taipei").trim().toLowerCase() : path.match(/^\/mayor\/cities\/([^/]+)$/)?.[1]?.toLowerCase();
     const filters = data.filters || [];
     const candidate = candidateReport(path);
-    const gap = await reportGap(path,data,search,meta.coverage);
+    const gap = await reportGap(path,data,search,meta.coverage,taipeiCalendarDate(meta.requestedAt));
     const cityRange = mayorCity && data.series?.length && !hasObservations
         ? await otherCity(api,mayorCity,search,data) : undefined;
+    const tabs = familyTabs(path, search, meta.coverage);
+    // Only point at controls this page actually shows.
+    const adjustable = filters.length > 0 || Boolean(data.tabRows?.length || calendar);
+    const emptyHint = (adjustable ? "可在上方調整日期或篩選條件。"
+        : "這頁的範圍固定，沒有日期或篩選選項。" + (tabs.length > 1 ? "可從上方改看其他報表。" : "")) + "未收錄不代表來源沒有發布內容。";
+    const cloudGap = emptyCloud(path,data);
     const examples = rankingExamples(data,meta.coverage);
     const rankingDays = meta.coverage.appliedDiff === true ? dateAxis(data) : undefined;
     const missingDays = rankingDays?.filter(day=>day.status!=="available").length ?? 0;
@@ -514,7 +521,7 @@ export async function ExpandedReport({
             />
             <DataNotice meta={meta} />
             {/* A lone tab (a content group's only report) is not a choice; the page title already names it. */}
-            {(() => { const items = familyTabs(path, search, meta.coverage); return items.length > 1 ? <Tabs items={items} active={path} /> : null; })()}
+            {tabs.length > 1 ? <Tabs items={tabs} active={path} /> : null}
             {path==='/tags/compare'&&<ComparisonControls search={search} points={data.series?.[0]?.points}/> }
             {/* Live parts read view from the URL; the fallbacks render the same markup from this request's search (ISR pages need the boundary). */}
             {mayorCity && cities[mayorCity] ? (() => { const props = { city: mayorCity, search, from: filters.find((filter) => filter.key === 'from')?.value, to: filters.find((filter) => filter.key === 'to')?.value }; return <Suspense fallback={<MayorSwitcher {...props} view={searchView(search)} />}><MayorSwitcherLive {...props} /></Suspense>; })() : null}
@@ -564,11 +571,12 @@ export async function ExpandedReport({
                 <section>
                     <SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} shareHeading="每日趨勢" />
                 </section>
-            ) : mayorCity ? null : <ReportCharts data={data} path={path} search={search}/>}
+            ) : mayorCity ? null : <ReportCharts data={data} path={path} search={search} emptyHint={emptyHint}/>}
             {/* Narrow sections (term/weight lists) keep to a readable width, sit side by side on wide
                 screens and show their first rows; the rest stay in the same table behind a native toggle. */}
+            {cloudGap && <CloudEmpty path={path} search={search} data={data} coverage={meta.coverage}/>}
             <div className={data.sections && data.sections.length > 1 && data.sections.every((section) => section.columns.length <= NARROW_SECTION_COLUMNS) ? "lg:grid lg:grid-cols-2 lg:gap-x-6" : undefined}>
-            {data.sections?.filter((section) => !provenanceSection(section)).map((section, index) => coverageSection(section) && section.rows.length ? (
+            {data.sections?.filter((section) => !cloudGap && !provenanceSection(section)).map((section, index) => coverageSection(section) && section.rows.length ? (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">
                     <summary className="cursor-pointer py-2 text-base font-semibold">{section.key==="window-coverage"?"各群組每點回看 7 天的資料涵蓋情形":section.title}<span className="ml-2 text-sm font-normal text-zinc-500">{count(section.rows.length)}{section.key==="daily-source-totals"?" 個查詢日":" 筆"}</span></summary>
                     <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform/>
@@ -586,7 +594,7 @@ export async function ExpandedReport({
                             </details>
                         </div>
                     ) : <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform
-                        {...dateOptions(section.key)}/> : section.key==="rank-matrix" && gap ? gap : <Empty {...(uncachedKeyword ? keywordEmpty : sectionEmpty(path,section.key))} />}
+                        {...dateOptions(section.key)}/> : section.key==="rank-matrix" && gap ? gap : <Empty {...(uncachedKeyword ? keywordEmpty : sectionEmpty(path,section.key,meta.coverage,emptyHint))} />}
                 </section>
             ))}
             </div>
@@ -609,7 +617,9 @@ export async function ExpandedReport({
                 </ObservationRows>
             ) : !gap && !liveTags && !data.words?.length &&
               !data.series?.length ? (
-                data.sections?.some(section => !provenanceSection(section)) ? null : <Empty {...(uncachedKeyword ? keywordEmpty : {})} />
+                data.sections?.some(section => !provenanceSection(section)) ? null
+                    : path==="/live/continuous" && data.total===0 ? <LiveEmpty path={path} apiPath={apiPath} search={search} hours={filters.find(filter=>filter.key==="hours")?.value}/>
+                    : <Empty {...(uncachedKeyword ? keywordEmpty : {description:emptyHint})} />
             ) : null}
             {data.sections?.filter((section) => provenanceSection(section) && section.rows.length).map((section, index) => (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">

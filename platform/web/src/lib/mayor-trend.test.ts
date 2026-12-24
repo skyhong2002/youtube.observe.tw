@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MayorShare,mayorCoverage,mayorShares} from '../components/MayorShare';
 import {selectedDay} from '../components/mayor-selected-day';
-import {baselineIndex,cardDay,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,selectedPoints,sharedDays,trendAxis,type TrendSeries} from '../components/mayor-trend';
+import {baselineIndex,cardDay,changeLimits,changeText,codePositions,latestIndex,mayorTrendOption,niceAxis,readings,selectedPoints,sharedDays,trendAxis,type TrendSeries,nextPeakDay} from '../components/mayor-trend';
 import {init} from './echarts';
 
 const day=(i:number)=>new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10);
@@ -69,6 +69,8 @@ test('readings keep raw values, zeros and gaps; a change needs both dates',()=>{
  assert.deepEqual(gap.map(r=>[r.raw,r.share,r.change]),[[10,null,null],[null,null,null]]);
  assert.deepEqual(readings(series,'raw',1,0).map(r=>r.change),[10,null]);
  // A recorded zero is a value, not a gap; the first date wins a tie for the peak.
+ const tied=readings([{...series[0]!,raw:[73,40,73].map(value=>({...series[0]!.raw[0]!,value}))}],'raw',0,null)[0]!.peak!;
+ assert.deepEqual([tied.index,tied.days,nextPeakDay(tied,0),nextPeakDay(tied,2)],[0,[0,2],2,0]);
  assert.deepEqual(readings(series,'raw',0,null).map(r=>[r.raw,r.change,r.peak?.index]),[[0,null,1],[0,null,2]]);
  assert.equal(latestIndex(build(3,(_,i)=>i===2?null:1).series,'raw'),1);
  assert.equal(latestIndex(build(3,()=>null).series,'raw'),-1);

@@ -29,7 +29,7 @@ export function WorkflowOptions({job,options,parsed,disabled,description,onChang
    {inputs&&parsed.ok&&!editable&&<p className={muted}>這組參數含進階欄位，請留在 JSON 模式編輯。</p>}
   </div>:inputs&&parsed.ok&&<fieldset className="grid min-w-0 gap-3 sm:grid-cols-3" disabled={disabled}>
    <legend className={'mb-2 '+muted}>選填。空白欄位不會送出，請先檢查參數。</legend>
-   {inputs.map(({key,label,max})=><label key={key} className="grid min-w-0 gap-1 text-sm font-medium">
+   {inputs.map(({key,label,max})=><label key={key} className="grid min-w-0 gap-2 text-sm font-medium">
     {label}
     <input className={field+' min-w-0 w-full font-normal'} value={String(parsed.value[key]??'')}
      inputMode={max?'numeric':'text'} autoComplete="off" spellCheck={false}

@@ -13,7 +13,7 @@ import {promptHref} from "@/lib/ai-day-prompt-preview";
 import {eventTabs} from "@/lib/report-navigation";
 import {channelCoverage,channelsNotCited,topicTally,type ChannelCoverage} from "@/lib/ai-topic-sources";
 import {CitationCount} from "@/components/ai/CitationCount";
-import {DailyCitationScope} from "@/components/ai/DailyCitationScope";
+import {AdoptedSources,DailyCitationScope} from "@/components/ai/DailyCitationScope";
 import {DayTopicIndex} from "@/components/ai/DayTopicIndex";
 import {AiDateEmpty,DateJump} from "@/components/ai/AiDateControls";
 import {dayHref} from "@/lib/ai-date-evidence";
@@ -62,6 +62,7 @@ function NotCited({channels}:{channels:ChannelCoverage[]}){
 }
 function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:number;condition:string;date:string|null;coverage:ChannelCoverage[]}){
     const [analysis,history,,wall]=topic.grouping?[]:eventTabs(`/ai/days/${topic.dailyId}/events`,{event:topic.title});
+    const tally=topicTally(topic),partial=topic.unresolvedReferences.length>0;
     const s=topic.summary??EMPTY_SUMMARY,href=`/ai/days/${topic.dailyId}/events?event=${encodeURIComponent(topic.title)}`;
     const networks=[typeof topic.networkCount==="number"?`${count(topic.networkCount)} 個`:"",topic.networks?.join("、")].filter(Boolean).join(" · ");
     const rows:[string,React.ReactNode][]=[
@@ -79,8 +80,9 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
             {topic.grouping?<span>{topic.title}</span>:<Link className="hover:text-brand-700 hover:underline dark:hover:text-brand-400" href={href} prefetch={reportLinkPrefetch(href)}>{topic.title}</Link>}
         </h2>
         <p className="mt-1 text-sm leading-relaxed tabular-nums text-zinc-800 dark:text-zinc-200">
-            <span className="whitespace-nowrap">本議題列出 {count(topic.channelCount)} 個頻道，</span>
-            {topic.unresolvedReferences.length>0&&"可追溯部分"}共 <CitationCount tally={topicTally(topic)}/>。
+            {partial||tally.distinct===null
+                ?<><span className="whitespace-nowrap">本議題{partial?"列出":"採用"} {count(topic.channelCount)} 個頻道，</span>{partial&&"可追溯部分"}共 <CitationCount tally={tally}/>。</>
+                :<>本議題採用 <span className="whitespace-nowrap">{count(topic.channelCount)} 個頻道</span>、<span className="whitespace-nowrap">{count(tally.distinct)} 支影片</span><span className="whitespace-nowrap">（共 {count(tally.references)} 次影片引用）</span>{tally.invalid>0&&<span className="whitespace-nowrap"> · {count(tally.invalid)} 個編號無效</span>}。</>}
         </p>
         <ul aria-label="各頻道事件" className="mt-3 divide-y divide-zinc-200 text-sm leading-relaxed dark:divide-zinc-800">
             {topic.evidence.map((e,i)=>{
@@ -170,16 +172,26 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
             {missing>0&&<p className="font-medium text-amber-800 dark:text-amber-300">名單中有 {count(missing)} 個頻道的摘要未讀到，來源統計可能不完整。</p>}
             <details>
                 <summary className="min-h-11 cursor-pointer py-2.5 font-medium">讀到 {count(readChannels)} / {count(data.channels)} 個頻道的摘要 · 看統計與計數方式</summary>
+                {data.rows.length>0&&<p className="mb-2 text-zinc-800 dark:text-zinc-200"><AdoptedSources daily={data}/></p>}
                 <DailyCitationScope daily={data} record={record} preview={preview&&<>
                     按目前資料重選。<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日提示詞預覽 →</Link>
                 </>}/>
-                <div className="mt-2 space-y-1">
-                    <p>{condition==="all"?"達門檻的事件須有標題且引用至少 2 支影片。議題也可引用只列 1 支影片的事件。":"事件有標題即可達門檻。議題只計能對應到來源事件的引用。"}兩種引用數不能相加。</p>
-                    <p>同一支影片被兩則事件引用，算 2 次、去重後 1 支。各議題分開計算，跨議題可能重複引用。</p>
-                    {data.rawVideoRows!==null&&<p>{data.date?"當日":"期間"}收錄影片共 {count(data.rawVideoRows)} 支，範圍是名單內頻道，無論議題有沒有引用。</p>}
-                    {preview&&<p>預覽採最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片，可在預覽頁逐頻道對照。</p>}
-                    <p>關鍵字與人物旁的「則」是提及該詞的頻道事件數。影片按編號去重，編號格式有效也未必能播放。</p>
-                </div>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                    <li>{condition==="all"?"達門檻的事件有標題，且引用至少 2 支影片。":"事件有標題即可達門檻。"}</li>
+                    <li>同一支影片被兩則事件引用，算 2 次、去重後 1 支。</li>
+                    <li>達門檻與議題的引用數不能相加。</li>
+                </ul>
+                <details>
+                    <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>其他計數規則</summary>
+                    <ul className="list-disc space-y-1 pl-5">
+                        <li>{condition==="all"?"議題也可引用只列 1 支影片的事件。":"議題只計能對應到來源事件的引用。"}</li>
+                        <li>各議題分開計算引用次數，跨議題可能重複引用。</li>
+                        {data.rawVideoRows!==null&&<li>收錄影片包含議題沒有引用的影片。</li>}
+                        {preview&&<li>提示詞預覽只採系統產生的最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片。預覽頁列出各頻道未納入的原因。</li>}
+                        <li>關鍵字與人物旁的「則」是提及該詞的頻道事件數。</li>
+                        <li>影片按編號去重，編號格式有效也未必能播放。</li>
+                    </ul>
+                </details>
             </details>
         </div>}
         {data.rows.length?<div className={indexed?"grid min-w-0 gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:items-start lg:gap-6":""}>

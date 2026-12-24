@@ -45,7 +45,7 @@ const channelName = `${table.leadText} max-sm:line-clamp-2 max-sm:whitespace-nor
 const videoName = "min-w-0 max-w-full max-sm:w-full max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere] sm:truncate sm:max-w-xs";
 const videoLead = `${table.leadBox} flex items-center gap-2 max-sm:flex-col max-sm:items-start`;
 export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { rows: ChannelRow[];offset?:number;ranking?:ChannelRanking;responsive?:boolean }) {
-    if (!rows.length) return <Empty title="尚無符合條件的頻道" />;
+    if (!rows.length) return <Empty title="尚無符合條件的頻道" description="可修改上方的篩選條件重新查詢。未收錄不代表來源沒有這些頻道。" />;
     // As tag.observe.tw's ranking: the sorted metric sits right after the name, so phones see it
     // without scrolling; every other metric follows in its usual order, none dropped or repeated.
     const sorts = ranking ? [...CHANNEL_SORTS.filter(([key]) => key === ranking.column), ...CHANNEL_SORTS.filter(([key]) => key !== ranking.column)] : [];
@@ -127,7 +127,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
     );
 }
 export function VideoTable({ rows, responsive=false, query, sort }: { rows: VideoRow[]; responsive?:boolean; query?:string; sort?:{path:string;search:Search} }) {
-    if (!rows.length) return <Empty title="尚無符合條件的影片" />;
+    if (!rows.length) return <Empty title="尚無符合條件的影片" description="可從上方的「收藏或調整這個看板」修改條件。未收錄不代表來源沒有發布影片。" />;
     // Without comment collection a channel listing shows the YouTube count like any other.
     const channelListing=rows.some(r=>r.listing?.scope==='channel'),channel=COMMENTS_PUBLISHED&&channelListing,taxonomy=rows.some(r=>r.listing?.scope==='taxonomy');
     const ratio=(v:number|null|undefined,suffix:string)=>v===null||v===undefined?'—':v.toFixed(2)+suffix;
@@ -300,7 +300,7 @@ export function TopicCards({
     );
 }
 export function TagCards({ rows }: { rows: TagRow[] }) {
-    if (!rows.length) return <Empty title="尚無頻道分類" />;
+    if (!rows.length) return <Empty title="尚無頻道分類" description="可調低上方的觀看增量門檻，再套用篩選。" />;
     // A bar against the largest category on this page lets cards be compared at a glance.
     const max = Math.max(1, ...rows.map((row) => row.weeklyViews));
     return (

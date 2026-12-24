@@ -69,7 +69,8 @@ test("another candidate's values cannot confirm this person or repeat a checked 
     const html=await render(personPath,{today:undefined});
     assert.equal(calls.length,3);
     assert.match(html,/已核對 2026-09-11 至 2026-10-10.*30 天都缺少七日觀測值.*試查縣市趨勢（尚未查詢）.*2026-08-12 至 2026-09-10/s);
-    assert.match(html,/尚未確認其他日期有此人的觀測資料。.*<summary[^>]*>查詢範圍與結果<\/summary>.*<li>已核對 2026-10-04 至 2026-10-10.*0 \/ 28 筆。<\/li><li>已核對上週同日.*<\/li><li>已核對 2026-09-11.*<\/details>.*其他查詢選項.*試查縣市趨勢/s);
+    assert.match(html,/已核對 2026-09-11 至 2026-10-10，此人 30 天的七日觀測有值 0 筆。.*<summary[^>]*>查詢範圍與結果<\/summary>.*<li>已核對 2026-10-04 至 2026-10-10.*0 \/ 28 筆。<\/li><li>已核對上週同日.*<\/li><li>已核對 2026-09-11.*<\/details>.*<details[^>]*><summary[^>]*>其他日期與縣市（未確認有資料）.*試查縣市趨勢/s);
+    assert.doesNotMatch(html,/尚未確認其他日期/);
     assert.equal(primaryLinks(html).length,0);
     assert.doesNotMatch(html,/有七日趨勢值|href="[^"]*days\/2026-10-03|試查 30 天縣市觀測/);
 });
@@ -90,7 +91,7 @@ test("a failed person check keeps the retry and city trial secondary and does no
     const html=await render(personPath,{today:undefined});
     assert.equal(calls.length,2);
     assert.equal(primaryLinks(html).length,0);
-    assert.match(html,/尚未確認其他日期.*2026-10-03 查詢逾時，無法確認。.*其他查詢選項.*重新查詢上週同日 2026-10-03.*試查 30 天縣市觀測/s);
+    assert.match(html,/尚未確認其他日期.*2026-10-03 查詢逾時，無法確認。.*其他日期與縣市（未確認有資料）.*重新查詢上週同日 2026-10-03.*試查 30 天縣市觀測/s);
 });
 
 for (const [channel,video] of [[false,false],[false,true],[true,false],[true,true]]) {
@@ -108,7 +109,7 @@ for (const [channel,video] of [[false,false],[false,true],[true,false],[true,tru
         assert.match(html,/已核對 2026-09-20 至 2026-10-03/);
         assert.match(html,/僅查詢原期間最後 7 天。已核對 2026-10-05 至 2026-10-11/);
         if (channel) assert.match(primaryLinks(html)[0]!,/頻道排行 · 2026-10-03 有頻道峰值 150/);
-        else assert.match(html,/其他查詢選項.*試查頻道排行（尚未查詢）.*2026-09-04 至 2026-09-19/s);
+        else assert.match(html,/<details.*試查其他期間（未確認有資料）.*試查頻道排行（尚未查詢）.*2026-09-04 至 2026-09-19/s);
         if (video) {
             assert.match(html,/有影片峰值 400 人.*改看 10\/11 每日直播.*查看已核對的區間/s);
             if (!channel) assert.match(primaryLinks(html)[0]!,/改看 10\/11 每日直播/);

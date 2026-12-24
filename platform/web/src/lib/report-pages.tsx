@@ -70,6 +70,7 @@ import { ExpandedReport, categoryLabel } from "@/components/ExpandedReport";
 import { VocabularyReport } from "@/components/VocabularyReport";
 import { LiveControls } from '@/components/LiveControls';
 import { LiveCurrent } from '@/components/LiveCurrent';
+import { LiveEmpty } from '@/components/EmptyRecovery';
 import { ScrollMore } from "@/components/ScrollMore";
 import { ReportMethod } from "@/components/ReportMethod";
 import { ChannelContext } from "@/components/ChannelContext";
@@ -231,7 +232,7 @@ async function ReportBody({
                 <DataNotice meta={meta} />
                 {data.rows.length > 0 && <ObservationAge brief stamp={meta.updatedAt} requestedAt={meta.requestedAt} />}
                 <LiveControls search={search} path={path} meta={meta} asOf={shortDateTime(meta.requestedAt)} />
-                <LiveCurrent rows={data.rows} offset={data.offset} total={data.total} complete={liveComplete || undefined} asOf={meta.requestedAt} />
+                <LiveCurrent rows={data.rows} offset={data.offset} total={data.total} complete={liveComplete || undefined} asOf={meta.requestedAt} empty={<LiveEmpty path={path} apiPath={route.apiPath} search={search}/>} />
                 <ScrollMore next={liveScrollNext} shown={data.rows.length} total={data.offset === 0 ? data.total : null} unit="場直播" />
                 {(data.offset > 0 || data.limit >= LIVE_SCROLL_MAX) && <Pagination collection={data} search={search} path={path} />}
                 <ReportMethod path={path} description={route.description} meta={meta} notes={liveCoverageNotes(meta.coverage)}/>

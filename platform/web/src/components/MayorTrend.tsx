@@ -6,7 +6,7 @@ import type {View} from '@/lib/mayor-view';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {mayorDay} from './mayor-dates';
 import {selectedDay} from './mayor-selected-day';
-import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,percent,RAW_UNITS,readings,selectedPoints,trendAxis,trendCode,type TrendSeries} from './mayor-trend';
+import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,nextPeakDay,percent,RAW_UNITS,readings,selectedPoints,trendAxis,trendCode,type TrendSeries} from './mayor-trend';
 
 const segment='inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800';
 const segmentButton=(on:boolean)=>'rounded px-2.5 py-1 max-sm:min-h-10 '+(on?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100');
@@ -121,9 +121,10 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
        {/* Same scale as the chart axis, so lengths compare the six people without colour. */}
        {row[view]!==null&&<span aria-hidden="true" className="mt-0.5 block h-1 rounded-sm bg-zinc-100 dark:bg-zinc-800"><span className="block h-full rounded-sm bg-zinc-500 dark:bg-zinc-400" style={{width:`${Math.min(100,row[view]!/axis.max*100)}%`}}/></span>}</td>
       <td className="text-right align-middle">{changeText(row.change,view)}</td>
-      <td className="text-right align-middle">{row.peak?<button type="button" className="inline-flex min-h-11 flex-col items-end justify-center rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={()=>setDay(dates[row.peak!.index])}
-       aria-label={`${row.name}本期最高 ${raw?count(row.peak.value):percent(row.peak.value)}${coverageTag(coverage[row.peak.index])}，跳到 ${dates[row.peak.index]}`}>
-       <span>{raw?compact(row.peak.value):percent(row.peak.value)}</span><span className="text-xs text-brand-700 underline underline-offset-2 dark:text-brand-400">{dates[row.peak.index]!.slice(5)}</span>
+      <td className="text-right align-middle">{row.peak?<button type="button" className="inline-flex min-h-11 flex-col items-end justify-center rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={()=>setDay(dates[nextPeakDay(row.peak!,selected)])}
+       aria-label={`${row.name}本期最高 ${raw?count(row.peak.value):percent(row.peak.value)}${coverageTag(coverage[row.peak.index])}${row.peak.days.length>1?`，共 ${row.peak.days.length} 日達到，首次 ${dates[row.peak.index]}`:''}，跳到 ${dates[nextPeakDay(row.peak,selected)]}`}>
+       <span>{raw?compact(row.peak.value):percent(row.peak.value)}</span><span className="text-xs text-brand-700 underline underline-offset-2 dark:text-brand-400">{row.peak.days.length>1&&'首次 '}{dates[row.peak.index]!.slice(5)}</span>
+       {row.peak.days.length>1&&<span className="text-xs text-zinc-600 dark:text-zinc-300">共 {row.peak.days.length} 日</span>}
        {coverageTag(coverage[row.peak.index])&&<span className="text-xs text-amber-900 dark:text-amber-200">{coverageTag(coverage[row.peak.index]).slice(1,-1)}</span>}</button>:'—'}</td>
      </tr>)}</tbody>
     </table>

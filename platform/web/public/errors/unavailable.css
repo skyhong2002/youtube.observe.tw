@@ -321,6 +321,15 @@ body {
     display: none;
 }
 
+.menu .close,
+.menu[open] .bars {
+    display: none;
+}
+
+.menu[open] .close {
+    display: inline;
+}
+
 .menu nav {
     position: absolute;
     inset: 100% 0 auto;
@@ -439,19 +448,19 @@ p {
     align-items: center;
     min-height: 2.75rem;
     font-size: 0.9375rem;
-    border-radius: 0.5rem;
+    border-radius: 9999px;
 }
 
 .primary {
     padding: 0 1.25rem;
-    background: #b91c1c;
+    background: #c10007;
     color: #ffffff;
     font-weight: 600;
     text-decoration: none;
 }
 
 .primary:hover {
-    background: #991b1b;
+    background: #9f0712;
 }
 
 .link {

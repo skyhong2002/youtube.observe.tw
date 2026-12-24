@@ -32,7 +32,7 @@ export function KeywordProfile({keyword,description,data,meta,notice,tabs,filter
   <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
    <div className="min-w-0 space-y-1">
     <div className="flex flex-wrap items-center gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]"><span className="text-zinc-500">#</span>{keyword}</h1><FollowButton kind="tag" target={keyword}/><KeywordExcludeButton terms={[keyword]} label={keyword}/></div>
-    <p className="text-sm text-zinc-600 dark:text-zinc-400">更新於 {dateTime(meta.updatedAt)} · 台北時間 · <MethodLink/></p>
+    <p className="text-sm text-zinc-600 dark:text-zinc-400">更新於 {dateTime(meta.updatedAt)}<span className="max-sm:hidden"> · 台北時間</span> · <MethodLink><span className="sm:hidden">資料來源</span><span className="hidden sm:inline">本頁的資料來源與計算方式</span></MethodLink></p>
    </div>
    <div className="flex gap-4 text-sm"><Link href="/keywords" className="inline-flex items-center gap-1 text-brand-700 hover:underline dark:text-brand-400">熱門標籤排行 →<LinkPending/></Link></div>
   </header>
@@ -67,7 +67,7 @@ export function KeywordProfile({keyword,description,data,meta,notice,tabs,filter
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
      <h2 className="text-lg font-semibold tracking-tight">符合共同標籤的影片 <span className="text-sm font-normal text-zinc-700 dark:text-zinc-300">{data.total===null?(data.totalStatus==='unavailable'?'總數暫時無法取得':'總數未計算'):`已比對符合 ${count(data.total)} 部`}</span></h2>
      {textSearch&&<Link className="inline-flex min-h-10 min-w-0 items-center text-sm text-brand-700 [overflow-wrap:anywhere] underline-offset-4 hover:underline dark:text-brand-400" href={textSearch}>改用文字搜尋「{keyword}」 →<LinkPending/></Link>}
-     <p className="basis-full text-[13px] leading-5 text-zinc-600 dark:text-zinc-400">僅列出完成標籤比對且符合條件的影片。{textSearch&&'文字搜尋改查標題和說明，不限此標籤。'}{textSearch&&search.q&&search.q!==keyword?'會取代原搜尋文字。':''}</p>
+     <p className="max-sm:sr-only basis-full text-[13px] leading-5 text-zinc-600 dark:text-zinc-400">僅列出完成標籤比對且符合條件的影片。{textSearch&&'文字搜尋改查標題和說明，不限此標籤。'}{textSearch&&search.q&&search.q!==keyword?'會取代原搜尋文字。':''}</p>
     </div>
     {/* A page past the results is not "no matches": the counted total says otherwise. */}
     {!data.rows.length&&data.total!==null&&data.total>0?<p className="rounded-lg border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400" data-keyword-results="page-empty">這一頁沒有可呈現的影片，但目前條件共 {count(data.total)} 部符合；請改看其他頁碼。</p>:<KeywordVideoList rows={data.rows} total={data.total}/>}

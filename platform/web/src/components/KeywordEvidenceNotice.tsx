@@ -49,8 +49,9 @@ export function KeywordEvidenceNotice({coverage,subject,scopeLabel='目前篩選
  // Compact: the plain-language conclusion first; the raw counts and vocabulary version fold away.
  if(compact)return <aside className={`${ui.note} [overflow-wrap:anywhere]`} aria-label="共同標籤比對範圍">
   <p>{explanation}</p>
-  {results&&<p className="mt-1" data-keyword-results={pageEmpty?'page-empty':'listed'}>{results}</p>}
-  <details className="group mt-2 text-xs">
+  {/* The heading beside the list repeats the counted total, so phones hear this line without spending the first screen on it. */}
+  {results&&<p className={'mt-1'+(pageEmpty?'':' max-sm:sr-only')} data-keyword-results={pageEmpty?'page-empty':'listed'}>{results}</p>}
+  <details className="group mt-1 text-xs sm:mt-2">
    <summary className="flex cursor-pointer list-none items-center gap-1 font-medium [&::-webkit-details-marker]:hidden"><span aria-hidden="true" className="text-[10px] transition-transform group-open:rotate-90">▶</span>比對明細</summary>
    <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 tabular-nums [&_dd]:text-right">{metrics.map(([label,value])=><div className="contents" key={label}><dt>{label}</dt><dd>{value===null?'未提供':`${count(value)} 部`}</dd></div>)}</dl>
    <p className="mt-1.5 break-words">{status}</p>

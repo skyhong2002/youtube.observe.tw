@@ -58,7 +58,7 @@ export function LiveSortable({ columns, rows, rowClassName, tableClassName, comp
                 <select className="min-h-11 min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" value={selected}
                     onChange={(event) => event.target.value==="current" ? setSort(null) : choose(event.target.value)}>
                     {columns.filter(item=>item.key!=="rank" || selected==="rank").map(item=>
-                        <option key={item.key} value={item.key}>{item.key==="rank"?"原始名次":item.key==="trend"?"最近取樣增減率":item.label}</option>)}
+                        <option key={item.key} value={item.key}>{item.key==="rank"?"原始名次":item.label}</option>)}
                 </select>
             </label>
             <button type="button" aria-label={"目前"+direction+"，切換排序方向"} className="min-h-11 shrink-0 rounded-full border border-zinc-300 px-3 dark:border-zinc-700"

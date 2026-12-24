@@ -25,7 +25,7 @@ test('citations, distinct videos and invalid references are counted apart; withh
  // A regrouped topic already stores distinct videos in videoCount; its citations come from the events.
  const evidence=[event(1,'甲',[A,B]),event(2,'乙',[B])];
  assert.deepEqual(topicTally({evidence,videoCount:2,grouping:'source-signals'}),{references:3,distinct:2,invalid:0});
- assert.match(board([topic(0,evidence)]),/3 次影片引用.*去重後 2 支/);
+ assert.match(board([topic(0,evidence)]),/採用 .*2 個頻道.*2 支影片.*共 3 次影片引用/);
 });
 
 test('the channel comparison follows channel IDs and never calls an unresolved name absent',()=>{

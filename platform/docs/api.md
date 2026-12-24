@@ -396,9 +396,9 @@ Schema coverage `partial` or `envelope-only` explicitly identifies incomplete fi
 | GET | `/api/v1/editorial/events` | editorial · events | envelope-only |
 | GET | `/api/v1/editorial/events/{id}` | editorial · events · id | envelope-only |
 | GET | `/api/v1/channels/{id}/prompt` | channels · id · prompt | envelope-only |
-| GET | `/api/v1/ai/days/prompt` | ai · days · prompt | envelope-only |
-| GET | `/api/v1/ai/days/{date}/prompt` | ai · days · date · prompt | envelope-only |
-| GET | `/api/v1/ai/days/{date}/{condition}/prompt` | ai · days · date · condition · prompt | envelope-only |
+| GET | `/api/v1/ai/days/prompt` | Daily AI prompt preview from current sources, with the first unmet source condition per channel. Never calls a model. | partial |
+| GET | `/api/v1/ai/days/{date}/prompt` | Daily AI prompt preview from current sources for one day, with the first unmet source condition per channel. Never calls a model. | partial |
+| GET | `/api/v1/ai/days/{date}/{condition}/prompt` | Daily AI prompt preview from current sources for one day and condition, with the first unmet source condition per channel. Never calls a model. | partial |
 | GET | `/api/v1/ai/events/{id}/people` | ai · events · id · people | envelope-only |
 | GET | `/api/v1/ai/events/{id}/wall` | ai · events · id · wall | envelope-only |
 | GET | `/api/v1/ai/events/{id}/history` | ai · events · id · history | envelope-only |
@@ -900,7 +900,7 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 
 ### /api/v1/ai/days/{date}/prompt
 
-Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+Core response fields are specified; nested presentation extensions remain open.
 
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
@@ -908,7 +908,7 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 
 ### /api/v1/ai/days/{date}/{condition}/prompt
 
-Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+Core response fields are specified; nested presentation extensions remain open.
 
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |

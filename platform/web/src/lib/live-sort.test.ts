@@ -78,11 +78,11 @@ test('phone cards lead with the dated last count and same-day peak; samples and 
  const html=current([live],{offset:20,complete:'/live/current?limit=200'});
  const sort=html.match(/<select.*?<\/select>/s)![0];
  assert.deepEqual(Array.from(sort.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['current','todayPeak','trend','allTimePeak','channel','tags','start']);
- assert.match(sort,/value="current" selected="">最後觀測在線.*最近取樣增減率/s);
+ assert.match(sort,/value="current" selected="">最後觀測在線.*取樣增減率/s);
  assert.match(html,/目前高到低，切換排序方向/);
  const [closed,opened]=phone(html).split('<details');
  assert.match(closed!,/原始排名 21.*最後觀測在線.*>300<.*10\/11 18:00.*觀測日峰值.*>400<.*10\/11 當日 · 部分取樣/s);
- assert.doesNotMatch(closed!,/摘要峰值|最近取樣/);
+ assert.doesNotMatch(closed!,/摘要峰值|取樣增減率/);
  assert.match(opened!,/17:55–17:59 · 400 → 350 人（−12\.5%，2 筆）.*摘要峰值.*>310 人.*低於觀測日峰值.*2026-10-11 18:00（台北時間）.*href="\/live\/videos\/test\/trend".*YouTube 原始來源/s);
  assert.doesNotMatch(html,/載入全部直播後排序/);
  assert.match(html,/每 60 秒檢查.*立即.*更新/s);
@@ -134,7 +134,7 @@ test('a sample log that trails the last observation states the gap and never rep
  assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:58:00Z'}),null);
  const html=current([live]),table=html.slice(html.indexOf('<table'));
  assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人。/);
- assert.match(table,/>300<\/strong>.*400 → 350 人.*較最後早 1 分<.*>多 50 人</s);
+ assert.match(table,/>300<\/strong>.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
  assert.match(phone(current([{...live,currentViewers:1350,updatedAt:'2026-10-11T12:04:00Z'}])),/早 2 小時 5 分、少 1,000 人/);
  assert.match(phone(current([{...live,currentViewers:350,updatedAt:'2026-10-11T10:59:00Z'}])),/早 1 小時、人數相同/);
  assert.doesNotMatch(current([{...live,updatedAt:'2026-10-11T09:59:00Z'}]),/較最後早|末筆比最後觀測早/);
@@ -194,6 +194,16 @@ test('the page puts an expired snapshot first, then one control row and the rank
  const failed=await page();
  assert.match(failed,/資料暫時無法讀取.*重新讀取這一頁/s);
  assert.doesNotMatch(failed,/直播觀測清單|目前沒有符合條件/);
+});
+
+test('an empty scoped page offers the checked count of all channels and keeps the search',async t=>{
+ t.mock.method(globalThis,'fetch',async(url:string)=>{const scoped=new URL(url).searchParams.has('or');
+  return Response.json({data:{rows:scoped?[]:[live],total:scoped?0:12,limit:50,offset:0},meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],requestedAt:'2026-10-12T12:00:00Z'}});});
+ const stream=await renderToReadableStream(createElement(AppRouterContext.Provider,{value:router},
+  createElement(ReportPage,{route:{kind:'live',apiPath:'live/current',title:'即時直播觀測',family:'live'} as never,search:{or:'1,2,12,13,14,81',q:'交通'},path:'/live/current'})));
+ await stream.allReady;const html=(await new Response(stream).text()).replace(/<!--.*?-->/g,'');
+ assert.match(html,/「新聞政治頻道」範圍目前有 0 場直播觀測/);
+ assert.match(html,/<a [^>]*bg-brand-700[^>]*href="\/live\/current\?q=%E4%BA%A4%E9%80%9A"[^>]*><span>改看全部頻道<\/span><span[^>]*>已核對 12 場/);
 });
 
 test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{

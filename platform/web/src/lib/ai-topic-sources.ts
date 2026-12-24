@@ -21,6 +21,15 @@ export function topicTally(topic:Pick<TopicRow,"evidence"|"videoCount"|"grouping
     return topic.grouping?{...tally,distinct:topic.videoCount}:{...tally,references:topic.videoCount};
 }
 
+/** Channels and distinct videos the topics cite together. A video cited by two topics is one video. */
+export function adoptedSources(topics:TopicRow[]):{channels:number;videos:number|null}{
+    const evidence=topics.flatMap(t=>t.evidence);
+    return {
+        channels:new Set(evidence.map(e=>e.channelId)).size,
+        videos:topics.length===1?topicTally(topics[0]!).distinct:citationTally(evidence).distinct,
+    };
+}
+
 export interface ChannelCoverage {
     channelId:number;title:string;avatar:EventEvidence["channelAvatar"];
     topics:{id:string;index:number;title:string;references:number}[];

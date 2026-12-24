@@ -171,7 +171,7 @@ export function PeopleView({data, meta, search, pictures, portrait, window}: {wi
         <Heading title={profile ? <span className="flex items-center gap-3">
             <PersonAvatar name={data.name} src={portrait?.image ?? undefined} size={48}/>{data.name}
         </span> : "人物動向"} meta={meta}
-            lead={<span className="max-sm:hidden">{profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"}</span>}/>
+            lead={profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"} phoneLead={false}/>
         <DataNotice meta={meta}/>
         <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <RangePicker path={path} search={search} days={data.coverage.days} date={data.coverage.to}/>

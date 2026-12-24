@@ -9,6 +9,6 @@ export function WindowNotice({path,original,coverage}:{path:string;original?:Peo
         <span><strong>歷史資料 · 比預設迄日早 {lag} 天</strong><br/>
             預設期間沒有分析<span className={path==="/people"?"max-sm:sr-only":undefined}>，顯示已核對的 {coverage.from} 至 {coverage.to}</span></span>
         <Link prefetch={false} className={ui.link+' inline-flex min-h-11 items-center'}
-            href={path+'?date='+original.to+'&days='+original.days} title={"預設期間沒有分析，查看原期間 "+original.from+" 至 "+original.to}>查看原期間<span className="max-sm:sr-only"> {original.from} 至 {original.to}</span> →</Link>
+            href={path+'?date='+original.to+'&days='+original.days} title={"預設期間沒有分析，查看原期間 "+original.from+" 至 "+original.to}><span>查看原期間<span className="max-sm:sr-only"> {original.from} 至 {original.to}</span> →</span></Link>
     </aside>;
 }

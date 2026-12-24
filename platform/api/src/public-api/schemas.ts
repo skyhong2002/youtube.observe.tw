@@ -42,7 +42,27 @@ const launchSample=object({
  minAgeSeconds:{...count,description:'Inclusive lower age bound at local midnight.'},
  maxAgeSeconds:{...count,description:'Exclusive upper age bound at the next midnight.'},views:count,
 });
+/** Shared by the three daily prompt preview routes; the prompt's output contract itself stays open. */
+const promptSteps=enumString('period','data_type','producer','active','condition','source_limit','title','unique_title','payload','events','event_name','event_unique','event_description','event_video_ids','event_videos');
+const promptSourceCheck=object({
+ channelId:{type:'integer',minimum:1},title:nullableString,included:bool,
+ passed:{...array(promptSteps),description:'Conditions that hold, in checking order, up to the first that does not. Later conditions are not evaluated.'},
+ failed:{anyOf:[promptSteps,{type:'null'}],description:'First condition that does not hold. Null when included, or when records changed while the preview was being read.'},
+ records:{anyOf:[object({period:count,dataType:count,producer:count,active:count,dataTypes:array(str)}),{type:'null'}],description:'Records left after each condition: exact period, data type, system (CLI) producer, not deleted. Other producers are counted, never named.'},
+ conditionTags:{type:['array','null'],items:{type:'integer'},description:'Channel category IDs. Null for condition all or without a category record.'},
+ events:{anyOf:[object({total:count,named:count,unique:count,described:count,validVideoIds:count,qualified:count,maxVideos:count}),{type:'null'}],description:'Events left after each condition; maxVideos is the most videos cited by one event with valid IDs. Null when the summary was not read or cannot be parsed.'},
+});
 export const SCHEMAS:Record<string,Schema>={
+ DailyPromptPreview:object({
+  title:str,promptVersion:str,prompt:str,schema:{type:'object',additionalProperties:true},sourceCount:count,sourceLimit:{type:'integer',minimum:1},omitted:count,
+  bounds:object({min:count,max:count}),blocked:nullableString,period:object({from:time,to:time}),
+  media:array(object({channelId:{type:'integer'},title:str,sourcePk:str,videoCount:count,events:array(object({event:str,description:str,videoCount:count,keywords:array(str)}))})),
+  omittedMedia:array(object({channelId:{type:'integer'},title:nullableString,sourcePk:str,reason:enumString('missing_title','duplicate_title','invalid_result','no_qualifying_events')})),
+  sourceChecks:{...object({status:enumString('complete','unavailable'),truncated:{...bool,description:'More channels had records than are listed; an absent channel is then unknown.'},
+   required:object({dataType:str,producer:str,condition:str,sourceLimit:{type:'integer',minimum:1},minimumVideos:{type:'integer',minimum:1}}),channels:array(promptSourceCheck)}),
+   description:'Single-day previews only. Why each channel with a summary for the day is or is not in the prompt. With status complete and truncated false, an absent channel has no summary for exactly that day.'},
+  updatedAt:nullableTime,notes:array(str),
+ },['title','promptVersion','prompt','schema','sourceCount','sourceLimit','omitted','bounds','blocked','period','media','omittedMedia','updatedAt','notes']),
  VideoLaunch:object({
   id:str,kind:enumString('short','long','broadcast','unknown'),start:nullableTime,minimum:count,scanned:count,
   eligible:count,truncated:bool,reason:{enum:['deleted','unknown','missing-start','upcoming',null]},

@@ -92,6 +92,10 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
     });
     it('paginates selected channels and escapes search wildcards', async () => { const r = await app.inject('/api/v1/videos?channelIds=990001,990002&limit=2&offset=1'); expect(r.statusCode).toBe(200); expect(r.json().data.total).toBe(4); expect(r.json().data.rows.length).toBe(2); const s = await app.inject('/api/v1/channels?q=%25'); expect(s.statusCode).toBe(200); expect(s.json().data.rows).toEqual([]); });
     it('AI evidence has complete refs and source ids', async () => { const r = await app.inject('/api/v1/ai/days?pk=990001'); expect(r.statusCode).toBe(200); const d = r.json().data; expect(d.rawVideoRows).toBe(4); expect(d.sourceChannels).toBe(2); expect(d.rows[0].videoCount).toBe(3); expect(d.rows[0].evidence[0].source.id).toBe(990001); expect(Date.parse(r.json().meta.updatedAt)).toBe(Date.parse('2026-10-11T10:00:00.000Z')); });
+    it('prompt preview names the producer as the first unmet condition of both cited synthetic channels', async () => {
+        const r = await app.inject('/api/v1/ai/days/2026-10-11/prompt'); expect(r.statusCode, r.body).toBe(200);
+        for (const id of [990001, 990002]) expect(r.json().data.sourceChecks.channels.find((c: { channelId: number }) => c.channelId === id)).toMatchObject({ included: false, passed: ['period', 'data_type'], failed: 'producer', records: { period: 1, dataType: 1, producer: 0 } });
+    });
     it('daily-backed event does not require separate generated analysis', async () => { const r = await app.inject('/api/v1/ai/events/990001?event=' + encodeURIComponent('合成：城市交通議題')); expect(r.statusCode).toBe(200); expect(r.json().data.videos.length).toBe(3); });
     it('category aggregate computes median and totals', async () => {
         const r = await app.inject('/api/v1/tags?min=0');

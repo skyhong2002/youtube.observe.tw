@@ -641,7 +641,7 @@ test("a prior group interval needs every group and every day to establish emptin
         const series=["甲","乙"].map(name=>({name,unit:"次",points:times.map(time=>({time,value:null}))}));
         return {data:{...report,series},coverage:{from,to,startBoundary:"exclusive",metric:"total_views",requestedDays:days}};
     });
-    assert.match(await render("/groups/main/trends"),/已核對 2026-09-12 至 2026-10-11，2 組 × 30 天，七日趨勢有值 0 筆。.*試查群組趨勢（尚未查詢）.*2026-08-13 至 2026-09-11/s);
+    assert.match(await render("/groups/main/trends"),/已核對 2026-09-12 至 2026-10-11，2 組 × 30 天，七日趨勢有值 0 筆。.*<details[^>]*><summary[^>]*>試查其他期間（未確認有資料）.*試查群組趨勢（尚未查詢）.*2026-08-13 至 2026-09-11/s);
     const partial=await render("/groups/partial/trends");
     assert.match(partial,/2026-09-12 至 2026-10-11 回傳 58 筆，日期或序列不完整，無法確認整段是否有值。.*重新查詢群組趨勢/s);
     assert.doesNotMatch(partial,/七日趨勢有值 0 筆|2026-08-13/);
@@ -693,7 +693,7 @@ test("only a complete empty group ranking offers a new unchecked range",async t=
         return {data:{...report,rows,total:2},coverage:{from,to:"2026-10-11",startBoundary:"exclusive",requestedDays:days}};
     });
     const html=await render("/groups/main/ranking");
-    assert.match(html,/已核對 2026-09-12 至 2026-10-11，30 天共 2 組，排行有值 0 組。.*試查群組排行（尚未查詢）.*2026-08-13 至 2026-09-11/s);
+    assert.match(html,/已核對 2026-09-12 至 2026-10-11，30 天共 2 組，排行有值 0 組。.*<details[^>]*><summary[^>]*>試查其他期間（未確認有資料）.*試查群組排行（尚未查詢）.*2026-08-13 至 2026-09-11/s);
     const partial=await render("/groups/partial/ranking");
     assert.match(partial,/回傳 1 \/ 2 組，無法確認整段是否有值。.*重新查詢群組排行/s);
     assert.doesNotMatch(partial,/排行有值 0 組|2026-08-13/);

@@ -15,11 +15,11 @@ import {StatusCard,statusSecondary} from './StatusCard';
 /** tag.observe.tw page head: the title, then one line with the update time and the link
  * to 本頁的資料來源與計算方式; descriptions and method notes live in that block (ReportMethod). */
 /** `updatedLabel` names what the time is when it is not an observation, e.g. a hand-maintained list's last edit. */
-export function Heading({title,eyebrow,meta,method=true,lead,updatedLabel='更新於'}:{title:React.ReactNode;eyebrow?:string;meta?:ReportMeta;method?:boolean;lead?:React.ReactNode;updatedLabel?:string}){
+export function Heading({title,eyebrow,meta,method=true,lead,phoneLead=true,updatedLabel='更新於'}:{title:React.ReactNode;eyebrow?:string;meta?:ReportMeta;method?:boolean;lead?:React.ReactNode;/** false drops the lead on phones, gap included. */phoneLead?:boolean;updatedLabel?:string}){
  // A report without a recorded update time shows no 「更新於 未記錄」: a missing stamp is not a state.
  const updated=meta?.updatedAt?dateTime(meta.updatedAt):null;
  return <header className="mb-1.5 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-1.5 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-0.5 sm:space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] sm:gap-x-3 sm:gap-y-1 sm:text-sm text-zinc-600 dark:text-zinc-400">
-    {lead&&<span className="min-w-0 wrap-anywhere">{lead}</span>}
+    {lead&&<span className={"min-w-0 wrap-anywhere"+(phoneLead?"":" max-sm:hidden")}>{lead}</span>}
     {updated&&<span>{updatedLabel} {updated}（台北時間）</span>}
     {method&&<MethodLink className="inline-flex min-h-6 items-center"><span className="sm:hidden">資料來源</span><span className="hidden sm:inline">本頁的資料來源與計算方式</span></MethodLink>}</p>}</div></header>;
 }
@@ -44,7 +44,8 @@ export function Unavailable({status,title,capacity,rangeHref,path,search}:{path?
   </Suspense>}
  </StatusCard></>;
 }
-export function Empty({title='這個範圍尚無資料',description='請調整日期或篩選條件。未收錄不代表來源沒有發布內容。'}:{title?:string;description?:string}){return <section className="my-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-6 text-center dark:bg-zinc-900/60 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"><h2 className="text-base font-medium text-zinc-800 dark:text-zinc-200">{title}</h2><p className="mx-auto mt-2 max-w-lg text-pretty leading-relaxed">{description}</p></section>;}
+/** The default names no control: a caller whose page has filters says so itself. */
+export function Empty({title='這個範圍尚無資料',description='未收錄不代表來源沒有發布內容。'}:{title?:string;description?:string}){return <section className="my-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-6 text-center dark:bg-zinc-900/60 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400"><h2 className="text-base font-medium text-zinc-800 dark:text-zinc-200">{title}</h2><p className="mx-auto mt-2 max-w-lg text-pretty leading-relaxed">{description}</p></section>;}
 export function Metric({label,value,unit,detail}:{label:string;value:React.ReactNode;unit?:string;detail?:string}){return <div className="rounded-xl border border-zinc-300 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900"><div className="text-xs text-zinc-600 dark:text-zinc-400">{label}</div><div className={`mt-1 [overflow-wrap:anywhere] font-semibold tabular-nums leading-tight ${typeof value==='string'&&(value.length>10||/^\d{4}[-/]\d{2}/.test(value))?'text-base':'text-xl'}`}>{value}{unit&&<span className="ml-1 text-sm font-normal text-zinc-500">{unit}</span>}</div>{detail&&<div className="mt-1 text-[13px] leading-snug text-zinc-600 dark:text-zinc-400">{detail}</div>}</div>;}
 export function SectionHeading({title,href,label='查看全部 →'}:{title:string;href?:string;label?:string}){return <div className="mb-3 mt-6 flex flex-wrap items-end justify-between gap-3"><h2 className="scroll-mt-20 text-base font-semibold">{title}</h2>{href&&<Link className={'text-sm '+ui.link} href={href} prefetch={reportLinkPrefetch(href)}>{label}</Link>}</div>;}
 const reportMenus:Record<string,string>={

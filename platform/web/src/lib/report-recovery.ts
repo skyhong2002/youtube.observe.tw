@@ -25,25 +25,55 @@ function followUpTime(budget:number) {
         return left>=500 ? left : 0;
     };
 }
-async function probe(read:ReadApi,path:string,search:Search,budget=RECOVERY_BUDGET_MS) {
+/** Null is a timeout, undefined any other failure. Neither says anything about the data. */
+async function readWithin<T>(read:ReadApi,path:string,search:Search,budget:number) {
     let timer:ReturnType<typeof setTimeout>|undefined;
     try {
         const result=await Promise.race([
-            read<ReportData>(path,search,{optional:true}),
+            read<T>(path,search,{optional:true}),
             new Promise<null>(resolve=>{timer=setTimeout(resolve,budget,null);}),
         ]);
         if (result===null || (!result.ok && (result.status===408 || result.status===504))) return null;
-        if (!result.ok) return;
-        const {data,meta}=result.response;
+        if (result.ok) return result.response;
+    } catch {
+        // Optional evidence must never take down the original report.
+    } finally { clearTimeout(timer); }
+}
+async function probe(read:ReadApi,path:string,search:Search,budget=RECOVERY_BUDGET_MS) {
+    const response=await readWithin<ReportData>(read,path,search,budget);
+    if (!response) return response;
+    try {
+        const {data,meta}=response;
         if (!meta?.coverage || !Array.isArray(data?.rows) || !Array.isArray(data.columns) ||
             !Number.isSafeInteger(data.total) || data.total<data.rows.length || (data.offset!==0 && search.offset===undefined) ||
             data.rows.some(row=>!row) || data.sections?.some(s=>!Array.isArray(s.rows) || s.rows.some(row=>!row)) ||
             data.series?.some(s=>!Array.isArray(s.points) || s.points.some(p=>!p)) ||
             data.filters?.some(f=>!f) || data.metrics?.some(m=>!m)) return;
-        return result.response;
+        return response;
     } catch {
-        // Optional evidence must never take down the original report.
-    } finally { clearTimeout(timer); }
+        // A malformed payload is no evidence either.
+    }
+}
+
+/** One condition dropped from an empty list. `count` stays undefined when it could not be checked. */
+export type Relaxation = {label:string; drop:Search; count?:number};
+export const MAX_RELAXATIONS=3;
+/** Counts what each single change would list. The reads run in parallel under one deadline. */
+export async function relaxedCounts(read:ReadApi,apiPath:string,search:Search,changes:Relaxation[],budget=RECOVERY_BUDGET_MS) {
+    return Promise.all(changes.slice(0,MAX_RELAXATIONS).map(async change=>{
+        const found=await readWithin<{rows?:unknown;total?:unknown}>(read,apiPath,
+            {...search,...change.drop,offset:undefined,limit:"1"},budget);
+        const {rows,total}=found?.data ?? {};
+        const valid=Array.isArray(rows) && typeof total==="number" && Number.isSafeInteger(total) &&
+            total>=rows.length && (total===0)===(rows.length===0);
+        return {...change,count:valid?total:undefined};
+    }));
+}
+
+/** Whether a sibling list has anything to show; undefined when that could not be checked. */
+export async function hasRows(read:ReadApi,apiPath:string,search:Search,budget=RECOVERY_BUDGET_MS) {
+    const rows=(await readWithin<{rows?:unknown}>(read,apiPath,{...search,limit:"1"},budget))?.data?.rows;
+    return Array.isArray(rows) ? rows.length>0 : undefined;
 }
 
 // The two top-31 sets can differ. Never sort the difference matrix locally or
@@ -197,23 +227,28 @@ export async function otherLive(read:ReadApi,path:string,search:Search,coverage:
     };
 }
 
-type RangeCheck = {note:string; evidence?:string; empty?:boolean};
+type RangeCheck = {note:string; evidence?:string; empty?:boolean; date?:string};
 // Series cover every day, independently of the detail table's page size.
 // A single in-range point can confirm a value. For absence require every
 // expected series, the entire calendar axis and explicit nulls throughout.
-function trendCheck(data:ReportData,from:string,to:string,days:number,expected:ReportData["series"]):RangeCheck {
+// The evidence is the latest value, or the one nearest to `around` when given.
+function trendCheck(data:ReportData,from:string,to:string,days:number,expected:ReportData["series"],
+    around?:{from:string;to:string}):RangeCheck {
     const series=data.series, range=period(from,to);
     const same=(s:NonNullable<ReportData["series"]>[number])=>expected?.some(e=>e.name===s.name && e.unit===s.unit);
     const points=series?.filter(same).flatMap(s=>s.points.flatMap(p=>
         day(p.time) && p.time>=from && p.time<=to && finite(p.value)
             ? [{date:p.time,value:p.value,name:s.name,unit:s.unit}] : [])) ?? [];
-    const latest=points.reduce<typeof points[number]|undefined>((a,b)=>!a || b.date>a.date?b:a,undefined);
+    const gap=(date:string)=>!around ? 0 : date<around.from ? Date.parse(around.from)-Date.parse(date)
+        : Math.max(0,Date.parse(date)-Date.parse(around.to));
+    const latest=points.reduce<typeof points[number]|undefined>((a,b)=>
+        !a || gap(b.date)<gap(a.date) || (gap(b.date)===gap(a.date) && b.date>a.date)?b:a,undefined);
     const complete=series?.length && expected?.length===series.length && series.every((s,i)=>
         s.name===expected[i].name && s.unit===expected[i].unit && s.points.length===days &&
         s.points.every((p,i)=>p.time===shift(from,i) && (p.value===null || finite(p.value))));
     if (latest) {
         const known=new Set(points.map(p=>p.date)).size;
-        return {note:`${complete?"已核對":"部分回傳"} ${range}，${known} 天有值，共 ${count(points.length)} 筆七日趨勢值。`,
+        return {note:`${complete?"已核對":"部分回傳"} ${range}，${known} 天有值，共 ${count(points.length)} 筆七日趨勢值。`,date:latest.date,
             evidence:`${latest.date} 有七日趨勢值 · ${latest.name} ${count(latest.value)} ${latest.unit}`};
     }
     if (complete && series) {
@@ -265,6 +300,32 @@ export async function otherGroup(read:ReadApi,path:string,search:Search,coverage
     return {range,href,...check};
 }
 
+/** /tags/compare: values are missing only where the exact category scope has no daily cache, whatever the
+ * terms. One read checks nearby dates (at most 90 days, the API's cap); a second drops the categories. */
+export async function otherComparison(read:ReadApi,path:string,search:Search,data:ReportData,today?:string) {
+    const points=data.series?.[0]?.points, first=points?.[0]?.time, last=points?.at(-1)?.time;
+    if (!points || !day(first) || !day(last)) return;
+    const n=points.length, from=shift(first,-30)!;
+    // Later dates join the same read only up to today and only while it stays within the cap.
+    const later=day(today) && today>last ? Math.min(30,60-n,(Date.parse(today)-Date.parse(last))/86400000) : 0;
+    const to=n>60 ? shift(first,-1)! : shift(last,Math.max(0,later))!;
+    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+    const scoped=["tagid","or","not"].some(key=>[search[key]].flat().some(Boolean));
+    const check=async(query:Search,start:string,end:string,length:number)=>{
+        const found=await probe(read,path.slice(1),{...rangeQuery(query,start,end),limit:"1"});
+        return found ? trendCheck(found.data,start,end,length,data.series,{from:first,to:last}) : {note:unconfirmed(found,period(start,end))};
+    };
+    const all={...search,tagid:undefined,or:undefined,not:undefined};
+    const [near,wide]=await Promise.all([check(search,from,to,days),scoped?check(all,first,last,n):undefined]);
+    const alternative=(result:RangeCheck,query:Search,start:string,end:string):Alternative=>
+        ({...result,range:period(start,end),href:result.empty?"":path+queryString(rangeQuery(query,start,end))});
+    return {
+        // Keep the reader's period length and end it on the verified date.
+        dates:near.date ? alternative(near,search,shift(near.date,1-n)!,near.date) : alternative(near,search,from,to),
+        scope:wide && alternative(wide,all,first,last),
+    };
+}
+
 type CityCheck = {city:string;type:string;from:string;to:string;days:number;budget:number} &
     ({person:string;unit?:string} | {expected:ReportData["series"]});
 async function cityCheck(read:ReadApi,search:Search,check:CityCheck):Promise<RangeCheck> {
@@ -297,7 +358,8 @@ export async function otherCity(read:ReadApi,city:string,search:Search,data:Repo
     return {from,to,...check};
 }
 
-export type CandidateAlternative=Alternative & {checkedDate?:string; city?:boolean};
+/** `miss` sums up in one sentence what was fully checked and had no value. */
+export type CandidateAlternative=Alternative & {checkedDate?:string; city?:boolean; miss?:string};
 export async function otherCandidate(read:ReadApi,path:string,search:Search,data:ReportData,
     budget=RECOVERY_BUDGET_MS):Promise<CandidateAlternative|undefined> {
     const person=path.replace(/\/days\/\d{4}-\d{2}-\d{2}$/,"");
@@ -329,7 +391,8 @@ export async function otherCandidate(read:ReadApi,path:string,search:Search,data
         return {range:actual,href:actual===week?"":href,note:unconfirmed(found,actual)};
     const checked=actual===date ? note+"與本頁同日，未另查其他單日報表。"
         : `已核對${anchor} ${actual}，單日與 ${shift(actual,-6)} 至 ${actual} 七日量均無值，來源影片 0 部。`;
-    const result={range:actual,href:"",note:checked,checkedDate:actual};
+    const result:CandidateAlternative={range:actual,href:"",note:checked,checkedDate:actual,
+        miss:actual===date?undefined:`已核對 ${shift(actual,-6)} 至 ${actual}，此人的單日與七日觀測有值 0 筆。`};
     const from=shift(date,-29), left=remaining();
     if (!left || !from || found.meta.coverage.candidateInConfiguration===false ||
         (actual===date && found.meta.coverage.candidateInConfiguration!==true)) return result;
@@ -341,7 +404,8 @@ export async function otherCandidate(read:ReadApi,path:string,search:Search,data
     const earlier=shift(from,-30), end=shift(from,-1);
     if (check.empty && earlier && end)
         return {...result,city:true,range:period(earlier,end),href:cityWindow(city,query,earlier,end),
-            note:checked+`已核對 ${period(from,date)} 的縣市趨勢，此人 30 天都缺少七日觀測值。`,unchecked:true};
-    return {...result,city:true,range:period(from,date),href:cityWindow(city,query,from,date),
+            note:checked+`已核對 ${period(from,date)} 的縣市趨勢，此人 30 天都缺少七日觀測值。`,
+            miss:`已核對 ${period(from,date)}，此人 30 天的七日觀測有值 0 筆。`,unchecked:true};
+    return {...result,city:true,miss:undefined,range:period(from,date),href:cityWindow(city,query,from,date),
         note:checked+check.note,evidence:check.evidence};
 }

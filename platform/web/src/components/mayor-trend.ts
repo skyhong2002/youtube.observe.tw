@@ -58,16 +58,23 @@ export function sharedDays(a:string,b:string){
  const gap=Math.abs(Date.parse(a)-Date.parse(b))/86400000;
  return Number.isFinite(gap)?Math.max(0,7-gap):0;
 }
-export type Reading={name:string;code:string;color:string;raw:number|null;share:number|null;change:number|null;peak:{index:number;value:number}|null};
+export type Reading={name:string;code:string;color:string;raw:number|null;share:number|null;change:number|null;/** The highest value and every date index that reaches it, first date first. */
+ peak:{index:number;value:number;days:number[]}|null};
 /** One row per listed candidate, in list order. A change needs a value on both dates. */
 export function readings(series:readonly TrendSeries[],view:View,selected:number,baseline:number|null):Reading[]{
  return series.map((s,i)=>{
   const now=at(s[view],selected),before=at(s[view],baseline);
   let peak:Reading['peak']=null;
-  s[view].forEach((p,index)=>{if(finite(p.value)&&(!peak||p.value>peak.value))peak={index,value:p.value};});
+  s[view].forEach((p,index)=>{
+   if(!finite(p.value))return;
+   if(!peak||p.value>peak.value+1e-9)peak={index,value:p.value,days:[index]};
+   else if(Math.abs(p.value-peak.value)<=1e-9)peak.days.push(index);
+  });
   return {name:s.name,code:trendCode(i),color:s.color,raw:at(s.raw,selected),share:at(s.share,selected),change:now===null||before===null?null:now-before,peak};
  });
 }
+/** Where the peak button leads: the next tied date after the selected one, then round to the first. */
+export const nextPeakDay=(peak:NonNullable<Reading['peak']>,selected:number)=>peak.days.find(day=>day>selected)??peak.index;
 export function changeText(change:number|null,view:View){
  if(change===null)return '—';
  const text=view==='share'?shareNumber(Math.abs(change)):compact(Math.abs(change));

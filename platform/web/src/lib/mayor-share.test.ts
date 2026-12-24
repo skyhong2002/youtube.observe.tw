@@ -163,8 +163,8 @@ test('a checked 56-day miss leads with 30 untouched dates, then the four new dat
   {type:'tags_video',view:'share',limit:'8',from:'2026-06-17',to:'2026-07-16'},
   {type:'tags_video',view:'share',limit:'8',from:'2026-07-13',to:'2026-10-10'},
  ]);
- assert.match(html,/已核對 56 天.*尚未確認其他期間有資料。.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
- assert.doesNotMatch(html,/重新查詢|有七日趨勢值|bg-brand-700/);
+ assert.match(html,/font-medium">已核對 56 天.*<details[^>]*><summary[^>]*>試查其他期間（未確認有資料）.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
+ assert.doesNotMatch(html,/重新查詢|有七日趨勢值|bg-brand-700|尚未確認其他期間|<details[^>]* open/);
  const form=renderToStaticMarkup(createElement(MayorSwitcher,{...props,from:search.from,to:search.to}));
  assert.match(form,/自訂日期範圍.*name="type" value="tags_video".*name="view" value="share".*value="2026-09-11".*value="2026-10-10"/s);
  for(const evidence of [undefined,'甲 0 影片引用']){

@@ -15,7 +15,7 @@ const COLUMNS:LiveSortColumn[]=[
     {key:'rank',label:'直播',className:table.leadHead,hint:'依最後觀測在線的原始名次'},
     {key:'current',label:'最後觀測在線',numeric:true,className:'number',hint:'下方為該筆觀測的台北時間'},
     {key:'todayPeak',label:'觀測日峰值',numeric:true,className:'number',hint:'最後在線、當日取樣與每日紀錄的最大值'},
-    {key:'trend',label:'最近取樣',hint:'另一份取樣日誌，末筆可能早於最後觀測；依走勢起訖的增減比例排序'},
+    {key:'trend',label:'取樣增減率',numeric:true,className:'number',hint:'當日取樣日誌首筆到末筆的增減比例，末筆可能早於最後觀測'},
     {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number',hint:'另一份直播摘要，更新時間不同'},
     {key:'channel',label:'頻道',text:true},
     {key:'tags',label:'頻道分類',text:true},
@@ -37,12 +37,18 @@ export function peakDate(row:LiveRow,asOf:string) {
     // A larger value can only come from the requested day's log, even outside the latest 24 samples.
     return taipeiCalendarDate(row.trend.at(-1)?.time ?? asOf);
 }
+/** The change from the first to the last sample; null with fewer than two samples or a zero start. */
+export function sampleChange(row:Pick<LiveRow,'trend'>) {
+    if(row.trend.length<2||!row.trend[0]!.value)return null;
+    const start=row.trend[0]!.value,change=(row.trend.at(-1)!.value-start)/start*100;
+    return (change>0?'+':change<0?'−':'')+Math.abs(change).toFixed(1)+'%';
+}
 function SampleRange({row}:{row:LiveRow}) {
     if(!row.trend.length)return <>尚無當日取樣</>;
     const start=row.trend[0]!,end=row.trend.at(-1)!;
     if(row.trend.length===1)return <>{clockTime(start.time)} · {count(start.value)} 人（僅 1 筆）</>;
-    const change=start.value>0?(end.value-start.value)/start.value*100:null;
-    return <>{clockTime(start.time)}–{clockTime(end.time)} · {count(start.value)} → {count(end.value)} 人（{change!==null && (change>0?'+':change<0?'−':'')+Math.abs(change).toFixed(1)+'%，'}{row.trend.length} 筆）</>;
+    const change=sampleChange(row);
+    return <>{clockTime(start.time)}–{clockTime(end.time)} · {count(start.value)} → {count(end.value)} 人（{change && change+'，'}{row.trend.length} 筆）</>;
 }
 /** How the sample log's last reading trails the last observation. The two come from separate records,
  * so the gap is stated rather than joined; null when either time is unknown or the log is not behind. */
@@ -122,18 +128,20 @@ function PhoneLinks({row}:{row:LiveRow}) {
         {source && <a className={'inline-flex min-h-10 items-center text-brand-700 dark:text-brand-400 '+link} href={source} target="_blank" rel="noopener noreferrer">YouTube 原始來源 ↗</a>}
     </p>;
 }
-/** The sample log in its own column: its span and readings, then how it trails the last observation. */
+/** The sample log in its own column: the change the column sorts by, then its span and lag on demand. */
 function DesktopSamples({row}:{row:LiveRow}) {
     if(!row.trend.length)return <>—</>;
-    const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row);
-    return <span className="inline-flex flex-col items-start" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}>
-        <span className="inline-flex items-center gap-1">
-            <Trend row={row} className="h-4 w-6"/>
-            <small className={quiet+' leading-4 tabular-nums'}>{clockTime(start.time)}{row.trend.length>1&&'–'+clockTime(end.time)}</small>
-        </span>
-        <small className="text-xs leading-4 tabular-nums">{count(start.value)}{row.trend.length>1&&' → '+count(end.value)} 人</small>
-        {gap && <small className={quiet+' leading-4 tabular-nums'}><span className="block">較最後早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></small>}
-    </span>;
+    const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row),single=row.trend.length===1;
+    return <>
+        <span className="inline-flex items-center justify-end gap-1.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}><Trend row={row} className="h-4 w-8"/>
+            <span className="text-base font-medium tabular-nums">{sampleChange(row)??(single?'僅 1 筆':'無法計算')}</span></span>
+        <details className="group/samples">
+            <summary className={'flex min-h-6 cursor-pointer list-none items-center justify-end gap-1 leading-4 tabular-nums [&::-webkit-details-marker]:hidden '+quiet}>
+                {count(start.value)}{!single&&' → '+count(end.value)} 人<span className="sr-only">，查看取樣時間</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
+            <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)} · {row.trend.length} 筆</span>
+                {gap&&<><span className="block">末筆較最後觀測早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></>}</small>
+        </details>
+    </>;
 }
 function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
     const start=startOf(row);
@@ -150,7 +158,7 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
             <small className={'block '+quiet}>{row.updatedAt?<time dateTime={row.updatedAt} title={dateTime(row.updatedAt)}>{shortDateTime(row.updatedAt)}</time>:'時間未記錄'}</small></td>
         <td className="number"><b className="text-base font-medium">{count(row.todayPeak)}</b>
             <small className={'block '+quiet}>{peakLabel(peakDate(row,asOf))}{row.partialLogEvidence&&' · 部分取樣'}</small></td>
-        <td><DesktopSamples row={row}/></td>
+        <td className="number"><DesktopSamples row={row}/></td>
         <td className="number"><span className="text-zinc-700 dark:text-zinc-300">{count(row.allTimePeak)}</span>
             {summaryPeakLower(row)&&<small className={'block leading-4 '+quiet} title="摘要另行更新，比較同一天請用觀測日峰值"><span className="block">低於日峰值</span><span className="block">另次更新</span></small>}</td>
         <td><Channel row={row} className={table.clip.replace('max-w-xs','max-w-36')}/></td>
@@ -161,7 +169,7 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
 
 /** Latest live observations. The count to cite, its time and the same-day peak lead every row; on phones,
  * samples, the separately refreshed summary peak and sources open on demand, or surface when they are the sort. */
-export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];offset?:number;total:number|null;complete?:string;asOf:string}) {
+export function LiveCurrent({rows,offset=0,total,complete,asOf,empty}:{rows:LiveRow[];offset?:number;total:number|null;complete?:string;asOf:string;empty?:ReactNode}) {
     return <>
         <div className="mb-1 flex flex-wrap items-center gap-x-2 sm:mb-3">
             <details className="group/sum min-w-0 text-[13px] text-zinc-700 open:basis-full sm:text-sm dark:text-zinc-300">
@@ -174,7 +182,7 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];
                 <dl className="mb-2 space-y-1.5 rounded-lg bg-zinc-50 p-3 text-[13px] leading-normal dark:bg-zinc-900">
                     <Fact label="合計">只加總目前列出的 {count(rows.length)} 場，同一觀眾可能重複計入。</Fact>
                     <Fact label="觀測日峰值">最後在線、當日取樣與每日紀錄的最大值。比較同一天請用這一欄。</Fact>
-                    <Fact label="最近取樣">另一份當日取樣日誌。末筆較早時，列出與最後觀測相差的時間和人數。</Fact>
+                    <Fact label="取樣增減率">當日取樣日誌首筆到末筆的增減比例。末筆較早時，明細列出與最後觀測相差的時間和人數。</Fact>
                     <Fact label="摘要峰值">來自另一份直播摘要，更新時間不同，可能較低。</Fact>
                 </dl>
             </details>
@@ -188,7 +196,7 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];
                 values:{rank,current:row.currentViewers,todayPeak:row.todayPeak,trend:trendChange(row),allTimePeak:row.allTimePeak,channel:row.channelTitle||null,tags:row.tags.map(tag=>tag.name).join('、')||null,start:start?Date.parse(start):null},
                 card:<PhoneCard row={row} rank={rank} asOf={asOf}/>,
                 evidence:{
-                    trend:<>最近取樣 <SampleRange row={row}/><SampleNote row={row}/></>,
+                    trend:<>取樣增減率 <strong>{sampleChange(row)??'無法計算'}</strong><br/><SampleRange row={row}/><SampleNote row={row}/></>,
                     allTimePeak:<>摘要峰值 <strong>{count(row.allTimePeak)}</strong>{row.allTimePeak!=null&&' 人'}<SummaryPeakNote row={row}/></>,
                     tags:<>頻道分類 <Tags row={row} className={link}/></>,
                     start:<>{startLabel(row)} <StartValue row={row}/></>,
@@ -200,6 +208,6 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf}:{rows:LiveRow[];
                 },
                 cells:<DesktopCells row={row} rank={rank} asOf={asOf}/>,
             };
-        })}/> : !offset && <Empty title="目前沒有符合條件的直播觀測" description="直播名單依最近取得的資料顯示；沒有觀測結果不代表 YouTube 上沒有直播。"/>}
+        })}/> : !offset && (empty ?? <Empty title="目前沒有符合條件的直播觀測" description="直播名單依最近取得的資料顯示；沒有觀測結果不代表 YouTube 上沒有直播。"/>)}
     </>;
 }

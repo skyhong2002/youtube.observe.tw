@@ -15,7 +15,7 @@ import {count} from "@/lib/format";
 import {readAiReportPages} from "@/lib/ai-hours-pages";
 import {pageHref} from "@/lib/ai-hours-board";
 import {AiDateEmpty} from "@/components/ai/AiDateControls";
-import {aiPeriodsTitle,periodStats,periodTopics,rangeDays,recentMonths,type PeriodTopic} from "@/lib/ai-periods-board";
+import {aiPeriodsTitle,periodStats,periodTopics,rangeDays,periodMonths,type PeriodTopic} from "@/lib/ai-periods-board";
 /** The site filter box (Filters.tsx), without its outer margin inside this stacked column. */
 const FORM=ui.form.replace("my-4 ","");
 
@@ -63,7 +63,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:pageHref(path,search,{condition:key==="all"?null:key}),label,current:condition===key}))}/>
-                <SectionTabs label="月份" tabs={recentMonths().map(m=>({href:pageHref(path,search,{month:m,from:null,to:null}),label:m,current:month===m}))}/>
+                <SectionTabs label="月份" tabs={periodMonths({from,to,month}).map(m=>({href:pageHref(path,search,{month:m.month,from:null,to:null}),label:m.month,current:m.current}))}/>
             </div>
             <form key={from+to} className={FORM} method="get" action={filterPath||path}>
                 {condition!=="all"&&<input type="hidden" name="condition" value={condition}/>}

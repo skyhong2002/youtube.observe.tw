@@ -15,6 +15,16 @@ export function recentMonths(now=new Date()):[string,string]{
  const d=new Date(+now+8*3600000),current=d.toISOString().slice(0,7);
  d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-1);return [current,d.toISOString().slice(0,7)];
 }
+/** Shortcuts that always include the queried months, marked as current, before the recent ones.
+ * They only say what is being queried, never that a month has data. */
+export function periodMonths({from,to,month}:PeriodRange,now=new Date()):{month:string;current:boolean}[]{
+ const valid=(value:string|undefined):value is string=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value??'');
+ const first=month??from.slice(0,7),last=month??to.slice(0,7),queried:string[]=[];
+ if(valid(first)&&valid(last))for(let at=last;at>=first&&queried.length<4;){
+  queried.push(at);const d=new Date(at+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);at=d.toISOString().slice(0,7);
+ }
+ return [...queried.map(value=>({month:value,current:true})),...recentMonths(now).filter(value=>!queried.includes(value)).map(value=>({month:value,current:false}))];
+}
 /** The API's 期間表 (legacy*) fields carry the numbers Laravel's period table showed for every event,
  * including events that only have raw daily topics. */
 export function periodTopics(rows:Cells[]):PeriodTopic[]{

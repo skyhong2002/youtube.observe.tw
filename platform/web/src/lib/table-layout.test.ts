@@ -162,7 +162,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(all,/aria-label="直播觀測清單"/);
  assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
- assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','最後觀測在線','觀測日峰值','最近取樣','摘要峰值','頻道','頻道分類','開播時間']);
+ assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','最後觀測在線','觀測日峰值','取樣增減率','摘要峰值','頻道','頻道分類','開播時間']);
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1\.5 \[&amp;_td\]:align-middle/);
@@ -182,11 +182,11 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(render(liveList({rows:[{...live,publishedAt:null}]})),/<time title="未記錄">—<\/time>/);
  assert.match(render(liveList({rows:[{...live,publishedAt:'2026-10-20T20:00:00Z',startedAt:'2026-10-20T21:01:00Z'}]})),/<time dateTime="2026-10-20T21:01:00Z" title="[^"]*">10\/21 05:01<\/time>/);
  assert.match(render(liveList({rows:[{...live,publishedAt:'2026-10-20T20:00:00Z'}]})),/<time dateTime="2026-10-20T20:00:00Z"[^>]*>10\/21 04:00<\/time>/);
- // 最近趨勢線 → 最近取樣: a sparkline of today's samples labelled with its Taipei clock span, 「—」 without samples.
+ // 最近趨勢線 → 取樣增減率: a sparkline with the change it sorts by; the Taipei clock span opens on demand, 「—」 without samples.
  const trend=render(liveList({rows:[{...live,trend:[{time:'2026-10-20T21:00:00Z',value:5},{time:'2026-10-20T23:12:00Z',value:9}]}]}));
  assert.match(trend,/<polyline points=/);
  assert.match(trend,/title="台北時間 05:00–07:12 共 2 筆取樣：5 → 9 人"/);
- assert.match(trend,/>05:00–07:12<\/small>/);
+ assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12 · 2 筆/s);
  // The separate summary peak keeps its column and says in place when it trails the day's peak.
  const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
  assert.match(lower(12),/>12<\/span><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);
