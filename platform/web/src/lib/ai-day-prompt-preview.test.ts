@@ -44,7 +44,7 @@ test('preview counts refer to current sources and link to the same day and condi
  const render=async()=>renderSettled(await AiDayPromptBoard({path:'/ai/days/prompt',apiPath:'ai/days/prompt',search:{condition:'blue'}}));
  const html=await render();
  const summary=html.slice(html.indexOf('id="prompt-preview"'),html.indexOf('<details>',html.indexOf('id="prompt-preview"')));
- assert.match(summary,/本次預覽納入 0 個頻道、0 則事件，共 .*0 次影片引用.*預覽依目前資料重選來源.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*仍可能有引用/s);
+ assert.match(summary,/本次模擬納入 0 個頻道、0 則事件，共 .*0 次影片引用.*預覽依目前資料重選來源.*href="\/ai\/days\/2026-10-11\/blue">同日議題.*仍可能有引用/s);
  assert.doesNotMatch(summary,/要求模型|至少須引用/);
  assert.match(html,/沒有符合條件的媒體事件.*預覽如何選取來源與組合提示詞.*至少須引用 1 支影片.*要求模型產出 3–25 個議題.*<\/details>/s);
  assert.doesNotMatch(html.slice(html.indexOf('id="prompt-preview"')),/輸出事件數|3 – 25/);

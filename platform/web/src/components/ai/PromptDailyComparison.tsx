@@ -63,7 +63,7 @@ function Channels({rows,date,uncited,all,label,selection}:{rows:ComparedChannel[
     const cell="py-2.5 pr-4 align-top max-sm:block max-sm:border-0 max-sm:py-0.5 max-sm:pr-0 max-sm:before:block max-sm:before:text-xs max-sm:before:text-zinc-600 max-sm:before:content-[attr(data-label)] dark:max-sm:before:text-zinc-400";
     return <table className="w-full table-fixed text-left text-sm leading-relaxed tabular-nums max-sm:block" aria-label={label}>
         <thead className={"border-b border-zinc-300 text-xs max-sm:hidden dark:border-zinc-700 "+muted}>
-            <tr><th className="w-1/4 py-2 pr-4 font-medium" scope="col">頻道</th><th className="py-2 pr-4 font-medium" scope="col">同日議題引用</th><th className="py-2 font-medium" scope="col">本次預覽</th></tr>
+            <tr><th className="w-1/4 py-2 pr-4 font-medium" scope="col">頻道</th><th className="py-2 pr-4 font-medium" scope="col">同日議題引用</th><th className="py-2 font-medium" scope="col">本次模擬</th></tr>
         </thead>
         <tbody className="divide-y divide-zinc-200 max-sm:block dark:divide-zinc-800">
             {rows.map(channel=><tr className="max-sm:block max-sm:py-2.5" key={channel.channelId}>
@@ -71,7 +71,7 @@ function Channels({rows,date,uncited,all,label,selection}:{rows:ComparedChannel[
                     <Link prefetch={false} className={ui.link} href={channelDayHref(String(channel.channelId),date)}>{channel.title}<span className="sr-only"> 當日分析</span></Link>
                 </th>
                 <td className={cell} data-label="同日議題引用"><DailyCell channel={channel} uncited={uncited} all={all}/></td>
-                <td className={cell} data-label="本次預覽"><PromptCell channel={channel} selection={selection}/></td>
+                <td className={cell} data-label="本次模擬"><PromptCell channel={channel} selection={selection}/></td>
             </tr>)}
         </tbody>
     </table>;
@@ -104,7 +104,7 @@ function Criteria({daily,condition,conditionLabel,typeName,sourceChecks}:{daily:
                 {rows.map(([label,stored,current])=><div className="grid gap-x-4 sm:grid-cols-[3rem_1fr_1fr]" key={label}>
                     <dt className="font-medium">{label}</dt>
                     <dd><span className={muted}>同日議題</span> {stored}</dd>
-                    <dd><span className={muted}>本次預覽</span> {current}</dd>
+                    <dd><span className={muted}>本次模擬</span> {current}</dd>
                 </div>)}
             </dl>
         </details>

@@ -855,6 +855,9 @@ test('applied conditions read as one list, whether the search form is open or cl
     // Without a search word, another condition folds the form in the same way; a bare list keeps it open.
     assert.match(await render({min:'1000',column:'viewCount'}),/<details class="group\/applied.*已套用<\/span><span[^>]*>依觀看數排序 · 觀看至少 1,000<\/span>.*修改條件/s);
     assert.doesNotMatch(await render({}),/group\/applied/);
+    // A channel's own list names its channel in the title: only what the reader added folds the form.
+    const own=(search:Record<string,string>)=>renderSettled(createElement(ReportFilters,{path:'/channels/3/videos',search,mode:'videos',collection}));
+    assert.match(await own({min:'5'}),/group\/applied/);assert.doesNotMatch(await own({}),/group\/applied/);
     // A chosen channel is named only in its picker, so that form stays open.
     assert.doesNotMatch(await render({channelId:'3',min:'5'}),/group\/applied/);
     assert.match(await render({or:'1,2',not:'5',limit:'200'}),/已套用<\/span> 依發布時間由新到舊 · 任一分類 2 項 · 排除分類 1 項 · 顯示 200 筆<\/span>/);
@@ -882,7 +885,7 @@ test('a report without a value says where its records are, or that none exist, i
         assert.match(found,/from=2026-09-19&amp;to=2026-09-20[^>]*><span>改看最近有紀錄的期間<\/span><span>2026-09-19 至 2026-09-20/,path);
         assert.doesNotMatch(found,/試查/,path);
         const none=await page(path,empty({from:null,to:null}));
-        assert.match(none,/目前沒有已存的「[^」]+」紀錄，改查其他日期也不會有這項數值/,path);assert.doesNotMatch(none,/試查|改看最近有紀錄的期間|尚未核對其他期間|尚未查詢其他期間/,path);
+        assert.match(none,/目前的條件下沒有已存的「[^」]+」紀錄，改查其他日期也不會有這項數值/,path);assert.doesNotMatch(none,/試查|改看最近有紀錄的期間|尚未核對其他期間|尚未查詢其他期間/,path);
         // A last record inside the empty period cannot be linked, so the other periods stay on offer.
         const inside=await page(path,empty({from:'2026-01-05',to:'2026-10-09'}));
         assert.match(inside,/最後一筆就在所選期間內/,path);assert.doesNotMatch(inside,/改看最近有紀錄的期間/,path);
@@ -890,6 +893,13 @@ test('a report without a value says where its records are, or that none exist, i
         // An unknown answer keeps the earlier wording.
         assert.doesNotMatch(await page(path,empty()),/已存紀錄/,path);
     }
+    // Without records in the chosen categories, a verified value in all of them is not contradicted.
+    const points=['2026-10-09','2026-10-10'].map(time=>({time,value:null as number|null}));
+    t.mock.method(globalThis,'fetch',async(url:string)=>{
+        const query=new URL(url).searchParams,wide=!query.get('tagid');
+        return Response.json({data:{...empty({from:null,to:null}),series:[{name:'甲',unit:'觀看引用',points:points.map(p=>({...p,value:wide?5:null}))}]},meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{from:'2026-10-09',to:'2026-10-10'},warnings:[],requestedAt:'2026-10-11T05:00:00Z'}});});
+    const scoped=await renderSettled(await ExpandedReport({...props('/tags/compare'),search:{tagid:'9',from:'2026-10-09',to:'2026-10-10'}}));
+    assert.match(scoped,/目前的條件下沒有已存的「觀看引用」紀錄.*不限分類/s);
 });
 
 test('an hourly report keeps each day beside its source status, and an unrecorded person page keeps its other dates',async t=>{
@@ -898,10 +908,10 @@ test('an hourly report keeps each day beside its source status, and an unrecorde
     assert.match(await settledRender('/live/hours'),/日期<\/th>.*資料來源<\/th>.*峰值<\/th>/s);
     const path='/mayor/cities/taipei/people/'+encodeURIComponent('甲');
     const person={...report,total:1,rows:[{kind:'分類日觀測',views:null,videos:null,importance:null,change:null}],metrics:[{label:'本頁來源影片',value:0},{label:'已觀測單日量',value:null}],
-        filters:[{key:'date',label:'日期',type:'date',value:'2026-10-10'}],navigation:[{label:'前一日',href:path+'/days/2026-10-09'}]};
+        filters:[{key:'date',label:'日期',type:'date',value:'2026-10-10'},{key:'type',label:'觀測度量',type:'select',value:'tags_views',options:[{value:'tags_views',label:'觀看引用'}]}],navigation:[{label:'前一日',href:path+'/days/2026-10-09'}]};
     responses(t,{[path.slice(1)]:{...person,storedDates:{from:null,to:null}}});
     const html=await settledRender(path);
     // One metric without records says nothing about source videos on other dates: every way there stays.
-    assert.match(html,/個分類都缺少觀測值.*四個分類目前都沒有已存的「所選度量」紀錄，其他日期仍可能有來源影片.*其他日期與縣市/s);
-    assert.match(html,/days\/2026-10-09/);assert.doesNotMatch(html,/改查其他日期也不會有/);
+    assert.match(html,/個分類都缺少觀測值.*四個分類目前都沒有已存的「觀看引用」紀錄，其他日期仍可能有來源影片.*其他日期（未確認有資料）/s);
+    assert.match(html,/days\/2026-10-09/);assert.doesNotMatch(html,/縣市觀測/);assert.doesNotMatch(html,/改查其他日期也不會有/);
 });

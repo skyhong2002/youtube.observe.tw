@@ -56,7 +56,7 @@ test("the reported day: two stored channels, one over the threshold, none select
     // The local fixture: neither summary was produced by the system, so both stop at the same condition.
     const html=view({sourceChecks:checked([rejected(1,"producer",["period","data_type"]),rejected(2,"producer",["period","data_type"])])});
     assert.match(words(html.split("<table")[0]!),/^模擬與已發布議題的逐頻道對照0 個頻道符合模擬的來源條件，納入 0 個。已發布的議題不受影響。2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。$/);
-    const cells=[...html.matchAll(/data-label="本次預覽">(.*?)<\/td>/g)].map(m=>words(m[1]!));
+    const cells=[...html.matchAll(/data-label="本次模擬">(.*?)<\/td>/g)].map(m=>words(m[1]!));
     const plain="未納入 · 摘要來源不是本站自動產生（1 筆單日摘要都不是）";
     const reason=plain+"查證條件與原始代碼條件：產生者（producer，欄位 user_token）要求：系統（CLI）產生實際：1 筆單日摘要都不是系統產生已通過：摘要日期、摘要類型。後續條件未檢查。";
     assert.deepEqual(cells,[reason,reason]);
@@ -77,7 +77,7 @@ test("the reported day: two stored channels, one over the threshold, none select
 });
 
 test("a reason that cannot be determined names the missing field and never a condition",()=>{
-    const cells=(sourceChecks?:PromptSourceChecks,sourceCount=0)=>words(view({sourceChecks,sourceCount}).match(/data-label="本次預覽">(.*?)<\/td>/)![1]!);
+    const cells=(sourceChecks?:PromptSourceChecks,sourceCount=0)=>words(view({sourceChecks,sourceCount}).match(/data-label="本次模擬">(.*?)<\/td>/)![1]!);
     assert.equal(cells(),"未納入，原因無法判定這次沒有取得各頻道的檢查結果。查證條件與原始代碼API 回應沒有 sourceChecks 欄位");
     assert.match(cells(undefined,5),/沒有取得各頻道的檢查結果。也可能超出頻道上限。.*沒有 sourceChecks 欄位/);
     assert.match(cells(checked([],{status:"unavailable"})),/原因無法判定.*sourceChecks\.status 為 unavailable/);

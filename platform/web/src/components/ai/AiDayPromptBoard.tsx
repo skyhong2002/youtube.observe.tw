@@ -81,8 +81,8 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 <h2 className="mb-2 text-base font-semibold" id="prompt-preview">模擬結果</h2>
                 <PromptStatus data={data}/>
                 <p className="mt-1 font-medium">{media
-                    ?<>本次預覽納入 {count(media.length)} 個頻道、{count(events)} 則事件，共 <span className="whitespace-nowrap">{count(videos)} 次影片引用。</span></>
-                    :"本次預覽未提供頻道與引用統計。"}</p>
+                    ?<>本次模擬納入 {count(media.length)} 個頻道、{count(events)} 則事件，共 <span className="whitespace-nowrap">{count(videos)} 次影片引用。</span></>
+                    :"本次模擬未提供頻道與引用統計。"}</p>
                 <p className="mt-1 text-zinc-600 dark:text-zinc-400">
                     預覽依目前資料重選來源。{period?.custom?"跨日範圍僅供預覽，每日彙整只處理單日。":period&&<>
                         <Link prefetch={false} className={ui.link+" underline underline-offset-2"} href={dayHref(period.from,condition)}>同日議題</Link>
@@ -144,7 +144,7 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
             ...data.notes,
             "媒體事件來源取自提示詞。依各事件引用影片數合計由多到少排列，同一影片在不同事件可重複計入。每則事件最多列 8 個關鍵字。",
             "「全部」條件只納入引用至少 2 支影片的事件。其他條件至少須引用 1 支影片。事件名稱須在該份摘要中唯一，並附描述和格式正確的影片編號。無符合事件、缺少媒體名稱、名稱重複或摘要無法解析的媒體列在最後，註明未納入的原因。超過上限的媒體只計數。",
-            "逐頻道對照按頻道編號配對兩次各自讀取的資料，只列出議題引用過的頻道與本次預覽讀到的頻道。來源條件依序檢查，只列第一個未通過的條件，後面的條件不判定。順序是摘要日期、類型、產生者（是否由本站自動產生）、刪除狀態、頻道分類、頻道上限、頻道名稱、摘要格式、事件內容。",
+            "逐頻道對照按頻道編號配對兩次各自讀取的資料，只列出議題引用過的頻道與本次模擬讀到的頻道。來源條件依序檢查，只列第一個未通過的條件，後面的條件不判定。順序是摘要日期、類型、產生者（是否由本站自動產生）、刪除狀態、頻道分類、頻道上限、頻道名稱、摘要格式、事件內容。",
             "日期以台北時間計。填入開始日期與結束日期可預覽自訂期間（最多 31 天），讀取區間正好是開始日期 00:00:00 至結束日期 23:59:59 的頻道摘要（週或累計等資料類型）；前後日切換回到單日並保留目前條件。",
         ]}/>
     </>;

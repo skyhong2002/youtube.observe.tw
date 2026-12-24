@@ -13,9 +13,9 @@ export function StoredPeriod({dates,from,to,href,metric,checked=false}:{
 }){
     const stored=storedPeriod(dates,from,to);
     if(!stored)return null;
-    if(stored==='none')return <p className="font-medium">目前沒有已存的「{metric}」紀錄，改查其他日期也不會有這項數值。</p>;
+    if(stored==='none')return <p className="font-medium">目前的條件下沒有已存的「{metric}」紀錄，改查其他日期也不會有這項數值。</p>;
     return <div className="space-y-2">
-        <p className="font-medium">「{metric}」的已存紀錄從 {stored.first} 到 {stored.last}，個別日期可能尚未發布{stored.inside?'。最後一筆就在所選期間內，但沒有可用的數值':''}。</p>
+        <p className="font-medium">目前的條件下，「{metric}」的已存紀錄從 {stored.first} 到 {stored.last}，個別日期可能尚未發布{stored.inside?'。最後一筆就在所選期間內，但沒有可用的數值':''}。</p>
         {!stored.inside&&!checked&&<Link className={ui.primary+' max-w-full flex-wrap gap-x-2'} href={href(stored.from,stored.to)} prefetch={false}>
             <span>改看最近有紀錄的期間</span><span>{stored.from===stored.to?stored.to:`${stored.from} 至 ${stored.to}`}</span>
         </Link>}

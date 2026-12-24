@@ -14,21 +14,21 @@ import {storedPeriod} from "@/lib/stored-period";
 export const candidateReport = (path:string) =>
     /^\/mayor\/cities\/[^/]+\/people\/[^/]+(?:\/days\/\d{4}-\d{2}-\d{2})?$/.test(path);
 
-export function CandidateDates({path,data,search,recovery,gap=false}:{path:string;data:ReportData;search:Search;recovery?:CandidateAlternative;gap?:boolean}) {
+export function CandidateDates({path,data,search,recovery,gap=false,unrecorded=false}:{path:string;data:ReportData;search:Search;recovery?:CandidateAlternative;gap?:boolean;/** No category has this metric at all, so a county trend of it is known to be empty. */unrecorded?:boolean}) {
     const date=data.filters?.find(filter=>filter.key==="date")?.value;
     const type=data.filters?.find(filter=>filter.key==="type")?.value;
     const person=path.replace(/\/days\/\d{4}-\d{2}-\d{2}$/,"");
     const week=mayorDay(date,-7), from=mayorDay(date,-29);
     const query={...search,date:undefined,today:undefined,offset:undefined,type};
     const showWeek=week && recovery?.checkedDate!==week;
-    const showCity=from && date && !recovery?.city;
+    const showCity=from && date && !recovery?.city && !unrecorded;
     const items=(data.navigation??[]).flatMap(item=>{
         const href=safeReportHref(item.href);
         if (!href) return [];
         const target=href.match(/\/days\/(\d{4}-\d{2}-\d{2})(?:\?|$)/)?.[1];
         return [{href,label:item.label,target}];
     });
-    const trial=recovery?.unchecked && !recovery.evidence ? recovery : undefined;
+    const trial=recovery?.unchecked && !recovery.evidence && !(unrecorded && recovery.city) ? recovery : undefined;
     if (!items.length && !showWeek && !showCity && !trial) return null;
     const links=<>
         {trial && <RangeAction item={trial} label={trial.city?"縣市趨勢":"人物觀測"}/>}
@@ -42,7 +42,7 @@ export function CandidateDates({path,data,search,recovery,gap=false}:{path:strin
         {showCity && <Link className={ui.button+" text-center [text-wrap:balance]"} prefetch={false}
             href={cityWindow(person.split("/")[3],query,from,date)}>試查 30 天縣市觀測（{from} 至 {date}）</Link>}
     </>;
-    return gap ? <Trials label="切換人物觀測日期" summary="其他日期與縣市（未確認有資料）">{links}</Trials>
+    return gap ? <Trials label="切換人物觀測日期" summary={unrecorded?"其他日期（未確認有資料）":"其他日期與縣市（未確認有資料）"}>{links}</Trials>
         : <nav aria-label="切換人物觀測日期" className="my-3 flex flex-wrap gap-2 text-sm">{links}</nav>;
 }
 
@@ -285,11 +285,11 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 <ul className="list-disc space-y-1 pl-5">
                     {noWeek && from && <li>已核對 {from} 至 {date}，近 7 天的分類紀錄為 0 / 28 筆。</li>}
                     {other ? other.note.split(/(?<=。)(?=已核對|部分回傳|\d{4}-)/).map(note=><li key={note}>{note}</li>)
-                        : <li>尚未查詢其他日期，可試查上週同日或縣市的七日趨勢。</li>}
+                        : <li>尚未查詢其他日期，可試查上週同日{data.storedDates?.from!==null && "或縣市的七日趨勢"}。</li>}
                 </ul>
             </details>
             {(other?.evidence || retry) && <RangeAction item={other!} label={other!.city?"縣市趨勢":"人物觀測"}/>}
         </div>
-        <CandidateDates path={path} data={data} search={search} recovery={other} gap/>
+        <CandidateDates path={path} data={data} search={search} recovery={other} gap unrecorded={data.storedDates?.from===null}/>
     </section>;
 }

@@ -62,7 +62,7 @@ export function resolveRoute(segments: string[]): ReportRoute | null {
         id: identifier,
         apiPath: path,
     });
-    if (/^channels\/\d+\/prompt$/.test(full) || /^ai\/days\/(?:prompt|\d{4}-\d{2}-\d{2}\/(?:[^/]+\/)?prompt)$/.test(full)) return route("提示詞預覽", "prompt-preview");
+    if (/^channels\/\d+\/prompt$/.test(full) || /^ai\/days\/(?:prompt|\d{4}-\d{2}-\d{2}\/(?:[^/]+\/)?prompt)$/.test(full)) return route("AI 讀取資料", "prompt-preview");
     if (full === "people") return route("人物動向", "people");
     if (family === "people" && id && segments.length === 2)
         return route(`${id}｜人物動向`, "people", id);

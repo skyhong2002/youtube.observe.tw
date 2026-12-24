@@ -38,7 +38,9 @@ describe.skipIf(!url)('stored dates of reports without a value (MariaDB)',()=>{
   try{
    await db.execute('INSERT INTO urt_count(u_id,ctime,tags) VALUES(?,?,?)',[uid,'2022-11-19 12:00:00','[3]']);
    for(const [date,peak] of [['2022-11-20',7],['2022-11-21',0],['2030-01-02',9],['2030-01-03',null]] as const){const [r]=await db.execute<mysql.ResultSetHeader>('INSERT INTO urt_video_live_log(videoId,u_id,the_date,ctime,max_current) VALUES(?,?,?,?,?)',['StoredDate1',uid,date,'2022-11-21 12:00:00',peak]);logs.push(r.insertId);}
-   const live=await report('/live/trends/daily?group=party&from=2028-01-01&to=2028-01-03');
+   // Live dates may not lie in the future, so this report is read a few years later.
+   const later=buildApp({databaseUrl:url,dataset:'fixture',clock:()=>new Date('2031-01-01T00:00:00Z')});
+   let live;try{const r=await later.inject('/api/v1/live/trends/daily?group=party&from=2028-01-01&to=2028-01-03');expect(r.statusCode,r.body).toBe(200);live=r.json().data;}finally{await later.close();}
    expect(live.series.every((s:{points:{value:unknown}[]})=>s.points.every(p=>p.value===null))).toBe(true);
    expect(live.storedDates.to).toBe('2030-01-02');expect(live.storedDates.from<='2022-11-20').toBe(true);
   }finally{for(const pk of logs)await db.execute('DELETE FROM urt_video_live_log WHERE pk=?',[pk]);await db.execute('DELETE FROM urt_count WHERE u_id=?',[uid]);}
