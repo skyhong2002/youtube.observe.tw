@@ -5,10 +5,13 @@ import {renderToStaticMarkup} from "react-dom/server";
 import type {ReportData} from "./report-contract";
 import {otherCandidate,otherRanking} from "./report-recovery";
 import {mayorDay} from "../components/mayor-dates";
-/** Reads for the page's own periods, apart from the two checks of other reports streamed below an empty one. */
+import {renderSettled} from './render-settled';
+/** Reads for the page's own periods, apart from the two one-row checks of other reports below each empty one. */
 const elsewhere=(url:string|URL)=>/\/api\/v1\/(?:ai\/days|live\/days|videos|tags\/videos)(?:\?|$)/.test(String(url));
 function ownReads(calls:(string|URL)[],pages=1){
-    assert.ok(calls.filter(elsewhere).length<=2*pages);
+    const others=calls.filter(elsewhere).map(String);
+    assert.equal(others.length,2*pages);
+    assert.ok(others.every(url=>new URL(url,"https://example.com").searchParams.get("limit")==="1"),others.join());
     return calls.filter(url=>!elsewhere(url)).length;
 }
 
@@ -31,6 +34,9 @@ const keywordPath="/keywords/test/days";
 const search={type:type.value,offset:"0",limit:"20",today:"2"};
 const primaryLinks=(html:string)=>html.match(/<a [^>]*bg-brand-700[^>]*>.*?<\/a>/gs)??[];
 const render=async(path:string,extra={})=>renderToStaticMarkup(await ExpandedReport({
+    path,apiPath:path.slice(1),family:path.split("/")[1],title:base.title,search:{...search,...extra},
+}));
+const settledRender=async(path:string,extra={})=>renderSettled(await ExpandedReport({
     path,apiPath:path.slice(1),family:path.split("/")[1],title:base.title,search:{...search,...extra},
 }));
 function reads(t:TestContext,respond:(url:URL,index:number)=>{data:ReportData;coverage:Record<string,unknown>}|number) {
@@ -169,7 +175,7 @@ test("a verified zero in the nearest range stops the search and preserves explic
 
 test("a misaligned city response cannot establish the absence of observations",async t=>{
     const calls=reads(t,(_,i)=>i===1?city("2026-09-11",30):city("2026-07-18",56,{"2026-07-20":7}));
-    const html=await render(cityPath);
+    const html=await settledRender(cityPath);
     assert.equal(ownReads(calls),2);
     assert.match(html,/2026-07-17 至 2026-09-10 未取得完整且相符的結果，無法確認。.*重新查詢/s);
     assert.doesNotMatch(html,/有七日趨勢值|七日趨勢有值 0 筆/);

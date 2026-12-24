@@ -9,6 +9,7 @@ import {resolveRoute} from "./routes";
 import {publicApiUrl} from "./public-data";
 import {publicRenderDecision} from "./public-render";
 import {reportLinkPrefetch, type ReportData} from "./report-contract";
+import {renderSettled} from './render-settled';
 
 test("people routes keep exact spelling and queries through public rendering",()=>{
     const path="people/"+encodeURIComponent("林 %41");
@@ -50,9 +51,9 @@ test("comparison labels, coverage, denominator and filtered channel deep links",
     assert.doesNotMatch(angle,/NaN|Infinity/);
 });
 
-test("empty comparisons retain their dimension across the full 90-day search",()=>{
+test("empty comparisons retain their dimension across the full 90-day search",async ()=>{
     const data={coverage:{...channel.coverage,observedDays:0},channels:[]};
-    const html=renderToStaticMarkup(createElement(ChannelComparisonView,{data,meta,search:{by:"angle"}}));
+    const html=await renderSettled(createElement(ChannelComparisonView,{data,meta,search:{by:"angle"}}));
     assert.match(html,/href="\/ai\/aspects\?by=angle&amp;date=2026-12-13&amp;days=90"/);
     assert.match(html,/href="\/ai\/days">查閱每日議題/);
     assert.doesNotMatch(html,/長條顯示/);

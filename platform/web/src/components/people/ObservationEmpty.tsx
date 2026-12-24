@@ -1,5 +1,6 @@
 import Link from "next/link";
-import {Suspense, type ReactNode} from "react";
+import {Held} from '@/components/Held';
+import { type ReactNode} from "react";
 import type {PeopleCoverage} from "../../../../shared/people";
 import type {Search} from "@/lib/api";
 import {shiftDay} from "@/lib/ai-day-prompt-preview";
@@ -119,7 +120,7 @@ export function ObservationEmpty({title, children, ...props}: EmptyProps & {chil
         </p>
         {c.observedDays ? <Link prefetch={false} className={textLink} href={history.path}>查閱{history.label} →</Link>
             : props.checked!==undefined ? <RecoveryHint {...props} found={props.checked}/>
-            : <Suspense fallback={<RecoveryHint {...props}/>}><RecoveryLoader {...props}/></Suspense>}
+            : <Held><RecoveryLoader {...props}/></Held>}
         <div className="mt-3 border-t border-zinc-200 pt-3 dark:border-zinc-700">
             <h3 className={"text-[13px] font-medium "+minor}>其他查法</h3>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">

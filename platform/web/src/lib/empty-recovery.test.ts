@@ -7,10 +7,12 @@ import type {ReportData} from "./report-contract";
 import type {ReadApi} from "../components/people/observation-recovery";
 import {checkedSiblings,otherComparison,otherLiveTrend,relaxedCounts} from "./report-recovery";
 import {mayorDay} from "../components/mayor-dates";
-/** Reads for the page's own periods, apart from the two checks of other reports streamed below an empty one. */
+/** Reads for the page's own periods, apart from the two one-row checks of other reports below each empty one. */
 const elsewhere=(url:string|URL)=>/\/api\/v1\/(?:ai\/days|live\/days|videos|tags\/videos)(?:\?|$)/.test(String(url));
 function ownReads(calls:(string|URL)[],pages=1){
-    assert.ok(calls.filter(elsewhere).length<=2*pages);
+    const others=calls.filter(elsewhere).map(String);
+    assert.equal(others.length,2*pages);
+    assert.ok(others.every(url=>new URL(url,"https://example.com").searchParams.get("limit")==="1"),others.join());
     return calls.filter(url=>!elsewhere(url)).length;
 }
 

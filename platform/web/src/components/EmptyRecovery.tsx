@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {Suspense} from 'react';
+import {Held} from '@/components/Held';
 import type {ReportMeta,Search} from '@/lib/api';
 import {count,first} from '@/lib/format';
 import {queryString} from '@/lib/query-string';
@@ -60,9 +60,9 @@ export function LiveEmpty({path,apiPath,search,hours}:{path:string;apiPath:strin
             {continuous&&'歷史比較日期只影響峰值欄位，改日期不會增加場數。'}
             {items.length>0&&'可放寬一項，其他條件保留。'}
         </p>
-        {items.length ? <Suspense fallback={<Options path={path} search={search} items={items} pending/>}>
+        {items.length ? <Held>
             <Checked path={path} apiPath={apiPath} search={search} items={items}/>
-        </Suspense> : <Options path={path} search={search} items={items}/>}
+        </Held> : <Options path={path} search={search} items={items}/>}
     </section>;
 }
 
@@ -90,7 +90,7 @@ export function UpcomingEmpty() {
     return <section className={box}>
         <h2 className="text-base font-semibold">未來七天尚無已收錄的直播預告</h2>
         <p className={'mt-1 '+minor}>未收錄不代表頻道沒有排定直播。可改看目前或近日觀測到的直播。</p>
-        <Suspense fallback={<UpcomingLinks pending/>}><CheckedUpcoming/></Suspense>
+        <Held><CheckedUpcoming/></Held>
     </section>;
 }
 
@@ -126,6 +126,6 @@ export function CloudEmpty({path,search,data,coverage}:{path:string;search:Searc
     return <section className={box}>
         <h2 className="text-base font-semibold">尚無可顯示的{windows.join('與')}詞彙權重</h2>
         <p className={'mt-1 '+minor}>文字雲的比較期間固定，這頁沒有日期選項。未收錄不代表來源沒有發布內容。</p>
-        <Suspense fallback={<CloudLinks {...props}/>}><CheckedCloud {...props}/></Suspense>
+        <Held><CheckedCloud {...props}/></Held>
     </section>;
 }

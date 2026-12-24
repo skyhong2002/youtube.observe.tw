@@ -6,9 +6,13 @@ import type {ChannelInsights} from "../../../shared/people";
 import {ChannelInsightsBoard} from "../components/people/ChannelInsightsBoard";
 import type {Search} from "./api";
 import {channelInsightsFixture as fixture, channelInsightsMeta as meta} from "./fixtures/channel-insights";
+import {renderSettled} from './render-settled';
 
 function render(patch: Partial<ChannelInsights> = {}, search: Search = {}) {
     return renderToStaticMarkup(createElement(ChannelInsightsBoard,{data:{...fixture,...patch},meta,search}));
+}
+function settledRender(patch: Partial<ChannelInsights> = {}, search: Search = {}) {
+    return renderSettled(createElement(ChannelInsightsBoard,{data:{...fixture,...patch},meta,search}));
 }
 function links(html: string) {
     return [...html.matchAll(/href="([^"]*)"/g)].map(match =>
@@ -63,13 +67,13 @@ test("period tone uses distinct evidence, not the daily sum; missing assessments
     assert.doesNotMatch(noTone,/中立 0|0 筆人物與影片配對|NaN|Infinity/);
 });
 
-test("empty dates, one-day views and filtered labels have safe, recoverable rendering", () => {
-    const missing = render({coverage:{...fixture.coverage, observedDays:0},events:0,videos:0});
+test("empty dates, one-day views and filtered labels have safe, recoverable rendering", async () => {
+    const missing = await settledRender({coverage:{...fixture.coverage, observedDays:0},events:0,videos:0});
     assert.match(missing,/這段期間尚無每日分析/);
     assert.match(missing,/歷史模型評分/);
     assert.doesNotMatch(missing,/NaN|Infinity|人物報導語氣/);
-    assert.match(render({events:0}),/這段期間沒有列出事件/);
-    const single = render({coverage:{...fixture.coverage,from:fixture.coverage.to,days:1,observedDays:1}},{category:"<script>"});
+    assert.match(await settledRender({events:0}),/這段期間沒有列出事件/);
+    const single = await settledRender({coverage:{...fixture.coverage,from:fixture.coverage.to,days:1,observedDays:1}},{category:"<script>"});
     assert.match(single,/查看 2026-12-13 每日分析/);
     assert.match(single,/&lt;script&gt;/);
     assert.doesNotMatch(single,/逐日趨勢|<script>/);

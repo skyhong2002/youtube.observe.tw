@@ -7,6 +7,7 @@ import {imageConfigDefault} from 'next/dist/shared/lib/image-config';
 import config from '../../next.config';
 import {AiDailyBoard} from '../components/AiDailyBoard';
 import type {AiDaysData,TopicRow} from '../../../api/src/contracts';
+import {renderSettled} from './render-settled';
 
 const topic:TopicRow={id:'t1',dailyId:5581,title:'颱風接近',channelCount:2,networkCount:2,videoCount:9,score:1,keywords:[],people:[],
  evidence:[{channelId:1,channelTitle:'甲台',event:'颱風路徑',videoIds:['AbCdEfGh123','AbCdEfGh124'],keywords:[],people:[],source:{table:'urt_channel_ai',id:1}}],
@@ -16,6 +17,7 @@ const topic:TopicRow={id:'t1',dailyId:5581,title:'颱風接近',channelCount:2,n
    channelAvatar:{url:'/media/channels/1/'+'a'.repeat(64)+'.png',revision:'a'.repeat(64),width:192,height:192,cachedAt:'2026-10-20T00:00:00.000Z'},
    channelTitle:'甲台',event:'颱風路徑'}]}};
 const render=(element:ReactElement)=>renderToStaticMarkup(createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},element));
+const settledRender=(element:ReactElement)=>renderSettled(createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},element));
 const day=(rows:TopicRow[],extra:Partial<AiDaysData>={}):AiDaysData=>({date:'2026-10-20',dateFrom:null,dateTo:null,dailyId:5581,dataType:'oneday',condition:'all',rows,channels:2,source:'daily-cache',updatedAt:null,rawVideoRows:null,sourceChannels:2,...extra});
 
 test('daily topics keep summary rows with a nonzero side, but load no YouTube player until asked', () => {
@@ -44,8 +46,8 @@ test('the day counts stay available with their units; the stored record is only 
  assert.match(withRaw.replace(/<[^>]+>/g,''),/收錄影片名單內頻道當日共 12 支/);
 });
 
-test('an empty day names the day and condition and offers the previous day and all media', () => {
- const html=render(createElement(AiDailyBoard,{data:day([],{condition:'green'}),dated:true}));
+test('an empty day names the day and condition and offers the previous day and all media', async () => {
+ const html=await settledRender(createElement(AiDailyBoard,{data:day([],{condition:'green'}),dated:true}));
  assert.match(html,/2026-10-20 「泛綠」條件還沒有整理好的跨頻道議題/);
  assert.match(html,/href="\/ai\/days\/2026-10-19\/green"/);
  assert.match(html,/href="\/ai\/days\/2026-10-20"[^>]*>改看全部媒體/);

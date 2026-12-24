@@ -11,6 +11,7 @@ import {PeopleView} from "../components/people/PeopleView";
 import type {Search} from "./api";
 import {channelInsightsFixture as insights, channelInsightsMeta as meta} from "./fixtures/channel-insights";
 import {peopleReport, personReport} from "./people-fixture";
+import {renderSettled} from './render-settled';
 
 // Empty views load the server-only client on demand. No test here may reach a real API.
 const hook = registerHooks({resolve: (specifier, context, next) => next(specifier,
@@ -38,7 +39,7 @@ const hint = (found: Recovery | null | undefined, source: RecoverySource, path: 
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map(m => decodeURIComponent(m[1]!.replaceAll("&amp;", "&")));
 
 // First: later synchronous renders leave their own lookups behind.
-test("the streamed empty page replaces its pending text with the confirmed period", async t => {
+test("the empty page waits for the confirmed period instead of streaming a pending text", async t => {
     const urls: string[] = [];
     t.mock.method(globalThis, "fetch", async (url: string) => {
         urls.push(new URL(url).pathname+new URL(url).search);
@@ -48,8 +49,9 @@ test("the streamed empty page replaces its pending text with the confirmed perio
     await stream.allReady;
     const html = await new Response(stream).text();
     assert.ok(hrefs(html).includes("/people?date=2026-10-11&days=7"));
-    // The raw stream holds both states: the fallback, then the segment React swaps in for it.
-    assert.match(html, /正在核對.*<div hidden id="S:0">.*3 個頻道 · 5 位人物.*\$RC\("B:0","S:0"\)/s);
+    assert.match(html, /3 個頻道 · 5 位人物/);
+    // A streamed boundary would hold one of the gateway's HTML buffers while the read runs.
+    assert.doesNotMatch(html, /正在核對|\$RC\(/);
     assert.deepEqual(urls, ["/api/v1/ai/days", "/api/v1/people?date=2026-10-11&days=1&limit=1"]);
 });
 
@@ -127,18 +129,18 @@ test("unconfirmed states link to evidence without offering a switch", () => {
     assert.doesNotMatch(reference+hint(undefined, channel, "/x"), /切換到/);
 });
 
-test("empty reports lead with recovery and drop zero counts, unusable controls and repeated gaps", () => {
-    const people = renderToStaticMarkup(createElement(PeopleView, {meta, search: {}, data: {...peopleReport, coverage, ranking: [], total: 0}}));
+test("empty reports lead with recovery and drop zero counts, unusable controls and repeated gaps", async () => {
+    const people = await renderSettled(createElement(PeopleView, {meta, search: {}, data: {...peopleReport, coverage, ranking: [], total: 0}}));
     assert.ok(people.indexOf("7 天都沒有可用的分析") < people.indexOf('role="search"'));
     assert.doesNotMatch(people, /0 人|0 個頻道|缺少 7 天|熱門人物/);
-    const comparison = renderToStaticMarkup(createElement(ChannelComparisonView, {meta, search: {by: "angle"}, data: {coverage, channels: []}}));
+    const comparison = await renderSettled(createElement(ChannelComparisonView, {meta, search: {by: "angle"}, data: {coverage, channels: []}}));
     assert.doesNotMatch(comparison, /0 個頻道|比較面向"|各頻道事件占比/);
     assert.match(comparison, /不分期間，不能與逐則事件的占比直接比較/);
-    const channel = renderToStaticMarkup(createElement(ChannelInsightsBoard, {meta, search: {}, data: {...insights, coverage, events: 0}}));
+    const channel = await renderSettled(createElement(ChannelInsightsBoard, {meta, search: {}, data: {...insights, coverage, events: 0}}));
     assert.doesNotMatch(channel, /天缺少分析/);
     assert.equal(channel.match(/歷史模型評分/g)?.length, 1);
     // Analyses without a match are an answer. They must not trigger a date lookup.
-    const unmatched = renderToStaticMarkup(createElement(PeopleView, {meta, search: {q: "無"}, data: {...peopleReport, ranking: [], total: 0}}));
+    const unmatched = await renderSettled(createElement(PeopleView, {meta, search: {q: "無"}, data: {...peopleReport, ranking: [], total: 0}}));
     assert.match(unmatched, /6 \/ 7 天有分析，但沒有符合的結果/);
     assert.doesNotMatch(unmatched, /正在核對/);
 });

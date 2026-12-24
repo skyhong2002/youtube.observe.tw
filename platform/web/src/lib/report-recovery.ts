@@ -76,36 +76,6 @@ export async function hasRows(read:ReadApi,apiPath:string,search:Search,budget=R
     return Array.isArray(rows) ? rows.length>0 : undefined;
 }
 
-// The two top-31 sets can differ. Never sort the difference matrix locally or
-// splice a second ranking into the first report's filters, notes or detail page.
-export async function preferredRanking(read:ReadApi,apiPath:string,search:Search,original:Report,budget?:number) {
-    if (!dayReport("/"+apiPath) || search.diff!==undefined || original.meta.coverage.appliedDiff!==true) return;
-    const days=dateAxis(original.data);
-    if (!days?.length || !days.some(d=>d.status==="available") || days.every(d=>d.status==="available")
-        || !matrix(original.data)?.length) return;
-    const raw=await probe(read,apiPath,{...search,diff:"0"},budget);
-    if (!raw) return null;
-    const {data,meta}=raw, axis=dateAxis(data), ranks=matrix(data);
-    if (meta.coverage.appliedDiff!==false || meta.coverage.requestedDiff!==false ||
-        meta.coverage.comparableLineage!==true || meta.coverage.source!==original.meta.coverage.source ||
-        field(data,"diff")!=="0" || field(data,"type")!==field(original.data,"type") ||
-        data.offset!==original.data.offset || data.limit!==original.data.limit || data.total!==original.data.total ||
-        !ranks?.length || !axis || days.length!==axis.length ||
-        !days.every((d,i)=>day(d.date) && d.date===axis[i].date && d.status===axis[i].status) ||
-        data.rows.length!==original.data.rows.length ||
-        data.rows.some(r=>!Number.isFinite(r.dailyValue) || r.dailyValue!==r.value)) return null;
-    // Check the unpaginated matrix independently, including an empty detail page.
-    for (const {date} of axis) {
-        if (!day(date)) return null;
-        for (const rank of ranks) {
-            const cell=rank[date];
-            if (cell!=null && (typeof cell!=="object" || typeof cell.detail!=="string" ||
-                !cell.detail.startsWith("當日 "))) return null;
-        }
-    }
-    return raw;
-}
-
 // Only provide a new, unchecked range after a complete negative result.
 // Null is reserved for the deadline. A failed or mismatched read proves nothing.
 export type Alternative = {href:string; range:string; note:string; evidence?:string; unchecked?:boolean; peakDay?:{date:string;href:string}};

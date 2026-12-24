@@ -1,4 +1,4 @@
-import {dayReport, dateAxis, otherCity, preferredRanking} from "@/lib/report-recovery";
+import {dayReport, dateAxis, otherCity} from "@/lib/report-recovery";
 import {withObservationLinks} from "@/lib/observation-links";
 import {ChannelEventBoard} from './ai/ChannelEventBoard';
 import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
@@ -157,9 +157,9 @@ function signed(value:number) {
     return text==="-0" ? "0" : value>0 && text!=="0" ? "+"+text : text;
 }
 
-function DailyRankingNote({data,coverage,path,search,fallback,example}: {
+function DailyRankingNote({data,coverage,path,search,example}: {
     example?:NonNullable<ReturnType<typeof rankingExamples>>["example"];
-    data:ReportData; coverage:ReportMeta["coverage"]; path:string; search:Search; fallback:boolean;
+    data:ReportData; coverage:ReportMeta["coverage"]; path:string; search:Search;
 }) {
     // The full date axis includes withheld and unparseable dates, even on a paginated report.
     const days = dateAxis(data);
@@ -177,13 +177,12 @@ function DailyRankingNote({data,coverage,path,search,fallback,example}: {
             <p className="font-semibold text-zinc-900 dark:text-zinc-100">{!valid ? "這段期間沒有可用的詞彙資料。"
                 : coverage.appliedDiff ? "先看當日原值，名次仍按差值排列。"
                 : coverage.requestedDiff ? "無法跨日比較，僅顯示當日原值。"
-                : sparse && search.diff===undefined ? "有缺日，預設按當日原值排名。" : "按當日原值排名。"}</p>
+                : "按當日原值排名。"}</p>
             {switchMode && <Link className={ui.button+" shrink-0 max-sm:px-2"} prefetch={false}
                 href={path+queryString({...search,diff:coverage.appliedDiff?"0":"1"})}>
                 {coverage.appliedDiff?"改按當日原值排名":"改按差值排名"}
             </Link>}
         </div>
-        {fallback && <p>未能確認相同條件的原值榜，保留差值榜的名次。</p>}
         <p>有效資料 {valid} / {days.length} 天{missing > 0 &&
             `，缺少的 ${missing} 天${coverage.appliedDiff ? "仍計入分母，" : ""}不代表零。`}</p>
         {sparse && coverage.appliedDiff && <p className="text-amber-900 dark:text-amber-300">
@@ -436,8 +435,7 @@ export async function ExpandedReport({
         rejectMalformedPayload();
         return <Unavailable path={path} search={search} status={502} title={title} />;
     }
-    const preferred = await preferredRanking(api,apiPath,request,result.response);
-    const {data: raw, meta} = preferred ?? result.response;
+    const {data: raw, meta} = result.response;
     const comparison = /^\/(groups\/[^/]+\/live|keywords\/[^/]+\/live\/trends)$/.test(path);
     const {data,missing,usedAlias} = identifyMissingTags(comparison ? liveComparison(raw) : withObservationLinks(raw, path), path);
     const dailyTrend = path === "/live/trends/daily";
@@ -587,7 +585,7 @@ export async function ExpandedReport({
             ) : (
                 <section key={`${section.title}-${index}`} className={section.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-xl min-w-0" : undefined}>
                     <SectionHeading title={section.title} />
-                    {section.key === "rank-matrix" && <DailyRankingNote example={examples?.example} fallback={preferred===null} data={data} coverage={meta.coverage} path={path} search={search}/>}
+                    {section.key === "rank-matrix" && <DailyRankingNote example={examples?.example} data={data} coverage={meta.coverage} path={path} search={search}/>}
                     {section.rows.length ? section.columns.length <= NARROW_SECTION_COLUMNS && section.rows.length > SECTION_PREVIEW_ROWS ? (
                         <div className={sectionPreview}>
                             <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory}
@@ -631,7 +629,7 @@ export async function ExpandedReport({
                 </details>
             ))}
             {uncachedKeyword && <p className="text-sm"><Link className="text-brand-700 hover:underline dark:text-brand-400" href="/keywords">查看關鍵字排行 →</Link></p>}
-            <Pagination collection={data} search={preferred ? {...search,diff:"0"} : search} path={path} />
+            <Pagination collection={data} search={search} path={path} />
             <ReportMethod path={path} description={data.description} meta={meta} notes={[...(data.notes ?? []), ...(family === 'live' ? liveCoverageNotes(meta.coverage) : [])]} />
         </>
     );

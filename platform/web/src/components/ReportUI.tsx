@@ -1,5 +1,5 @@
-import {Suspense} from 'react';
 import {channelEventDay} from '@/lib/channel-event-recovery';
+import {Held} from '@/components/Held';
 import {ChannelEventRecovery} from './ChannelEventRecovery';
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import SectionTabs from './SectionTabs';
@@ -39,9 +39,9 @@ export function Unavailable({status,title,capacity,rangeHref,path,search}:{path?
   title={capacity?'All time 範圍超過安全上限':day?'事件連結不完整或無法核對':invalid?'篩選條件無效':conflict?'來源資料無法唯一對應':pending?'這份報表正在移轉':'資料暫時無法讀取'}
   actions={recovery?<><a className={ui.primary} href={recovery.href}>{recovery.action}</a><Link className={statusSecondary} href="/">回到總覽</Link></>:capacity&&rangeHref?<><Link className={ui.primary} href={rangeHref}>改用最近 366 天</Link><Link className={statusSecondary} href="/">回到總覽</Link></>:failure?<><a className={ui.primary} href="">重新讀取這一頁</a><Link className={statusSecondary} href="/">回到總覽</Link></>:<Link className={statusSecondary} href="/">回到總覽</Link>}>
   <p className="m-0">{capacity?'All time 的歷史資料量超過目前安全讀取上限。為避免截斷資料，這次沒有顯示不完整的趨勢。請改用自訂日期範圍；自訂日期最多 366 天。':invalid?recovery?.message??'請檢查日期、頻道與篩選條件後重新查詢。':conflict?'來源名稱對應多筆紀錄，或來源版本已變動。請回到原始來源重新選擇。':pending?'這個新版頁面尚未完成資料與行為驗證；目前不顯示未經驗證的統計。':'這一頁需要的觀測資料目前讀不到，通常幾秒到幾分鐘內就會恢復。無法讀取不代表影片、頻道或觀看數為零。'}</p>
-  {day && path && search && <Suspense fallback={<p role="status">正在核對當日事件…</p>}>
+  {day && path && search && <Held>
    <ChannelEventRecovery path={path} search={search} date={day.date}/>
-  </Suspense>}
+  </Held>}
  </StatusCard></>;
 }
 /** The default names no control: a caller whose page has filters says so itself. */

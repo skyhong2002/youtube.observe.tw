@@ -1,5 +1,5 @@
-import {Suspense} from "react";
 import Link from "next/link";
+import {Held} from '@/components/Held';
 import {cityWindow,mayorDay} from "./mayor-dates";
 import {api, type ReportMeta, type Search} from "@/lib/api";
 import {checkedSiblings, dayReport, otherCandidate, otherComparison, otherGroup, otherLive, otherLiveTrend, otherRanking, type Alternative, type CandidateAlternative, type Sibling} from "@/lib/report-recovery";
@@ -103,8 +103,8 @@ const dailyTopics:Sibling={label:"每日議題",href:"/ai/days"};
 async function CheckedElsewhere({items}:{items:Sibling[]}) {
     return <Siblings items={await checkedSiblings(api,items)} dated={false}/>;
 }
-/** Read only after the page's own periods came back empty, and streamed so it never delays them. */
-export const Elsewhere=({items}:{items:Sibling[]})=><Suspense fallback={<Siblings items={items} dated={false}/>}><CheckedElsewhere items={items}/></Suspense>;
+/** Read only after the page's own periods came back empty, within its own deadline. */
+export const Elsewhere=({items}:{items:Sibling[]})=><Held><CheckedElsewhere items={items}/></Held>;
 export const mayorElsewhere:Sibling[]=[dailyTopics,{label:"最新影片",href:"/videos"}];
 const groupElsewhere:Sibling[]=[{label:"每日直播排行",href:"/live/days"},dailyTopics];
 const tabSibling=(path:string,search:Search,coverage:ReportMeta["coverage"],tab:string,label:string):Sibling[]=>{

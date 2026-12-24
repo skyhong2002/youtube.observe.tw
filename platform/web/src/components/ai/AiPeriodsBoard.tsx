@@ -55,11 +55,19 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
     }
     if(!Array.isArray(result.response.data.rows)){rejectMalformedPayload();return <Unavailable status={502} title={title}/>;}
     const view=await defaultPeriod(api,apiPath,search,result.response);
-    const {data,meta,window:{original,checked}}=view;
+    const {meta,window:{original,checked}}=view;
     search=view.search;
+    let data=view.data;
+    // The switched period was verified from its first page; list the rest as the default path does.
+    if(original&&data.rows.length<(data.total??0)){
+        const full=await readAiReportPages(apiPath,search);
+        if(full.ok&&Array.isArray(full.response.data.rows)&&full.response.data.total===data.total)data=full.response.data;
+    }
     const filter=(key:string)=>{const v=data.filters?.find(f=>f.key===key)?.value;return typeof v==="string"?v:"";};
     const from=filter("from"),to=filter("to"),month=filter("month")||null,condition=filter("condition")||"all",type=filter("type");
     const topics=periodTopics(data.rows),stats=periodStats(topics),days=rangeDays(from,to);
+    // Day and summary counts describe the listed topics, so a partial list must not read as the whole period.
+    const listed=data.rows.length===data.total?"":"本頁列出的議題中，";
     const scope=condition==="all"?"":`「${conditionLabel(condition)}」條件`;
     return <>
         <Heading title={aiPeriodsTitle({from,to,month},condition)} lead={`${month?`${from} – ${to} · `:""}${count(data.total)} 個事件${type?` · 資料類型 ${type}`:""}`} meta={meta}/>
@@ -79,10 +87,10 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
                 <button className={ui.primary} type="submit">套用期間</button>
             </form>
             {/* Two zero cards and an empty heading say less than the empty state below. */}
-            {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{count(stats.dates)} / {count(days)} 天有每日議題。{count(stats.stored)} 個有彙整統計。</p>
+            {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{listed}{count(stats.dates)} / {count(days)} 天有每日議題。{count(stats.stored)} 個有彙整統計。</p>
             <section className="hidden grid-cols-2 gap-3 sm:grid" aria-label="期間統計">
-                <Metric label="事件" value={count(data.total)} unit="個" detail={`${count(stats.dates)} / ${count(days)} 天有每日議題`}/>
-                <Metric label="彙整統計" value={count(stats.stored)} unit="個事件" detail={`其餘 ${count(topics.length-stats.stored)} 個只有原始每日議題`}/>
+                <Metric label="事件" value={count(data.total)} unit="個" detail={`${listed}${count(stats.dates)} / ${count(days)} 天有每日議題`}/>
+                <Metric label="彙整統計" value={count(stats.stored)} unit="個事件" detail={`${listed}其餘 ${count(topics.length-stats.stored)} 個只有原始每日議題`}/>
             </section>
             <h2 className="text-lg font-semibold max-sm:sr-only">期間事件</h2></>}
             {topics.length?<TableScroller label="期間事件表格，可左右捲動">

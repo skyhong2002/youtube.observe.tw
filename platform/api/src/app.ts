@@ -244,7 +244,7 @@ export function buildApp(options: AppOptions = {}) {
     registerAiEventHistory(register, reader);
     registerLiveHistory(register, reader, clock);
     registerLiveExtra(register, reader, clock);
-    registerLiveWall(register);
+    registerLiveWall(register,reader);
     registerComparisons(register, reader, clock);
     registerAiHistory(register, reader, clock);
     registerCloud(register, reader, clock);

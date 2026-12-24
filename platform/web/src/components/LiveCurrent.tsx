@@ -25,7 +25,7 @@ const link='underline decoration-zinc-300 underline-offset-2 hover:text-brand-70
 const quiet='text-xs text-zinc-600 dark:text-zinc-400';
 /** YouTube's start time; the publication time stands in until YouTube reports one, and is labelled as such. */
 const startOf=(row:LiveRow)=>row.startedAt??row.publishedAt;
-const trendChange=(row:LiveRow)=>row.trend.length<2?null:(row.trend.at(-1)!.value-row.trend[0]!.value)/Math.max(row.trend[0]!.value,1);
+const trendChange=(row:LiveRow)=>row.trend.length<2||!row.trend[0]!.value?null:(row.trend.at(-1)!.value-row.trend[0]!.value)/row.trend[0]!.value;
 const peakLabel=(date:string)=>date?date.slice(5).replace('-','/')+' 當日':'日期未記錄';
 
 /** Taipei date the day's peak belongs to. Just after midnight the last count can still be yesterday's,

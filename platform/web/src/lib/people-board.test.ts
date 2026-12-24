@@ -7,8 +7,12 @@ import type {PersonReport, PeopleReport} from "../../../shared/people";
 import {PeopleView} from "../components/people/PeopleView";
 import {PeopleEventCard} from "../components/people/PeopleEventCard";
 import {peopleReport, personReport, peopleMeta} from "./people-fixture";
+import {renderSettled} from './render-settled';
 const render = (data: PersonReport | PeopleReport, search: Search = {}) =>
     renderToStaticMarkup(createElement(PeopleView,{data,meta:peopleMeta,search}));
+
+const settledRender = (data: PersonReport | PeopleReport, search: Search = {}) =>
+    renderSettled(createElement(PeopleView,{data,meta:peopleMeta,search}));
 
 test("ranking carries the selected dates into encoded profile URLs, displays missing dates and keeps zero distinct", () => {
     const html = render(peopleReport,{days:"7", date:"2026-12-13", q:"林", offset:"40"});
@@ -108,13 +112,13 @@ test("exactly two observed event counts show the dates and zero across gaps", ()
     assert.match(render(peopleReport),/viewBox="0 0 96 32"/);
 });
 
-test("empty results can search 90 days then earlier windows with the same research filters", () => {
+test("empty results can search 90 days then earlier windows with the same research filters", async () => {
     const coverage = {...peopleReport.coverage, observedDays:0, updatedAt:null};
-    const list = render({...peopleReport, coverage, ranking:[], total:0}, {q:"林", sort:"latest", order:"asc", limit:"10", offset:"40"});
+    const list = await settledRender({...peopleReport, coverage, ranking:[], total:0}, {q:"林", sort:"latest", order:"asc", limit:"10", offset:"40"});
     assert.ok(list.includes('/people?q='+encodeURIComponent("林")+'&amp;sort=latest&amp;order=asc&amp;limit=10&amp;date=2026-12-13&amp;days=90'));
     assert.match(list,/href="\/ai\/days">查閱每日議題/);
     assert.doesNotMatch(list,/offset=40|最近有資料|date=2026-12-14/);
-    const person = render({...personReport, coverage:{...coverage,days:90,from:"2026-09-15"}, events:0, timeline:[], total:0},
+    const person = await settledRender({...personReport, coverage:{...coverage,days:90,from:"2026-09-15"}, events:0, timeline:[], total:0},
         {channelId:"39",tone:"正面",offset:"10",days:"90",date:coverage.to});
     assert.ok(person.includes('/people/'+encodeURIComponent(personReport.name)+'?channelId=39&amp;tone='+encodeURIComponent("正面")+'&amp;days=90&amp;date=2026-09-14'));
     assert.match(person,/href="\/channels\/39\/ai\/days">查閱頻道每日分析/);

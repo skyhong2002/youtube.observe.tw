@@ -195,6 +195,22 @@ test('the switched periods page is labelled, and a failed lookup is not repeated
  assert.doesNotMatch(empty,/預設期間沒有議題|正在核對/);assert.equal(urls.length,3);
 });
 
+test('a switched period longer than one page is listed in full before its days are counted',async t=>{
+ const all=Array.from({length:240},(_,i)=>({...filledPeriod.rows[0]!,date:`2026-10-${String(11-Math.floor(i/30)).padStart(2,'0')}`}));
+ let later=true;
+ t.mock.method(globalThis,'fetch',async(input:string|URL|Request)=>{
+  const url=new URL(String(input instanceof Request?input.url:input)),offset=Number(url.searchParams.get('offset')??0);
+  if(url.pathname.endsWith('/ai/days'))return Response.json({data:day(),meta});
+  if(!url.searchParams.has('to'))return Response.json(emptyPeriod);
+  if(offset&&!later)return Response.json({},{status:503});
+  return Response.json({data:{...filledPeriod,rows:all.slice(offset,offset+200),total:240,limit:200,offset},meta:noSources});
+ });
+ const page=async()=>settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{},title:'跨日',family:'ai'}) as ReactElement);
+ assert.match(await page(),/240 個事件.*8 \/ 8 天有每日議題/s);
+ later=false;
+ assert.match(await page(),/本頁列出的議題中，7 \/ 8 天有每日議題/s);
+});
+
 test('a channel day states its date and switches days without the stored record of the page being left',()=>{
  const path='/channels/39/ai/days',href=path+'?pk=31&event=甲';
  const data={...report({rows:[{date:'2026-10-11',title:{value:'甲',href},videos:1}],total:1}),period:{from:'2026-10-05',to:'2026-10-11'}};

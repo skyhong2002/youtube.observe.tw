@@ -1,5 +1,5 @@
-import {Suspense} from "react";
 import Link from "next/link";
+import {Held} from '@/components/Held';
 import SectionTabs from "@/components/SectionTabs";
 import {Heading,DataNotice,Unavailable,Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
@@ -125,10 +125,10 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 </details>
             </section>
             <PromptStatus data={data}/>
-            {period&&!period.custom&&media&&<Suspense fallback={<p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">正在對照同日議題…</p>}>
+            {period&&!period.custom&&media&&<Held>
                 <PromptDailyComparison date={period.from} condition={condition} conditionLabel={conditionLabel(condition)} typeName={typeName}
                     sourceCount={data.sourceCount} media={media} omittedMedia={omitted} sourceChecks={data.sourceChecks}/>
-            </Suspense>}
+            </Held>}
             <PromptDetails data={data} filters={filters} omitted={omitted}/>
             {media&&(media.length>0||omitted.length>0)&&<section className="space-y-3" aria-labelledby="prompt-media">
                 <h2 className="text-base font-semibold" id="prompt-media">媒體事件來源</h2>

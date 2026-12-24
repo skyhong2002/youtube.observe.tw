@@ -390,3 +390,5 @@ export interface VideoTagEvidenceData {
         ruleVersion: string;
     }[];
 }
+/** A wall stream's stored record; null when this site has none, absent when the read failed. */
+export interface LiveWallRecord { title:string;channelId:number;channelTitle:string;liveAt:string|null;updatedAt:string|null }

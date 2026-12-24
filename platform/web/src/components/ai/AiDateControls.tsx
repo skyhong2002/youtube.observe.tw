@@ -1,5 +1,6 @@
 import Link from "next/link";
-import {Suspense,type ReactNode} from "react";
+import {Held} from '@/components/Held';
+import {type ReactNode} from "react";
 import type {Search} from "@/lib/api";
 import {findAiDate,findAiDates,type AiDateChoice,type AiDateEvidence,type AiDateQuery} from "@/lib/ai-date-evidence";
 import {taipeiToday} from "@/lib/ai-hours-board";
@@ -80,7 +81,7 @@ export function AiDateEmpty({title,description,query,checked,kept,children}:{tit
         <h2 className="text-base font-semibold tabular-nums">{title}</h2>
         <p className={"mt-1 leading-relaxed "+minor}>{description}</p>
         {checked!==undefined?<AiDateHint found={checked} kept={kept}/>
-            :<Suspense fallback={<AiDateHint kept={kept}/>}><Loader query={query} kept={kept}/></Suspense>}
+            :<Held><Loader query={query} kept={kept}/></Held>}
         {children&&<nav aria-label="其他查法" className="mt-3 flex flex-wrap gap-x-5 border-t border-zinc-200 pt-2 dark:border-zinc-700 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">{children}</nav>}
     </section>;
 }
