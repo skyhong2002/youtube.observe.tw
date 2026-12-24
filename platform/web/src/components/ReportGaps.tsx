@@ -111,6 +111,13 @@ const tabSibling=(path:string,search:Search,coverage:ReportMeta["coverage"],tab:
     const href=familyTabs(path,search,coverage).find(item=>item.label===tab)?.href;
     return href?[{label,href}]:[];
 };
+/** The remaining empty reports keep their own explanation; this only adds reports checked to have something. */
+export function emptyElsewhere(path:string,search:Search,coverage:ReportMeta["coverage"]):Sibling[]|undefined {
+    if (path==="/live/tags") return [{label:"每日直播排行",href:"/live/days"},{label:"最新直播觀測",href:"/live/current"}];
+    const tag=path.match(/^\/tags\/(\d+)\/live\/videos$/)?.[1];
+    // The category list needs a recorded source peak; the daily ranking also counts valid samples.
+    if (tag) return [{label:"這個分類的每日直播排行",href:"/live/days"+queryString({tagid:tag,date:typeof coverage.to==="string"?coverage.to:undefined})},...tabSibling(path,search,coverage,"影片","分類影片")];
+}
 const trendSiblings:Record<"live"|"keywords",Record<string,Omit<Sibling,"href">>>={
     live:{"每日直播排行":{label:"每日直播排行"},"最新觀測排行":{label:"最新直播觀測"}},
     keywords:{"影片":{label:"這個關鍵字的影片"},"群組趨勢":{label:"群組趨勢",trend:true}},
@@ -198,6 +205,16 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 <p className="mt-1 text-zinc-600 dark:text-zinc-300">本期 {data.series!.length} 組 × {points.length} 天，有值 0 筆。尚未核對其他期間，缺值不代表零。</p>
             </div>
             <Elsewhere items={[...tabSibling(path,search,coverage,"影片","這個關鍵字的影片"),...tabSibling(path,search,coverage,"逐日","關鍵字逐日排行")]}/>
+        </section>;
+    }
+    if (/^\/tags(?:\/\d+)?\/trends$/.test(path) && noTrend && data.series![0].points.length) {
+        const points=data.series![0].points;
+        return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums"}>
+            <div>
+                <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有七日趨勢值</h2>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-300">{points.length} 個時點都缺少每日紀錄。尚未核對其他期間，缺值不代表零。</p>
+            </div>
+            <Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),...tabSibling(path,search,coverage,"逐日","分類逐日排行")]}/>
         </section>;
     }
     if (/^\/groups\/[^/]+\/trends$/.test(path) && noTrend) {

@@ -77,6 +77,8 @@ export interface VideoRow {
     youtubeUrl: string;
 }
 export interface LiveRow extends VideoRow {
+    /** Categories of this channel that the live lists do not name. */
+    otherTags?: number;
     partialLogEvidence?: boolean;
     currentViewers: number;
     todayPeak: number;

@@ -33,11 +33,9 @@ export function DateJump({action,date,keep={},children,previous,next}:{action:st
     </form>;
 }
 
-/** `found` undefined = still checking, null = nothing could be confirmed. */
-export function AiDateHint({found,kept}:{found?:AiDateEvidence|null;kept?:string}){
-    if(!found)return <p className={"mt-2 leading-relaxed "+minor} role={found===undefined?"status":undefined}>
-        {found===undefined?"正在核對其他有資料的日期。":"目前無法確認其他有資料的日期。"}
-    </p>;
+/** `found` null = nothing could be confirmed. */
+export function AiDateHint({found,kept}:{found:AiDateEvidence|null;kept?:string}){
+    if(!found)return <p className={"mt-2 leading-relaxed "+minor}>目前無法確認其他有資料的日期。</p>;
     const daily=found.status==="daily";
     return <div className="mt-3">
         <p className={minor}>{daily?"每日議題可確認有資料的日期":"可確認有資料的日期"}</p>

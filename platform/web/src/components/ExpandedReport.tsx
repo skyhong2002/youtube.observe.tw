@@ -10,7 +10,7 @@ import {filterOptionsMatch, type FilterOptions} from '../../../shared/filter-opt
 import {familyTabs} from '@/lib/report-navigation';
 import {ObservationValue} from './ObservationValue';
 import {ReportTable} from './ReportTable';
-import {CandidateDates, candidateReport, emptyGroupRanking, liveTrend, reportGap, Elsewhere, mayorElsewhere } from './ReportGaps';
+import {CandidateDates, candidateReport, emptyGroupRanking, liveTrend, reportGap, Elsewhere, emptyElsewhere, mayorElsewhere } from './ReportGaps';
 import {ReportWordCloud} from './ReportWordCloud';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {LiveDayControls, liveCalendar} from './LiveDayControls';
@@ -485,6 +485,7 @@ export async function ExpandedReport({
     const emptyHint = (adjustable ? "可在上方調整日期或篩選條件。"
         : "這頁的範圍固定，沒有日期或篩選選項。" + (tabs.length > 1 ? "可從上方改看其他報表。" : "")) + "未收錄不代表來源沒有發布內容。";
     const cloudGap = emptyCloud(path,data);
+    const elsewhere = data.total===0 && !data.rows.length ? emptyElsewhere(path,search,meta.coverage) : undefined;
     const examples = rankingExamples(data,meta.coverage);
     const rankingDays = meta.coverage.appliedDiff === true ? dateAxis(data) : undefined;
     const missingDays = rankingDays?.filter(day=>day.status!=="available").length ?? 0;
@@ -600,7 +601,7 @@ export async function ExpandedReport({
             ))}
             </div>
             {daily ? <ChannelDailyList list={daily}/> : data.rows.length > 0 ? (
-                <ObservationRows data={data} fold={foldRows || Boolean(gap) || Boolean(mayorCity && data.series?.length && !hasObservations)} title={liveTags?`直播詞彙排行 · 共 ${count(data.total)} 個詞彙`:"觀測資料"}>
+                <ObservationRows data={data} fold={foldRows || Boolean(gap && !tagTrend) || Boolean(mayorCity && data.series?.length && !hasObservations)} title={liveTags?`直播詞彙排行 · 共 ${count(data.total)} 個詞彙`:"觀測資料"}>
                     {gap && metrics}
                     {rankingDays && rankingDays.length>0 && <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-300">
                         差值按期間 {rankingDays.length} 天計算 · 有效資料 {rankingDays.length-missingDays} 天
@@ -620,7 +621,7 @@ export async function ExpandedReport({
               !data.series?.length ? (
                 data.sections?.some(section => !provenanceSection(section)) ? null
                     : path==="/live/continuous" && data.total===0 ? <LiveEmpty path={path} apiPath={apiPath} search={search} hours={filters.find(filter=>filter.key==="hours")?.value}/>
-                    : <Empty {...(uncachedKeyword ? keywordEmpty : {description:emptyHint})} />
+                    : <Empty {...(uncachedKeyword ? keywordEmpty : /^\/tags\/\d+\/live\/videos$/.test(path) ? {title:"這個範圍沒有記錄來源峰值的直播",description:"這份排行只列有來源峰值的日誌。每日直播排行也計入有效取樣，可能仍有資料。"} : {description:emptyHint})} />
             ) : null}
             {data.sections?.filter((section) => provenanceSection(section) && section.rows.length).map((section, index) => (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">
@@ -629,6 +630,7 @@ export async function ExpandedReport({
                 </details>
             ))}
             {uncachedKeyword && <p className="text-sm"><Link className="text-brand-700 hover:underline dark:text-brand-400" href="/keywords">查看關鍵字排行 →</Link></p>}
+            {elsewhere && <section className="my-4 text-sm leading-relaxed"><Elsewhere items={elsewhere}/></section>}
             <Pagination collection={data} search={search} path={path} />
             <ReportMethod path={path} description={data.description} meta={meta} notes={[...(data.notes ?? []), ...(family === 'live' ? liveCoverageNotes(meta.coverage) : [])]} />
         </>

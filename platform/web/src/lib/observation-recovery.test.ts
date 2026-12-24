@@ -34,7 +34,7 @@ function api(replies: Record<string, unknown>) {
     return {read, calls};
 }
 const daily = {date: "2026-10-11", source: "daily-cache"};
-const hint = (found: Recovery | null | undefined, source: RecoverySource, path: string, search: Search = {}, days = 7) =>
+const hint = (found: Recovery | null, source: RecoverySource, path: string, search: Search = {}, days = 7) =>
     renderToStaticMarkup(createElement(RecoveryHint, {found, source, path, search, coverage: {...coverage, days}}));
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]*)"/g)].map(m => decodeURIComponent(m[1]!.replaceAll("&amp;", "&")));
 
@@ -126,7 +126,7 @@ test("unconfirmed states link to evidence without offering a switch", () => {
     assert.match(reference, /無法確認這份報表當日也有分析。每日分析也收錄當日累計的版本/);
     assert.deepEqual(hrefs(hint(null, channel, "/channels/39/insights")), ["/channels/39/ai/days"]);
     assert.match(hint(null, channel, "/x"), /目前無法確認/);
-    assert.doesNotMatch(reference+hint(undefined, channel, "/x"), /切換到/);
+    assert.doesNotMatch(reference+hint(null, channel, "/x"), /切換到/);
 });
 
 test("empty reports lead with recovery and drop zero counts, unusable controls and repeated gaps", async () => {

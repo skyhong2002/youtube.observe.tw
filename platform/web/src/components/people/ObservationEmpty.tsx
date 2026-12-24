@@ -44,12 +44,12 @@ function matchText(source: RecoverySource, found: Extract<Recovery, {status: "co
     return facts.filter(Boolean).join(" · ");
 }
 
-/** `found` undefined = still checking, null = no date could be verified. */
-export function RecoveryHint({found, path, search, coverage: c, source}: Omit<EmptyProps, "title"> & {found?: Recovery | null}) {
+/** `found` null = no date could be verified. */
+export function RecoveryHint({found, path, search, coverage: c, source}: Omit<EmptyProps, "title"> & {found: Recovery | null}) {
     const history = historyOf(source);
     if (!found) return <div className="mt-2">
-        <p className={"leading-relaxed "+minor} role={found === undefined ? "status" : undefined}>
-            {found === undefined ? "正在核對其他有分析的日期。" : "目前無法確認其他有分析的日期。"}
+        <p className={"leading-relaxed "+minor}>
+            目前無法確認其他有分析的日期。
             也可到{history.label}查看實際日期，再用「自訂期間」核對。
         </p>
         <Link prefetch={false} className={textLink} href={history.path}>查閱{history.label} →</Link>

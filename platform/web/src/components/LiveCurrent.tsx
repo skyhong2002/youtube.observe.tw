@@ -16,10 +16,10 @@ const COLUMNS:LiveSortColumn[]=[
     {key:'current',label:'最後觀測在線',numeric:true,className:'number',hint:'下方為該筆觀測的台北時間'},
     {key:'todayPeak',label:'觀測日峰值',numeric:true,className:'number',hint:'最後在線、當日取樣與每日紀錄的最大值'},
     {key:'trend',label:'取樣增減率',numeric:true,className:'number',hint:'當日取樣日誌首筆到末筆的增減比例，末筆可能早於最後觀測'},
-    {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number',hint:'另一份直播摘要，更新時間不同'},
     {key:'channel',label:'頻道',text:true},
     {key:'tags',label:'頻道分類',text:true},
     {key:'start',label:'開播時間'},
+    {key:'allTimePeak',label:'摘要峰值',numeric:true,className:'number',hint:'另一份直播摘要，更新時間不同；比較同一天請用觀測日峰值'},
 ];
 const link='underline decoration-zinc-300 underline-offset-2 hover:text-brand-700 dark:decoration-zinc-600';
 const quiet='text-xs text-zinc-600 dark:text-zinc-400';
@@ -39,8 +39,11 @@ export function peakDate(row:LiveRow,asOf:string) {
 }
 /** The change from the first to the last sample; null with fewer than two samples or a zero start. */
 export function sampleChange(row:Pick<LiveRow,'trend'>) {
-    if(row.trend.length<2||!row.trend[0]!.value)return null;
-    const start=row.trend[0]!.value,change=(row.trend.at(-1)!.value-start)/start*100;
+    return row.trend.length<2?null:changeText(row.trend[0]!.value,row.trend.at(-1)!.value);
+}
+function changeText(start:number,end:number) {
+    if(!start)return null;
+    const change=(end-start)/start*100;
     return (change>0?'+':change<0?'−':'')+Math.abs(change).toFixed(1)+'%';
 }
 function SampleRange({row}:{row:LiveRow}) {
@@ -61,8 +64,8 @@ type Gap=NonNullable<ReturnType<typeof sampleGap>>;
 const lagText=({minutes}:Gap)=>[minutes>=60&&Math.floor(minutes/60)+' 小時',minutes%60>0&&minutes%60+' 分'].filter(Boolean).join(' ');
 const differenceText=({difference}:Gap)=>difference?(difference>0?'多 ':'少 ')+count(Math.abs(difference))+' 人':'人數相同';
 const SampleNote=({row}:{row:LiveRow})=>{
-    const gap=sampleGap(row);
-    return row.trend.length?<span className={'block '+quiet}>另一份取樣日誌{gap&&'，末筆比最後觀測早 '+lagText(gap)+'、'+differenceText(gap)}。</span>:null;
+    const gap=sampleGap(row),through=gap&&changeText(row.trend[0]!.value,row.currentViewers);
+    return row.trend.length?<span className={'block '+quiet}>另一份取樣日誌{gap&&'，末筆比最後觀測早 '+lagText(gap)+'、'+differenceText(gap)}{through&&`；首筆到最後觀測為 ${through}`}。</span>:null;
 };
 const summaryPeakLower=(row:LiveRow)=>row.allTimePeak!=null&&row.todayPeak>row.allTimePeak;
 const SummaryPeakNote=({row}:{row:LiveRow})=>summaryPeakLower(row)
@@ -80,7 +83,9 @@ function Channel({row,className}:{row:LiveRow;className:string}) {
 }
 const Tags=({row,className=''}:{row:LiveRow;className?:string})=>row.tags.length
     ? <>{row.tags.map((tag,index)=><Fragment key={tag.id}>{index>0&&'、'}<Link className={className} href={`/live/current?tagid=${tag.id}`} prefetch={false}>{tag.name}</Link></Fragment>)}</>
-    : <>—</>;
+    : row.otherTags
+        ? <Link className={className} href={`/channels/${row.channelId}`} prefetch={false}>其他分類 {count(row.otherTags)} 項</Link>
+        : <>—</>;
 const Fact=({label,children}:{label:string;children:ReactNode})=><div className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
     <dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="m-0 tabular-nums">{children}</dd>
 </div>;
@@ -132,12 +137,13 @@ function PhoneLinks({row}:{row:LiveRow}) {
 function DesktopSamples({row}:{row:LiveRow}) {
     if(!row.trend.length)return <>—</>;
     const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row),single=row.trend.length===1;
+    const through=gap&&changeText(start.value,row.currentViewers);
     return <>
         <span className="inline-flex items-center justify-end gap-1.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}><Trend row={row} className="h-4 w-8"/>
             <span className="text-base font-medium tabular-nums">{sampleChange(row)??(single?'僅 1 筆':'無法計算')}</span></span>
         <details className="group/samples">
             <summary className={'flex min-h-6 cursor-pointer list-none items-center justify-end gap-1 leading-4 tabular-nums [&::-webkit-details-marker]:hidden '+quiet}>
-                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">不含最後觀測</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
+                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">{through?`算到最後觀測 ${through}`:'不含最後觀測'}</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
             <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{row.trend.length} 筆取樣</span>
                 {gap&&<><span className="block">末筆較最後觀測早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></>}</small>
         </details>
@@ -159,11 +165,11 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
         <td className="number"><b className="text-base font-medium">{count(row.todayPeak)}</b>
             <small className={'block '+quiet}>{peakLabel(peakDate(row,asOf))}{row.partialLogEvidence&&' · 部分取樣'}</small></td>
         <td className="number"><DesktopSamples row={row}/></td>
-        <td className="number"><span className="text-zinc-700 dark:text-zinc-300">{count(row.allTimePeak)}</span>
-            {summaryPeakLower(row)&&<small className={'block leading-4 '+quiet} title="摘要另行更新，比較同一天請用觀測日峰值"><span className="block">低於日峰值</span><span className="block">另次更新</span></small>}</td>
         <td><Channel row={row} className={table.clip.replace('max-w-xs','max-w-36')}/></td>
-        <td>{row.tags.length ? <span className={'line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] '+quiet} title={row.tags.map(tag=>tag.name).join('、')}><Tags row={row} className="hover:underline"/></span> : '—'}</td>
+        <td>{row.tags.length ? <span className={'line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] '+quiet} title={row.tags.map(tag=>tag.name).join('、')}><Tags row={row} className="hover:underline"/></span> : <small className={quiet}><Tags row={row} className="hover:underline"/></small>}</td>
         <td><small><time dateTime={start??undefined} title={dateTime(start)}>{shortDateTime(start)}</time>{!row.startedAt&&row.publishedAt&&<span className={'block '+quiet}>發布時間</span>}</small></td>
+        <td className="number"><small className={quiet}>{count(row.allTimePeak)}</small>
+            {summaryPeakLower(row)&&<small className={'block leading-4 '+quiet} title="摘要另行更新，比較同一天請用觀測日峰值"><span className="block">低於日峰值</span><span className="block">另次更新</span></small>}</td>
     </>;
 }
 

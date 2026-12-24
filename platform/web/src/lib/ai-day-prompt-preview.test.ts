@@ -49,7 +49,7 @@ test('preview counts refer to current sources and link to the same day and condi
  assert.match(html,/預覽如何選取來源與組合提示詞.*至少須引用 1 支影片.*要求模型產出 3–25 個議題.*<\/details>.*沒有符合條件的媒體事件/s);
  assert.doesNotMatch(html.slice(html.indexOf('提示詞統計')),/輸出事件數|3 – 25/);
  // The comparison is part of the finished page, even when the same-day topics cannot be read.
- assert.doesNotMatch(html,/正在對照同日議題/);assert.match(html,/同日議題/);
+ assert.doesNotMatch(html,/正在對照同日議題/);assert.match(html,/同日議題目前讀不到/);
  period.to='2026-10-13T15:59:59Z';
  // An omitted channel gives its reason in plain words; the stored field and code open below it.
  Object.assign(data,{omitted:1,omittedMedia:[{channelId:7,title:'合成頻道',sourcePk:'9',reason:'no_qualifying_events'}],sourceChecks:{status:'complete',truncated:false,

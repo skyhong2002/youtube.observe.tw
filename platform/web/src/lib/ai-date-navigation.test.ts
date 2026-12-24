@@ -101,9 +101,8 @@ test('a period is offered at the same length only after the period report return
  assert.equal((await findAiDate(inside.read,query))?.href,'/ai/days/2026-10-20');assert.equal(inside.calls.length,1);
 });
 
-test('the hint separates checking, unknown, confirmed and daily-only dates',()=>{
+test('the hint separates unknown, confirmed and daily-only dates',()=>{
  const hint=(props:Parameters<typeof AiDateHint>[0])=>render(createElement(AiDateHint,props));
- assert.match(hint({}),/role="status".*正在核對/);
  assert.match(hint({found:null}),/目前無法確認其他有資料的日期/);assert.doesNotMatch(hint({found:null}),/<a /);
  const found={period:'2026-10-11',detail:'3 個議題',href:'/x'};
  assert.match(hint({found:{...found,status:'confirmed'},kept:'「泛綠」條件'}),/可確認有資料的日期.*2026-10-11.*切換到 2026-10-11.*保留「泛綠」條件。其他日子仍可能有資料/);
@@ -206,9 +205,9 @@ test('a switched period longer than one page is listed in full before its days a
   return Response.json({data:{...filledPeriod,rows:all.slice(offset,offset+200),total:240,limit:200,offset},meta:noSources});
  });
  const page=async()=>settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{},title:'跨日',family:'ai'}) as ReactElement);
- assert.match(await page(),/240 個事件.*8 \/ 8 天有每日議題/s);
+ assert.match(await page(),/240 個事件.*8 \/ 8 天有每日議題，0 個有彙整統計。/s);
  later=false;
- assert.match(await page(),/本頁列出的議題中，7 \/ 8 天有每日議題/s);
+ assert.match(await page(),/本頁列出的議題中，7 \/ 8 天有每日議題，0 個有彙整統計。/s);
 });
 
 test('a channel day states its date and switches days without the stored record of the page being left',()=>{

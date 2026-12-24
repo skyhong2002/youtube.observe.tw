@@ -14,7 +14,8 @@ import {reportStyle as ui} from "@/lib/report-styles";
 import {table as cell} from "@/lib/table-styles";
 import {aiStack} from "@/lib/ai-table-stack";
 import {count} from "@/lib/format";
-import {readAiReportPages} from "@/lib/ai-hours-pages";
+import {readAiReportPages,withLaterPages} from "@/lib/ai-hours-pages";
+import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import {pageHref} from "@/lib/ai-hours-board";
 import {AiDateEmpty} from "@/components/ai/AiDateControls";
 import {aiPeriodsTitle,periodStats,periodTopics,rangeDays,periodMonths,type PeriodTopic} from "@/lib/ai-periods-board";
@@ -60,8 +61,10 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
     let data=view.data;
     // The switched period was verified from its first page; list the rest as the default path does.
     if(original&&data.rows.length<(data.total??0)){
-        const full=await readAiReportPages(apiPath,search);
-        if(full.ok&&Array.isArray(full.response.data.rows)&&full.response.data.total===data.total)data=full.response.data;
+        let timer:ReturnType<typeof setTimeout>|undefined;
+        const full=await Promise.race([withLaterPages(apiPath,search,view),new Promise<null>(resolve=>{timer=setTimeout(resolve,RECOVERY_BUDGET_MS,null);})]);
+        clearTimeout(timer);
+        if(full)data=full.data;
     }
     const filter=(key:string)=>{const v=data.filters?.find(f=>f.key===key)?.value;return typeof v==="string"?v:"";};
     const from=filter("from"),to=filter("to"),month=filter("month")||null,condition=filter("condition")||"all",type=filter("type");
@@ -87,7 +90,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
                 <button className={ui.primary} type="submit">套用期間</button>
             </form>
             {/* Two zero cards and an empty heading say less than the empty state below. */}
-            {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{listed}{count(stats.dates)} / {count(days)} 天有每日議題。{count(stats.stored)} 個有彙整統計。</p>
+            {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{listed}{count(stats.dates)} / {count(days)} 天有每日議題，{count(stats.stored)} 個有彙整統計。</p>
             <section className="hidden grid-cols-2 gap-3 sm:grid" aria-label="期間統計">
                 <Metric label="事件" value={count(data.total)} unit="個" detail={`${listed}${count(stats.dates)} / ${count(days)} 天有每日議題`}/>
                 <Metric label="彙整統計" value={count(stats.stored)} unit="個事件" detail={`${listed}其餘 ${count(topics.length-stats.stored)} 個只有原始每日議題`}/>

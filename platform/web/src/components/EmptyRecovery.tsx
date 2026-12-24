@@ -27,18 +27,17 @@ export function liveRelaxations(path:string,search:Search,hours?:string):Relaxat
     return items.filter(item=>!!item).slice(0,MAX_RELAXATIONS);
 }
 
-function Options({path,search,items,pending=false}:{path:string;search:Search;items:Relaxation[];pending?:boolean}) {
+function Options({path,search,items}:{path:string;search:Search;items:Relaxation[]}) {
     const zero=items.filter(item=>item.count===0),open=items.filter(item=>item.count!==0);
     const best=open.find(item=>item.count);
     return <div className="mt-3 space-y-2">
-        {pending&&<p role="status" className={minor}>正在核對放寬後的場數…</p>}
         {zero.length>0&&<p className={minor}>已核對：{zero.map(item=>item.label).join('、')}，{zero.length>1?'各自仍是':'仍是'} 0 場。</p>}
         {open.length>0&&<div className="flex flex-wrap gap-2">{open.map(item=>
             <Link key={item.label} className={(item===best?ui.primary:ui.button)+' max-w-full gap-x-2 [overflow-wrap:anywhere]'} prefetch={false}
                 href={path+queryString({...search,...item.drop,offset:undefined})}>
-                <span>{item.label}</span>{!pending&&<span className="tabular-nums">{item.count?`已核對 ${count(item.count)} 場`:'場數尚未核對'}</span>}
+                <span>{item.label}</span><span className="tabular-nums">{item.count?`已核對 ${count(item.count)} 場`:'場數尚未核對'}</span>
             </Link>)}</div>}
-        {!pending&&!best&&<p className="flex flex-wrap gap-x-4">
+        {!best&&<p className="flex flex-wrap gap-x-4">
             <Link className={quiet} href="/live/days" prefetch={false}>看每日直播排行 →</Link>
             <Link className={quiet} href="/live/upcoming" prefetch={false}>看直播預告 →</Link>
         </p>}
@@ -66,16 +65,14 @@ export function LiveEmpty({path,apiPath,search,hours}:{path:string;apiPath:strin
     </section>;
 }
 
-type LiveCounts={live?:number;days?:number};
-function UpcomingLinks({live,days,pending=false}:LiveCounts&{pending?:boolean}) {
+function UpcomingLinks({live,days}:{live?:number;days?:number}) {
     const items=[{href:'/live/current',name:'即時直播',found:live,unit:'場'},{href:'/live/days',name:'每日直播排行',found:days,unit:'部影片'}];
     const zero=items.filter(item=>item.found===0),open=items.filter(item=>item.found!==0),best=open.find(item=>item.found);
     return <div className="mt-3 space-y-2">
-        {pending&&<p role="status" className={minor}>正在核對目前可看的直播…</p>}
         {zero.length>0&&<p className={minor}>已核對：{zero.map(item=>`${item.name} 0 ${item.unit}`).join('、')}。</p>}
         {open.length>0&&<div className="flex flex-wrap gap-2">{open.map(item=>
             <Link key={item.href} className={(item===best?ui.primary:ui.button)+' gap-x-2'} href={item.href} prefetch={false}>
-                <span>看{item.name}</span>{!pending&&<span className="tabular-nums">{item.found?`已核對 ${count(item.found)} ${item.unit}`:'數量尚未核對'}</span>}
+                <span>看{item.name}</span><span className="tabular-nums">{item.found?`已核對 ${count(item.found)} ${item.unit}`:'數量尚未核對'}</span>
             </Link>)}</div>}
     </div>;
 }

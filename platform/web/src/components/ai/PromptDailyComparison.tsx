@@ -140,7 +140,7 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
     </section>;
 }
 
-/** Reads the same day's topics once, within a fixed budget. The preview itself never waits for it. */
+/** Reads the same day's topics once, within a fixed budget. The page waits at most that long, then says the topics could not be read. */
 export async function PromptDailyComparison(props:Props){
     let timer:ReturnType<typeof setTimeout>|undefined;
     let daily:AiDaysData|null=null;

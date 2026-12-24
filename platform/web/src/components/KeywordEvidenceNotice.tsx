@@ -35,6 +35,7 @@ export function KeywordEvidenceNotice({coverage,subject,scopeLabel='目前篩選
   else if(partial)explanation='結果可能不完整，另有來源尚未比對或文字已變動；請參考上方涵蓋數量。';
   else if(complete&&matched!==null&&matched>0)explanation='已收錄的來源影片皆已完成目前版本比對；下方只列出符合這個共同標籤的影片。';
   else if(complete)explanation='上方涵蓋數量與列出的結果不一致，請以列出的影片為準；不能用來推算整體數量。';
+  else if(coverage.coverageStatus==='not-calculated')explanation='全部期間的查詢不計算比對涵蓋率，不能用來推算整體數量。指定日期範圍後可查看涵蓋統計。';
   else explanation='比對涵蓋範圍未完整提供，列出的結果可能不完整；不能用來推算整體數量。';
  }
  else if(notSynchronized)explanation='共同詞彙尚未同步，空列表不代表沒有相關影片。';

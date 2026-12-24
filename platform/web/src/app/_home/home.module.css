@@ -399,17 +399,17 @@
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre {
   position: static;
   transform: none;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 14px;
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 0 12px;
   text-align: left;
   --u: 1px;
-  --logo: 56;
+  --logo: 36;
 }
-.mastheadCloudFrame:has([data-keyword-window-pane]:empty) h1 { grid-row: 1 / 4; }
+.mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre :is(.mastheadTagline, .edition) { margin-top: 0; }
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .editionScope { display: inline; }
 .mastheadCloud:has([data-keyword-window-pane]:empty) .cloudCaption {
-  flex: 0 1 25rem;
+  flex: 0 1 44rem;
   margin: 0;
 }
 .mastheadCloud:has([data-keyword-window-pane]:empty) .cloudFallback { display: block; }

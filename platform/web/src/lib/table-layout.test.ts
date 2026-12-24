@@ -162,7 +162,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(all,/aria-label="直播觀測清單"/);
  assert.match(all,/<span class="sr-only">原始排名 1<\/span>/);
  // Every live column is a sort button (legacy DataTables); none is sorted until the reader picks one.
- assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','最後觀測在線','觀測日峰值','取樣增減率','摘要峰值','頻道','頻道分類','開播時間']);
+ assert.deepEqual([...html.matchAll(/<th[^>]*><button type="button"[^>]*>(?:<!-- -->)?([^<]*)/g)].map(m=>m[1]),['直播','最後觀測在線','觀測日峰值','取樣增減率','頻道','頻道分類','開播時間','摘要峰值']);
  assert.doesNotMatch(html,/aria-sort=/);
  // Cells centre vertically, including the clipped one-line taxonomy.
  assert.match(html,/<table class="[^"]*\[&amp;_td\]:py-1\.5 \[&amp;_td\]:align-middle/);
@@ -189,7 +189,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12<.*2 筆取樣/s);
  // The separate summary peak keeps its column and says in place when it trails the day's peak.
  const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
- assert.match(lower(12),/>12<\/span><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);
+ assert.match(lower(12),/>12<\/small><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);
  for(const value of [null,20,30])assert.doesNotMatch(lower(value),/低於日峰值/);
  bodyRows(html).forEach(row=>assertVideoIdentityRow(row,liveVideoName,liveThumb));
 });

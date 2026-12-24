@@ -247,3 +247,12 @@ test("an empty upcoming list links to checked live lists and labels the time as 
     assert.doesNotMatch(failed,/查詢時間|已核對/);
     assert.match(failed,/看即時直播<\/span><span[^>]*>數量尚未核對/);
 });
+
+test("a category live list without recorded peaks leads to the daily ranking checked for the same day",async t=>{
+    const calls=serve(t,path=>path.startsWith("tags/")?{data:base,coverage:{from:"2026-10-11",to:"2026-10-11"}}:{data:{rows:[{}],total:1}});
+    const html=await page("/tags/7/live/videos");
+    assert.match(html,/這個範圍沒有記錄來源峰值的直播.*也計入有效取樣.*這個分類的每日直播排行.*已核對有資料/s);
+    assert.ok(html.replaceAll("&amp;","&").includes('href="/live/days?tagid=7&date=2026-10-11"'));
+    // Exactly the two reports it links to, one row each, after the page's own read.
+    assert.deepEqual(calls.filter(url=>url.searchParams.get("limit")==="1").map(url=>url.pathname),["/api/v1/live/days","/api/v1/tags/7/videos"]);
+});

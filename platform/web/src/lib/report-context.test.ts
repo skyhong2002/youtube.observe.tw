@@ -151,8 +151,9 @@ test("live vocabulary distinguishes requested days and usable source days from t
     const section={key:"daily-source-totals",title:"每日來源與覆蓋",columns:[{key:"state",label:"來源狀態"}],
         rows:[{state:"已觀測"},{state:"無來源"}]};
     responses(t,{"live/tags":{...report,sections:[section]}});
-    const html=await render("/live/tags");
+    const html=await settledRender("/live/tags");
     assert.match(html,/沒有可排行的直播詞彙.*排行詞彙共 0 個。查詢 2 日，來源已觀測 1 日.*每日來源與覆蓋.*2 個查詢日.*無來源/s);
+    assert.match(html,/改看其他報表.*href="\/live\/days"[^>]*>.*每日直播排行.*尚未核對/s);
     assert.doesNotMatch(html,/2 筆/);
 });
 
@@ -174,8 +175,8 @@ test("query bounds and chart axes include gaps, showing whether the final day wa
         {key:"today",type:"select",value:"0",label:"圖表納入結束日",options:[{label:"不納入（預設）",value:"0"}]}],
         tabRows:[{label:"期間",items:[{label:"一週",href:"/live/trends/daily?days=7&type=count_videos"}]},
             {label:"觀測度量",items:[{active:true,label:"直播影片數",href:"/live/trends/daily?type=count_videos"}]}]}},{from,to});
-    assert.match(await render("/tags/3/trends"),/查詢日期 2026-01-01 至 2026-01-03 · 含首尾共 3 日.*圖表 2026-01-01 至 2026-01-03 · 3 個時點/s);
-    const live=renderToStaticMarkup(await ExpandedReport({...props("/live/trends/daily"),search:{from:"year",to,type:"count_videos"}}));
+    assert.match(await settledRender("/tags/3/trends"),/查詢日期 2026-01-01 至 2026-01-03 · 含首尾共 3 日.*圖表 2026-01-01 至 2026-01-03 · 3 個時點/s);
+    const live=await renderSettled(await ExpandedReport({...props("/live/trends/daily"),search:{from:"year",to,type:"count_videos"}}));
     assert.match(live,/<details class="group mb-4.*篩選條件.*年初至結束日 · <span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
     assert.match(live,/aria-label="期間快捷".*最近來源日.*href="\/live\/trends\/daily\?days=7&amp;type=count_videos".*一週/s);
     assert.doesNotMatch(live,/aria-label="期間"|name="days"/);
@@ -293,7 +294,7 @@ test("a zero, another metric, or a value in a different series keeps the table o
         "groups/main/trends":{...data,series:[series[0],{...series[1],points:[{time:"2026-10-11",value:0}]}]},
     });
     for(const path of ["/groups/words/live","/tags/1/trends","/tags/2/trends","/groups/main/trends"]){
-        const html=await render(path);
+        const html=await settledRender(path);
         assert.match(html,/<h2[^>]*>觀測資料<\/h2>.*?<table/s,path);
         assert.doesNotMatch(html,/觀測明細/);
         if(path==="/tags/1/trends")assert.match(html,/href="\/tags\/1\/videos"[^>]*>0<\/a>/);

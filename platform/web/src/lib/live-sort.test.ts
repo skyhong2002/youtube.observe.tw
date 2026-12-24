@@ -77,7 +77,7 @@ const phone=(html:string)=>html.match(/<ul aria-label="直播觀測清單".*?<\/
 test('phone cards lead with the dated last count and same-day peak; samples and summary peak open on demand',()=>{
  const html=current([live],{offset:20,complete:'/live/current?limit=200'});
  const sort=html.match(/<select.*?<\/select>/s)![0];
- assert.deepEqual(Array.from(sort.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['current','todayPeak','trend','allTimePeak','channel','tags','start']);
+ assert.deepEqual(Array.from(sort.matchAll(/<option value="([^"]+)"/g),m=>m[1]),['current','todayPeak','trend','channel','tags','start','allTimePeak']);
  assert.match(sort,/value="current" selected="">最後觀測在線.*取樣增減率/s);
  assert.match(html,/目前高到低，切換排序方向/);
  const [closed,opened]=phone(html).split('<details');
@@ -133,8 +133,8 @@ test('a sample log that trails the last observation states the gap and never rep
  assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:59:00Z'}),null);
  assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:58:00Z'}),null);
  const html=current([live]),table=html.slice(html.indexOf('<table'));
- assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人。/);
- assert.match(table,/>300<\/strong>.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
+ assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人；首筆到最後觀測為 −25\.0%。/);
+ assert.match(table,/>300<\/strong>.*−12\.5%.*17:55–17:59.*算到最後觀測 −25\.0%.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
  assert.match(phone(current([{...live,currentViewers:1350,updatedAt:'2026-10-11T12:04:00Z'}])),/早 2 小時 5 分、少 1,000 人/);
  assert.match(phone(current([{...live,currentViewers:350,updatedAt:'2026-10-11T10:59:00Z'}])),/早 1 小時、人數相同/);
  assert.doesNotMatch(current([{...live,updatedAt:'2026-10-11T09:59:00Z'}]),/較最後早|末筆比最後觀測早/);
@@ -209,7 +209,15 @@ test('an empty scoped page offers the checked count of all channels and keeps th
 test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{
  const html=current([live],{total:52});
  assert.match(html,/列出 1 場.*最後在線、當日取樣與每日紀錄.*來自另一份直播摘要/s);
- assert.match(html,/>400<\/b><small.*>310<\/span><small[^>]*>.*低於日峰值/s);
+ assert.match(html,/>400<\/b><small.*>310<\/small><small[^>]*>.*低於日峰值/s);
  assert.match(phone(html),/低於觀測日峰值/);
  for(const allTimePeak of [400,500,null])assert.doesNotMatch(current([{...live,allTimePeak}]),/低於觀測日峰值/);
+});
+
+test('categories outside the live short list are said to exist, and a change from zero sorts as unknown',()=>{
+ const html=current([{...live,tags:[],otherTags:2}]);
+ assert.match(html,/頻道分類<\/dt><dd[^>]*><a [^>]*href="\/channels\/\d+"[^>]*>其他分類 2 項/);
+ assert.doesNotMatch(current([{...live,tags:[],otherTags:0}]),/其他分類/);
+ const rise=current([{...live,trend:[{time:'2026-10-11T09:55:00Z',value:0},{time:'2026-10-11T09:59:00Z',value:9}]}]);
+ assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/算到最後觀測|Infinity|NaN/);
 });

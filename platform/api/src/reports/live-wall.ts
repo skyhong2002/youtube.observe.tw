@@ -15,11 +15,12 @@ const news = [
 ];
 const other: Record<string,string[]> = { china:['dSgvHzDGX3k','-GDOZ_XVQDA','OhHsiIvqfgk','imuXJFb2Uh0'],alternate:['6dXQoQqG7o8','mARiTBux7YQ','ex9lbHmXBO0','fJKhyf4C8UY'] };
 /** What this site stores about the listed streams, in one narrow read. Undefined when it failed: the wall still
- * opens and says "not checked" instead of "not collected". */
+ * opens and says "not checked" instead of "not collected". The observation time is the viewer log's: the live row's
+ * own mtime also moves when a poll finds no viewers or a removed video. */
 export async function storedStreams(reader:Pick<Reader,'rows'>,ids:string[]):Promise<Map<string,LiveWallRecord>|undefined> {
     const list=sql.join(ids.map(id=>sql`${id}`),sql`,`);
     try {
-        const rows=await reader.rows(sql`SELECT v.videoId,v.u_id,LEFT(v.title,512) AS title,LEFT(v.channelTitle,256) AS channelTitle,v.mtime,(SELECT MAX(l.mtime) FROM urt_video_live l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS live_at FROM urt_video v WHERE v.videoId IN (${list}) AND BINARY v.videoId IN (${list}) ORDER BY v.pk`,{statementMs:2500});
+        const rows=await reader.rows(sql`SELECT v.videoId,v.u_id,LEFT(v.title,512) AS title,LEFT(v.channelTitle,256) AS channelTitle,v.mtime,(SELECT MAX(COALESCE(l.mtime,l.ctime)) FROM urt_video_live_log l WHERE l.videoId=v.videoId AND BINARY l.videoId=BINARY v.videoId) AS live_at FROM urt_video v WHERE v.videoId IN (${list}) AND BINARY v.videoId IN (${list}) ORDER BY v.pk`,{statementMs:2500});
         return new Map(rows.map(r=>[text(r.videoId),{title:text(r.title),channelId:integer(r.u_id)??0,channelTitle:text(r.channelTitle),liveAt:timestamp(r.live_at),updatedAt:timestamp(r.mtime)}]));
     } catch(error) {
         if(error instanceof DataQueryFailed||error instanceof DataSourceUnavailable)return;
