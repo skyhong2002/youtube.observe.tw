@@ -33,5 +33,5 @@ export function RefreshControl({observed}:{observed?:ObservationTime} = {}) {
 /** The API lists only the hour before it is asked, so an expired list means this page has not fetched a newer
  * one since; it says nothing about whether the source stopped. */
 export function FetchedAt({age,requestedAt}:{age:string|null;requestedAt:string}) {
-    return age ? <span className="tabular-nums">本頁資料取得於 {shortDateTime(requestedAt)}，之後未再更新</span> : null;
+    return age ? <span className="tabular-nums max-sm:basis-full max-sm:text-right">本頁資料取得於 {shortDateTime(requestedAt)}，之後未再更新</span> : null;
 }
