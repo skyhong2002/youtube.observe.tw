@@ -192,6 +192,12 @@ test('server markup lists all six people with units, exact values and named cont
  assert.match(share,/占比＝個人合計 ÷ 名單 6 人同日合計/);assert.match(share,/aria-label="縱軸範圍".*0–20%.*0–100%/s);assert.match(share,/百分點/);
 });
 
+test('a comparison closer than seven days names the shared days in its own column and on phones',()=>{
+ const near=(days:number)=>{const {api,dates}=build(days,(k,i)=>100+k*10+i);return render({series:api,rows:dates.map(date=>({date,observedBuckets:28}))});};
+ const close=near(4);assert.match(close,/<th[^>]*>較 \d\d-\d\d.*?重疊 4 天<\/span><\/th>/);assert.match(close,/，較 \d\d-\d\d（重疊 4 天）/);
+ assert.doesNotMatch(near(30),/重疊 \d 天/);
+});
+
 test('missing share dates explain themselves and keep the raw numbers visible',()=>{
  const {api}=build(3,(k,i)=>k===1&&i<2?null:i===2?null:5,['甲','乙']);
  const html=render({series:[{...api[0]!},{...api[1]!,points:api[1]!.points.map((p,i)=>i===0?{...p,value:5}:p)}]});
@@ -247,7 +253,7 @@ test('every candidate card states its own date and line code',()=>{
  assert.equal(cards.length,6);
  cards.forEach((card,k)=>{
   assert.match(card,/資料日 2026-10-10（本期最新）/);assert.match(card,new RegExp(`圖上代號 ${'ABCDEF'[k]}<`));
-  assert.match(card,/占比（未完整）/);assert.ok(card.includes(`>${api[k]!.points[29]!.value}</strong>`));
+  assert.match(card,/觀看引用占比（未完整）/);assert.ok(card.includes(`>${api[k]!.points[29]!.value}</strong>`));
  });
  assert.doesNotMatch(html,/本期最新為/);
  // Opening on an older comparable date says so, and names the newest date.

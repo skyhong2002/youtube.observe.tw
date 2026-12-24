@@ -14,6 +14,7 @@ import {reportStyle as ui} from '@/lib/report-styles';
 import type {otherCity} from '@/lib/report-recovery';
 import type {ReportData} from '@/lib/report-contract';
 import {StoredPeriod} from './StoredPeriod';
+import {storedPeriod} from '@/lib/stored-period';
 import type {ChartPoint} from './Charts';
 import {coverageLabel,coverageTag,incompleteCoverageNote,mayorCoverage,type BucketCoverage} from '@/lib/bucket-coverage';
 
@@ -61,6 +62,7 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
  const unit=series[0]?.unit??'',raw=view==='raw';
  const rawObserved=series.some(s=>s.points.some(p=>finite(p.value)));
  const observed=raw?rawObserved:shares.some(s=>s.points.some(p=>p.value!==null));
+ const answer=dates.length?storedPeriod(stored,dates[0]!,dates.at(-1)!):undefined,settled=answer==='none'||Boolean(answer&&!answer.inside);
  const metric=METRICS.find(([,label])=>label===unit)?.[0]??one('type');
  const query={...search,type:metric,view:view==='share'?'share':undefined};
  if(!dates.length)return null;
@@ -83,15 +85,15 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
     {!rawObserved&&<div className="pt-2 text-sm leading-relaxed tabular-nums">
      <div className="min-w-0 space-y-1.5">
       <p role="status" className="font-semibold">所選 {dates.length} 天的{unit}沒有可繪製的觀測值，無法計算占比。</p>
-      <StoredPeriod dates={stored} from={dates[0]!} to={end!} checked={Boolean(checked?.evidence)} href={(from,to)=>cityWindow(city,query,from,to)}/>
-      {checked&&(checked.evidence||!stored)&&<p className={checked.empty?'font-medium':'text-zinc-600 dark:text-zinc-300'}>{checked.note}</p>}
-      {!stored&&!checked?.evidence&&!checked?.empty&&<p className="font-medium">{checked?"尚未確認其他期間有資料。":"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>}
-      {checked && !checked.empty && (checked.evidence||!stored) &&
+      <StoredPeriod metric={unit} dates={stored} from={dates[0]!} to={end!} checked={Boolean(checked?.evidence)} href={(from,to)=>cityWindow(city,query,from,to)}/>
+      {checked&&(checked.evidence||!settled)&&<p className={checked.empty?'font-medium':'text-zinc-600 dark:text-zinc-300'}>{checked.note}</p>}
+      {!settled&&!checked?.evidence&&!checked?.empty&&<p className="font-medium">{checked?"尚未確認其他期間有資料。":"尚未查詢其他期間，其他日期也可能缺少資料。"}</p>}
+      {checked && !checked.empty && (checked.evidence||!settled) &&
        <Link className={(checked.evidence?ui.primary:ui.button)+" max-w-full flex-wrap gap-x-2 [overflow-wrap:anywhere]"} href={cityWindow(city,query,checked.from,checked.to)} prefetch={false}>
         <span>{checked.evidence??"重新查詢"}</span><span>{checked.from} 至 {checked.to}</span>
        </Link>}
      </div>
-     {!stored&&(previousStart&&previousEnd&&dates.length>1||start)&&<Trials>
+     {!settled&&(previousStart&&previousEnd&&dates.length>1||start)&&<Trials>
       {previousStart&&previousEnd&&dates.length>1&&<Link className={ui.button+' flex-col'} prefetch={false} href={cityWindow(city,query,previousStart,previousEnd)}>
        <span>{checked?'試查更早期間':'試查前一期'} · {dates.length} 天全未查</span>
        <span className="text-[13px] font-normal">{previousStart} 至 {previousEnd}</span>

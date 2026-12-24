@@ -68,7 +68,7 @@ function Omitted({media,checks,sourceCount,condition}:{media:OmittedMedia[];chec
 /** The Laravel /ai/days prompt preview (date and condition switchers, filter chips, prompt stats,
  * custom from/to period, the readonly prompt and each media's source events), drawn with the site's own tabs, cards and tags. */
 export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;search:Search;path:string}){
-    const result=await api<DayPrompt>(apiPath,search);if(!result.ok)return <Unavailable path={path} search={search} status={result.status} title="提示詞預覽"/>;
+    const result=await api<DayPrompt>(apiPath,search);if(!result.ok)return <Unavailable path={path} search={search} status={result.status} title="AI 讀取資料"/>;
     const {data,meta}=result.response,condition=promptCondition(path,search),period=promptPeriod(data.period);
     const media=data.media??null,omitted=data.omittedMedia??[],events=media?.reduce((n,m)=>n+m.events.length,0)??0,videos=media?.reduce((n,m)=>n+m.videoCount,0)??0;
     const filters=promptFilters(condition,search,data.sourceLimit);

@@ -179,7 +179,7 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                 <summary className="min-h-11 cursor-pointer py-2.5 font-medium">讀到 {count(readChannels)} / {count(data.channels)} 個頻道的摘要 · 看統計與計數方式</summary>
                 {data.rows.length>0&&<p className="mb-2 text-zinc-800 dark:text-zinc-200"><AdoptedSources daily={data}/></p>}
                 <DailyCitationScope daily={data} record={record} preview={preview&&<>
-                    按目前資料重選。<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日提示詞預覽 →</Link>
+                    按目前資料重選。<Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={preview}>同日 AI 讀取資料 →</Link>
                 </>}/>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                     <li>{condition==="all"?"達門檻的事件有標題，且引用至少 2 支影片。":"事件有標題即可達門檻。"}</li>
@@ -192,7 +192,7 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                         <li>{condition!=="all"?"議題只計能對應到來源事件的引用。":data.lineage?.state==="immutable-snapshot"?"生成時的來源不含只列 1 支影片的事件。":"議題也可引用只列 1 支影片的事件。"}</li>
                         <li>各議題分開計算引用次數，跨議題可能重複引用。</li>
                         {data.rawVideoRows!==null&&<li>收錄影片包含議題沒有引用的影片。</li>}
-                        {preview&&<li>提示詞預覽只採本站自動產生的最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片。預覽頁列出各頻道未納入的原因。</li>}
+                        {preview&&<li>模擬只採本站自動產生的最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片。「AI 讀取資料」頁列出各頻道未納入的原因。</li>}
                         <li>關鍵字與人物旁的「則」是提及該詞的頻道事件數。</li>
                         <li>影片按編號去重，編號格式有效也未必能播放。</li>
                     </ul>

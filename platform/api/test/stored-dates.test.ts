@@ -6,11 +6,11 @@ import {charted,storedCategoryDates,storedDates} from '../src/reports/stored-dat
 const dialect=new MySqlDialect();
 const reader=(respond:(text:string,options:unknown)=>unknown[])=>({rows:async(q:never,options:unknown)=>respond(dialect.sqlToQuery(q).sql,options),close:async()=>{}}) as never;
 describe('stored dates of an empty report',()=>{
- it('reads each end once, in date order and under a short deadline',async()=>{
+ it('reads both ends in one statement, in date order and under a short deadline',async()=>{
   const seen:[string,unknown][]=[];
-  const result=await storedCategoryDates(reader((text,options)=>{seen.push([text,options]);return [{stored_date:text.includes('DESC')?new Date('2026-10-02T00:00:00Z').toISOString():'2026-01-05'}];}),{tagid:'7,3'},sql`total_views IS NOT NULL`);
-  expect(result).toEqual({from:'2026-01-05',to:'2026-10-02'});expect(seen).toHaveLength(2);
-  for(const [text,options] of seen){expect(text).toMatch(/AND tagid=\? AND total_views IS NOT NULL ORDER BY the_date (ASC|DESC) LIMIT 1$/);expect(options).toEqual({statementMs:1500});}
+  const result=await storedCategoryDates(reader((text,options)=>{seen.push([text,options]);return [{first_date:'2026-01-05',last_date:'2026-10-02T00:00:00.000Z'}];}),{tagid:'7,3'},sql`total_views IS NOT NULL`);
+  expect(result).toEqual({from:'2026-01-05',to:'2026-10-02'});expect(seen).toHaveLength(1);
+  for(const [text,options] of seen){expect(text).toMatch(/^SELECT \(SELECT the_date FROM .* AND tagid=\? AND total_views IS NOT NULL ORDER BY the_date ASC LIMIT 1\) AS first_date,\(SELECT the_date FROM .* AND tagid=\? AND total_views IS NOT NULL ORDER BY the_date DESC LIMIT 1\) AS last_date$/);expect(options).toEqual({statementMs:1500});}
  });
  it('tells nothing stored from a read that did not finish',async()=>{
   expect(await storedDates(reader(()=>[]),sql`the_date`,sql`t`)).toEqual({from:null,to:null});

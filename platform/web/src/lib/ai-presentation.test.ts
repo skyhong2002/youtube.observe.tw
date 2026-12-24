@@ -85,7 +85,7 @@ test('daily counts distinguish the source threshold from topic citations and pre
  assert.ok(html.indexOf('</details>')<html.indexOf('<article'));
  assert.match(counts,/<summary[^>]*>讀到 2 \/ 2 個頻道的摘要/);
  const text=counts.replace(/<[^>]+>/g,'');
- assert.match(text,/讀取範圍已讀 2 個頻道的摘要.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*提示詞預覽按目前資料重選/);
+ assert.match(text,/讀取範圍已讀 2 個頻道的摘要.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*提示詞模擬按目前資料重選/);
  assert.match(text,/本議題採用 1 個頻道、2 支影片。讀取範圍/);
  // At most three short rules on the first layer, the rest behind their own disclosure.
  const [first,rest]=counts.split('<details>').slice(-2);

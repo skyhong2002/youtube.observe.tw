@@ -31,6 +31,6 @@ export function DailyCitationScope({daily,preview,record}:{daily:AiDaysData;prev
         <Scope label="達門檻事件">{stats?<>{count(stats.channelsWithEvents)} 個頻道、{count(stats.eventRows)} 則事件，<span className="whitespace-nowrap">共 {count(stats.videoRefs)} 次影片引用</span>{note&&<span className="block">{note}</span>}</>:"未提供事件統計"}</Scope>
         <Scope label="議題實際引用">{count(daily.rows.length)} 個議題，{partial&&"可追溯部分"}<span className="whitespace-nowrap">共 {count(references)} 次影片引用</span></Scope>
         {daily.rawVideoRows!==null&&<Scope label="收錄影片">名單內頻道{daily.date?"當日":"期間"}共 {count(daily.rawVideoRows)} 支</Scope>}
-        {preview&&<Scope label="提示詞預覽">{preview}</Scope>}
+        {preview&&<Scope label="提示詞模擬">{preview}</Scope>}
     </dl>;
 }

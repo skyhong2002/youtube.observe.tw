@@ -8,11 +8,11 @@ import {PromptDetails,PromptStatus,promptTypeName,type Preview} from "./ai/Promp
 
 export async function PromptPreview({apiPath,search,path}:{apiPath:string;search:Search;path:string}){
     const result=await api<Preview>(apiPath,search);
-    if(!result.ok)return <Unavailable status={result.status} title="提示詞預覽" path={path} search={search}/>;
+    if(!result.ok)return <Unavailable status={result.status} title="AI 讀取資料" path={path} search={search}/>;
     const {data,meta}=result.response;
     const period=promptPeriod(data.period),type=first(search.type)||"oneday";
     const {channelTitle,channelId}=meta.coverage;
-    const title=channelTitle ? `${channelTitle} · 頻道提示詞預覽` : data.title;
+    const title=channelTitle ? `${channelTitle} · AI 讀取資料` : data.title;
     const filters:[string,string][]=[["type",type],["limit",String(data.sourceLimit)]];
     if(channelId)filters.unshift(["channelId",String(channelId)]);
     return <>

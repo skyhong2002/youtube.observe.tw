@@ -97,10 +97,11 @@ export function ReportFilters({
         // The pickers beside this line name the chosen categories.
         ...(hasExtras?TAXONOMY:[]).flatMap(([key,label])=>{const ids=[search[key]].flat().join(',').split(',').filter(Boolean);return ids.length?[`${label==='排除'?'排除分類':label==='同時符合'?'同時符合分類':label} ${ids.length} 項`]:[];}),
         ...(hasExtras&&selectedLimit!=='50'?[`顯示 ${selectedLimit} 筆`]:[])];
-    // Once a list has a search or another condition, its form folds under them. Chosen categories and exact windows
-    // stay open: their names and times are readable only in the controls themselves.
-    const compact=mode==='videos' && collection && !keywordVideos && !exactWindow && !['or','not','tagid'].some(present) &&
-        (Boolean(query) || !channelVideos && conditions.length>0);
+    // Once a list has a search or another condition, its form folds under them. Chosen categories, a chosen channel and
+    // exact windows stay open: their names and times are readable only in the controls themselves.
+    const compact=mode==='videos' && collection && !keywordVideos && !exactWindow && !['or','not','tagid',...(channelVideos?[]:['channelId'])].some(present) &&
+        // A channel's own list always names its channel, which is not a condition the reader chose.
+        (Boolean(query) || conditions.length>(channelVideos?1:0));
     return <>
     {compact ? <details key={formKey} className="group/applied my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
         <AppliedConditions>{applied.join(' · ')}</AppliedConditions>{form}
