@@ -51,9 +51,10 @@ export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search
         <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
             {listed ? <CurrentLiveMenu key={'menu'+formKey} tabs={tabs} observed={{stamp:meta.updatedAt,requestedAt:meta.requestedAt}}/> : <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>}
             <LiveDisclosure key={formKey} side="end" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
-                <span className="block text-xs text-zinc-600 lg:shrink-0 lg:text-sm lg:font-semibold lg:text-brand-700 dark:text-zinc-400 lg:dark:text-brand-300">篩選條件</span>
+                <span className="block text-xs text-zinc-600 lg:hidden dark:text-zinc-400">篩選條件</span>
+                <span className="hidden shrink-0 font-semibold lg:inline">已套用</span>
                 <span className="block truncate font-semibold text-zinc-900 lg:hidden dark:text-zinc-100">{conditions.short}</span>
-                <span className="hidden text-zinc-600 [overflow-wrap:anywhere] lg:inline dark:text-zinc-300">{conditions.full}{lead && '（'+lead+'）'}</span>
+                <span className="hidden [overflow-wrap:anywhere] lg:inline">{conditions.full}{lead && '（'+lead+'）'}</span>
             </span>}>
                 <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-zinc-200 pb-2 dark:border-zinc-700">
                     {/* The start time has one control, the select below; two would leave it unclear which applies. */}

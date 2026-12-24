@@ -35,17 +35,17 @@ function Top({term,n}:{term:string;n:number|null}){
 }
 // Event titles read like the other AI lists (dark, red on hover), not a column of red links.
 const eventLink="font-medium text-zinc-900 hover:text-brand-700 hover:underline dark:text-zinc-100 dark:hover:text-brand-400";
-function Row({topic,index}:{topic:PeriodTopic;index:number}){
+function Row({topic,index,summarised}:{topic:PeriodTopic;index:number;summarised:boolean}){
     const field=(i:number,empty=false)=>({className:(NUMERIC.has(i)?cell.num:cell.cell+" whitespace-nowrap")+" "+aiStack.field+(empty?" "+aiStack.empty:""),"data-label":COLUMNS[i]});
     return <tr className={cell.row+" align-top "+aiStack.row}>
         <td className={cell.num+" text-zinc-500 "+aiStack.index}>{index+1}</td>
         <td className={cell.cell+" min-w-64 "+aiStack.lead}>{topic.href?<Link className={eventLink} href={topic.href} prefetch={reportLinkPrefetch(topic.href)}>{topic.event}</Link>:topic.event}</td>
         <td {...field(2)}><span className="tabular-nums">{topic.date}</span></td>
         <td {...field(3)}>{count(topic.channels)}</td>
-        <td {...field(4)}>{topic.stored?count(topic.videos):unsummarised}</td>
+        {summarised&&<><td {...field(4)}>{topic.stored?count(topic.videos):unsummarised}</td>
         <td {...field(5)}>{topic.stored?count(topic.keywordCount):unsummarised}</td>
         <td {...field(6,!topic.topPerson)}><Top term={topic.topPerson} n={topic.topPersonCount}/></td>
-        <td {...field(7,!topic.topKeyword)}><Top term={topic.topKeyword} n={topic.topKeywordCount}/></td>
+        <td {...field(7,!topic.topKeyword)}><Top term={topic.topKeyword} n={topic.topKeywordCount}/></td></>}
     </tr>;
 }
 export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{apiPath:string;path:string;search:Search;title:string;family:string;filterPath?:string}){
@@ -73,6 +73,8 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
     const topics=periodTopics(data.rows),stats=periodStats(topics),days=rangeDays(from,to);
     // Day and summary counts describe the listed topics, so a partial list must not read as the whole period.
     const listed=data.rows.length===data.total?"":"本頁列出的議題中，";
+    // Four columns come only from the stored summaries. When no listed topic has one they hold nothing to compare.
+    const summarised=stats.stored>0,columns=summarised?COLUMNS:COLUMNS.slice(0,4);
     const scope=condition==="all"?"":`「${conditionLabel(condition)}」條件`;
     return <>
         <Heading title={aiPeriodsTitle({from,to,month},condition)} lead={`${month?`${from} – ${to} · `:""}${count(data.total)} 個事件${type?` · 資料類型 ${type}`:""}`} meta={meta}/>
@@ -98,12 +100,13 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
                 <Metric label="彙整統計" value={count(stats.stored)} unit="個事件" detail={`${listed}其餘 ${count(topics.length-stats.stored)} 個只有原始每日議題`}/>
             </section>
             <h2 className="text-lg font-semibold max-sm:sr-only">期間事件</h2></>}
+            {topics.length>0&&!summarised&&<p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{listed?"本頁列出的":"這段期間的"}事件都沒有彙整統計，因此不列影片數、關鍵字數、最重要人與最重要事。點事件名稱可看該議題引用的影片與關鍵字。</p>}
             {topics.length?<TableScroller label="期間事件表格，可左右捲動">
-                <table className={"w-full text-left text-sm sm:min-w-[960px] "+aiStack.table}>
+                <table className={"w-full text-left text-sm "+(summarised?"sm:min-w-[960px] ":"")+aiStack.table}>
                     <thead className={"bg-(--table-head-bg) text-xs text-zinc-600 dark:text-zinc-400 "+aiStack.head}><tr>
-                        {COLUMNS.map((label,i)=><th key={i} scope="col" className={(NUMERIC.has(i)?cell.num:cell.cell)+" whitespace-nowrap"}>{label}</th>)}
+                        {columns.map((label,i)=><th key={i} scope="col" className={(NUMERIC.has(i)?cell.num:cell.cell)+" whitespace-nowrap"}>{label}</th>)}
                     </tr></thead>
-                    <tbody className={"divide-y divide-zinc-100 dark:divide-zinc-800 "+aiStack.body}>{topics.map((topic,index)=><Row key={index} topic={topic} index={data.offset+index}/>)}</tbody>
+                    <tbody className={"divide-y divide-zinc-100 dark:divide-zinc-800 "+aiStack.body}>{topics.map((topic,index)=><Row key={index} topic={topic} index={data.offset+index} summarised={summarised}/>)}</tbody>
                 </table>
             </TableScroller>
                 :data.total===0&&<AiDateEmpty title={`${from} 至 ${to} ${scope}沒有可用的每日 AI 議題`}

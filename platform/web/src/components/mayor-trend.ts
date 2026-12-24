@@ -175,17 +175,19 @@ export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,
 }){
  const {muted,line,panel,fg,fontFamily}=theme,axis=trendAxis(series,view,full),left=56,right=20,plot=Math.max(1,width-left-right),dot=plot/dates.length<6?3:4;
  const grid={left,right,top:26,bottom:28},step=plot/dates.length;
- // Keep labels in date order even at the right edge of a dense period.
- const labelOffset=(index:number)=>{
-  if(baseline===null||Math.abs(selected-baseline)*step>=32)return 0;
-  const middle=Math.min(width-32,left+(selected+baseline+1)*step/2);
-  return middle+(index===Math.min(selected,baseline)?-16:16)-(left+(index+.5)*step);
+ // Each guide names its date. Keep both labels whole, inside the canvas and in date order, however close they are.
+ const labelHalf=32,labelOffset=(index:number)=>{
+  const x=left+(index+.5)*step,inside=(center:number,room:number)=>Math.min(width-room,Math.max(room,center));
+  if(baseline===null)return inside(x,labelHalf)-x;
+  const other=left+((index===selected?baseline:selected)+.5)*step;
+  if(Math.abs(inside(x,labelHalf)-inside(other,labelHalf))>=labelHalf*2)return inside(x,labelHalf)-x;
+  return inside((x+other)/2,labelHalf*2)+(index===Math.min(selected,baseline)?-labelHalf:labelHalf)-x;
  };
  const guide=(index:number,label:string,type:'solid'|'dotted')=>({
   type:'line' as const,silent:true,z:1,animation:false,symbol:'circle',showSymbol:true,showAllSymbol:true,emphasis:{disabled:true},
   lineStyle:{width:1.5,type,color:type==='solid'?fg:muted},itemStyle:{color:'transparent'},tooltip:{show:false},
   data:[{value:[dates[index],0],symbolSize:0},{value:[dates[index],axis.max],symbolSize:1,
-   label:{show:true,formatter:label,position:'top' as const,offset:[labelOffset(index),0],
+   label:{show:true,formatter:`${label} ${dates[index]!.slice(5)}`,position:'top' as const,offset:[labelOffset(index),0],
     color:type==='solid'?fg:muted,fontWeight:type==='solid'?'bold' as const:'normal' as const,fontSize:12}}],
  });
  const lines=series.flatMap(s=>{
@@ -227,7 +229,7 @@ export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,
      return `${trendCode(i)} ${s.name}：${view==='raw'?`${raw}（${part}）`:`${part}（${raw}）`}${coverageTag(coverage[index])}`;
     })].join('\n');
    }},
-  xAxis:{type:'category',data:[...dates],axisTick:{show:false},axisLabel:{hideOverlap:true,color:muted,formatter:(date:string)=>date.slice(5)},axisLine:{lineStyle:{color:line}}},
+  xAxis:{type:'category',data:[...dates],axisTick:{show:false},axisLabel:{hideOverlap:true,showMaxLabel:true,color:muted,formatter:(date:string)=>date.slice(5)},axisLine:{lineStyle:{color:line}}},
   yAxis:{type:'value',min:0,max:axis.max,interval:axis.interval,axisLabel:{color:muted,formatter:(v:number)=>view==='raw'?compact(v):`${Number(v.toFixed(1))}%`},splitLine:{lineStyle:{color:line}}},
   series:[...lines,...codes,...marks,...(baseline===null?[]:[guide(baseline,'比較','dotted')]),guide(selected,'選定','solid')],
  };

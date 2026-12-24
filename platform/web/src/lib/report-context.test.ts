@@ -1,6 +1,7 @@
 import {test,type TestContext} from "node:test";
 import assert from "node:assert/strict";
 import {createRequire,registerHooks} from "node:module";
+import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import type {ReportData} from "./report-contract";
 import {renderSettled} from './render-settled';
@@ -24,6 +25,7 @@ const hook = registerHooks({
 const {ExpandedReport}:typeof import("../components/ExpandedReport") = load("../components/ExpandedReport");
 const {PromptPreview}:typeof import("../components/PromptPreview") = load("../components/PromptPreview");
 const {AiDayPromptBoard}:typeof import("../components/ai/AiDayPromptBoard") = load("../components/ai/AiDayPromptBoard");
+const {ReportFilters}:typeof import("../components/Filters") = load("../components/Filters");
 hook.deregister();
 
 const props=(path:string)=>({path,apiPath:path.slice(1),search:{},title:"報表",family:path.split("/")[1]});
@@ -177,7 +179,7 @@ test("query bounds and chart axes include gaps, showing whether the final day wa
             {label:"觀測度量",items:[{active:true,label:"直播影片數",href:"/live/trends/daily?type=count_videos"}]}]}},{from,to});
     assert.match(await settledRender("/tags/3/trends"),/查詢日期 2026-01-01 至 2026-01-03 · 含首尾共 3 日.*圖表 2026-01-01 至 2026-01-03 · 3 個時點/s);
     const live=await renderSettled(await ExpandedReport({...props("/live/trends/daily"),search:{from:"year",to,type:"count_videos"}}));
-    assert.match(live,/<details class="group mb-4.*篩選條件.*年初至結束日 · <span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
+    assert.match(live,/<details class="group mb-4.*已套用.*年初至結束日 · <span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
     assert.match(live,/aria-label="期間快捷".*最近來源日.*href="\/live\/trends\/daily\?days=7&amp;type=count_videos".*一週/s);
     assert.doesNotMatch(live,/aria-label="期間"|name="days"/);
     assert.match(live,/含首尾共 3 日.*圖表 2026-01-01 至 2026-01-02 · 2 個時點.*圖表未納入結束日/s);
@@ -223,6 +225,10 @@ test("empty groups share one disclosure with all values, live zero and negative 
     }
     const mixed=await settledRender("/live/hours");
     assert.match(mixed,/role="img" aria-label="有效".*2 筆有效觀測.*另有 3 組.*逐時數值/s);
+    // The hourly page names its series by date: what is missing there are days.
+    const dates=series.map((item,i)=>({...item,name:`2026-10-0${i+4}`}));
+    responses(t,{"live/hours":{...report,series:dates}});
+    assert.match(await settledRender("/live/hours"),/所列 3 天整天沒有有效觀測.*2026-10-04、2026-10-05、2026-10-06.*展開查看各天的逐時數值/s);
 });
 
 test("moving estimates offer real cumulative observations and only usable API modes",async t=>{
@@ -236,12 +242,12 @@ test("moving estimates offer real cumulative observations and only usable API mo
         "channels/9/trends":{...trend,total:8,metrics:[{label:"估計可用",value:2}]},
         "channels/10/trends":{...trend,series:[{...trend.series[0],points:[{time:"2026-10-09",value:10}]}]}});
     const html=await render("/channels/8/trends");
-    assert.match(html,/2 日累計觀看紀錄.*連續 7 天.*查看累計實測觀看（2 日）.*七日移動估計數值表格/s);
+    assert.match(html,/2 日累計觀看紀錄.*連續 7 天.*累計實測觀看（2 日）.*2026-10-11<\/dt><dd[^>]*>4 次.*七日移動估計數值表格.*相鄰日實測差/s);
     assert.doesNotMatch(html,/切換至|這個期間尚無有效觀測值/);
-    assert.match(await render("/channels/11/trends"),/原始觀看差暫無可用數值.*相鄰兩天.*查看累計實測觀看/s);
+    assert.match(await render("/channels/11/trends"),/原始觀看差暫無可用數值.*相鄰兩天.*累計實測觀看（2 日）/s);
     const paged=renderToStaticMarkup(await ExpandedReport({...props("/channels/9/trends"),search:{from:"2026-10-01",offset:"3"}}));
-    assert.match(paged,/查看本頁累計實測觀看.*href="\/channels\/9\/trends\?from=2026-10-01&amp;offset=3&amp;mode=pred"/s);
-    assert.doesNotMatch(await render("/channels/10/trends"),/暫無可用數值|查看累計實測觀看/);
+    assert.match(paged,/本頁累計實測觀看（2 日）.*href="\/channels\/9\/trends\?from=2026-10-01&amp;offset=3&amp;mode=pred"/s);
+    assert.doesNotMatch(await render("/channels/10/trends"),/暫無可用數值|累計實測觀看（/);
 });
 
 test("history cards retain source links and IDs, and group directory names wrap",async t=>{
@@ -317,6 +323,9 @@ test("filter summaries use the applied duration, result cap and inclusive range 
     assert.match(tags,/<span class="whitespace-nowrap">2026-10-04<\/span> 至 <span class="whitespace-nowrap">2026-10-11<\/span> · 觀看 · 最多 100 筆.*<\/summary>.*顯示筆數（1–200）.*name="limit" value="100"/s);
     assert.match(trend,/含結束日共 8 天 · 結束日往前 1 天.*<\/summary>.*結束日往前幾天.*name="today" value="1"/s);
     assert.doesNotMatch(await settledRender("/tags/2/trends"),/含結束日共 8 天|結束日往前 1 天/);
+    // The dates read lead, and the relative settings that chose them follow.
+    responses(t,{"tags/1/trends":{...report,filters:period}},{from:"2026-10-03",to:"2026-10-10"});
+    assert.match(await settledRender("/tags/1/trends"),/已套用<\/span><span[^>]*><span class="whitespace-nowrap">2026-10-03<\/span> 至 <span class="whitespace-nowrap">2026-10-10<\/span> · 含結束日共 8 天 · 結束日往前 1 天/);
 });
 
 test("sparse rankings illustrate a sign reversal with API values and preserve the matrix order and links",async t=>{
@@ -824,4 +833,13 @@ test("daily cells preserve the sign, zero and precision returned by the ranking 
     const html=renderToStaticMarkup(await ExpandedReport({...props("/tags/days"),search:{diff:"1"}}));
     const matrix=html.match(/<table.*?<\/table>/s)![0];
     assert.match(matrix,/差值 0<.*差值 -0\.125<.*差值 \+0\.001<.*差值 \+1,000\.25</s);
+});
+
+test('applied conditions read as one list, whether the search form is open or closed',async()=>{
+    const collection={rows:[],total:3,offset:0,limit:50} as never;
+    const render=(search:Record<string,string>)=>renderSettled(createElement(ReportFilters,{path:'/videos',search,mode:'videos',collection}));
+    const closed=await render({q:'交通',from:'2026-10-01',min:'1000'});
+    assert.match(closed,/已套用<\/span><span[^>]*>搜尋「交通」 · 依發布時間由新到舊 · 2026-10-01 至 不限迄日（台北時間） · 觀看至少 1,000<\/span>/);
+    assert.equal(closed.match(/已套用/g)?.length,1);
+    assert.match(await render({q:'交通',or:'1',column:'viewCount'}),/已套用<\/span> 搜尋「交通」 · 依觀看數排序<\/span>/);
 });

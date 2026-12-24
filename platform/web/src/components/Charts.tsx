@@ -5,7 +5,6 @@ import {ObservationValue} from './ObservationValue';
 import {CoverageDisclosure} from './CoverageDisclosure';
 import {chartTimeLabel,chartWindow,moveChartWindow,type ChartWindow} from '@/lib/chart-window';
 import {table} from '@/lib/table-styles';
-import {reportStyle as ui} from '@/lib/report-styles';
 import {ReportDateFilter} from './ReportDateFilter';
 import TableScroller from './TableScroller';
 import {coverageCount,incompleteCoverageNote,type BucketCoverage} from '@/lib/bucket-coverage';
@@ -127,29 +126,25 @@ export function ChartValues({points,label,unit,coverage,observed,summary}:{
 
 /** Cumulative views are a column on the current page, not an API trend mode.
  * Keep gaps on that page and leave the requested series and URL untouched. */
-export function ChannelViewSwitch({points,paged}:{points:ChartPoint[];paged:boolean}){
- const [show,setShow]=useState(false);
+export function ChannelViewValues({points,paged}:{points:ChartPoint[];paged:boolean}){
  const label=(paged?'本頁':'')+'累計實測觀看';
  const available=points.filter(point=>Number.isFinite(point.value));
  if(!available.length)return null;
- return <div className="mt-2">
-  <button type="button" aria-expanded={show} className={show?ui.button:ui.primary} onClick={()=>setShow(!show)}>
-   {show?'收合':'查看'}{label}（{available.length} 日）
-  </button>
-  {show&&<div className="mt-3">
-   <p className="mb-2 text-sm">取自頻道逐日歷史紀錄。頻道概覽另列最新公開累計值，兩者的取樣時間與來源可能不同。</p>
-   {available.length>1&&available.length<=4&&<dl className="mb-2 divide-y divide-zinc-200 tabular-nums dark:divide-zinc-700">
-    {available.map(point=><div key={point.time} className="flex flex-wrap justify-between gap-2 py-1">
-     <dt>{chartTimeLabel(point.time)}</dt><dd className="font-medium">{count(point.value)} 次</dd>
-    </div>)}
-   </dl>}
-   {available.length>1&&available.length<=4&&points.length>available.length*2?
-    <div className="space-y-1 text-sm">
-     <p className="text-zinc-600 dark:text-zinc-300">共 {points.length} 個時點，僅以上 {available.length} 筆有紀錄。其餘日期未補零。</p>
-     <details><summary className="min-h-11 cursor-pointer py-3 font-medium">展開完整時間軸與每日數值</summary>
-      <TimeChart points={points} label={label} unit="次"/>
-     </details>
-    </div>:<TimeChart points={points} label={label} unit="次"/>}
-  </div>}
- </div>;
+ const few=available.length>1&&available.length<=4;
+ return <section className="mt-3">
+  <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">{label}（{available.length} 日）</h3>
+  {few&&<dl className="my-1 divide-y divide-zinc-200 tabular-nums dark:divide-zinc-700">
+   {available.map(point=><div key={point.time} className="flex max-w-md flex-wrap justify-between gap-2 py-1">
+    <dt>{chartTimeLabel(point.time)}</dt><dd className="font-medium">{count(point.value)} 次</dd>
+   </div>)}
+  </dl>}
+  <p className="mb-2 text-zinc-600 dark:text-zinc-300">取自頻道逐日歷史紀錄。頻道概覽另列最新公開累計值，兩者的取樣時間與來源可能不同。</p>
+  {few&&points.length>available.length*2?
+   <div className="space-y-1">
+    <p className="text-zinc-600 dark:text-zinc-300">共 {points.length} 個時點，僅以上 {available.length} 筆有紀錄。其餘日期未補零。</p>
+    <details><summary className="min-h-11 cursor-pointer py-3 font-medium">展開完整時間軸與每日數值</summary>
+     <TimeChart points={points} label={label} unit="次"/>
+    </details>
+   </div>:<TimeChart points={points} label={label} unit="次"/>}
+ </section>;
 }

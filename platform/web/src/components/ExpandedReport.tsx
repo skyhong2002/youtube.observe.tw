@@ -35,7 +35,7 @@ import {
     SectionHeading,
     Tabs,
 } from "./ReportUI";
-import { ChannelViewSwitch, ChartValues, TimeChart } from "./Charts";
+import { ChannelViewValues, ChartValues, TimeChart } from "./Charts";
 import { SeriesCompareChart } from "./SeriesCompareChart";
 import { compareOnOneAxis, COMPARE_MAX_ENCODED, encodeOnOneAxis } from "@/lib/series-compare";
 import { Suspense, type ReactNode } from "react";
@@ -340,11 +340,13 @@ function ObservationRows({data,fold,title,children}:{data:ReportData;fold:boolea
 
 function MissingCharts({series, hourly, mixed}:{series:Series[]; hourly:boolean; mixed:boolean}) {
     const names=series.map(item=>item.name);
+    // The hourly page draws one series per date, so its missing series are days rather than groups.
+    const unit=names.every(calendarDay)?"天":"組";
     return <details className={ui.panel+" group/missing mt-4 text-sm leading-relaxed"}>
         <summary className="cursor-pointer [overflow-wrap:anywhere]">
-            <span className="font-semibold">{mixed?"另有":"所列"} {series.length} 組在整段期間均無有效觀測</span>
+            <span className="font-semibold">{mixed?"另有":"所列"} {series.length} {unit}{unit==="天"?"整天沒有":"在整段期間均無"}有效觀測</span>
             <span className="mt-1 block text-zinc-600 dark:text-zinc-300">{names.slice(0,8).join("、")}{names.length>8?" 等":""}</span>
-            <span className={ui.link+" group-open/missing:hidden"}>展開查看各組與{hourly?"逐時":"逐日"}數值</span>
+            <span className={ui.link+" group-open/missing:hidden"}>展開查看各{unit}{unit==="天"?"的":"與"}{hourly?"逐時":"逐日"}數值</span>
             <span className={ui.link+" hidden group-open/missing:inline"}>收合數值明細</span>
         </summary>
         <div className="mt-2 divide-y divide-zinc-200 border-t border-zinc-200 dark:divide-zinc-700 dark:border-zinc-700">
@@ -370,7 +372,7 @@ function ChannelEstimate({data,series,path,search}:{data:ReportData;series:Serie
         </p>
         {paged && cumulative && cumulative>0 && !points.some(point=>Number.isFinite(point.value))
             ? <p className="mt-2">有累計實測觀看的日期在其他頁，可用下方分頁查看。</p>
-            : <ChannelViewSwitch points={points} paged={paged}/>}
+            : <ChannelViewValues points={points} paged={paged}/>}
         {alternatives.map(([mode,label])=>(days(label)??0)>0 &&
             <Link key={mode} className={ui.link+" mr-4 inline-flex min-h-11 items-center underline underline-offset-4"}
                 href={path+queryString({...search,mode})}>切換至{mode==="pred"?"估計每日觀看":"相鄰日實測觀看差"}</Link>)}
@@ -513,6 +515,9 @@ export async function ExpandedReport({
         : sourceDays?.filter(row=>row.state==="已觀測").length;
     // The gap card already states the period, the groups and what was checked.
     const emptyTrend = Boolean(gap) && !hasObservations && (comparison || termTrend || dailyTrend || groupTrend || tagTrend);
+    // Without an estimate, the recorded values come before the counts explaining why it is missing.
+    const measuredFirst = /^\/channels\/\d+\/trends$/.test(path) && !hasObservations && data.series?.length===1
+        && data.rows.some(row=>typeof row.views==="number");
     const trendBody = <>
             {comparison && <LiveComparisonGuide data={data} />}
             {termTrend && data.series?.[0]?.points.length ? <p className={ui.note}>
@@ -556,7 +561,7 @@ export async function ExpandedReport({
                 <DailyTrendControls path={path} rows={data.tabRows} filters={filters} search={search} coverage={meta.coverage}/>
             ) : <>
                 {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
-                {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} />}
+                {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} range={tagTrend ? meta.coverage : undefined} />}
             </>}
             {(dailyTrend || tagTrend) && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
             {missing && <p className={ui.note}>
@@ -568,7 +573,7 @@ export async function ExpandedReport({
                 description={`排行詞彙共 0 個。${sourceDays?.length ? `查詢 ${sourceDays.length} 日，來源已觀測 ${observedDays} 日。展開下方明細可查看每天的來源狀態。` : "可調整日期或分類再查詢。"}`}
             />}
             {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
-            {dailyRanking ? metrics : gap ?? metrics}
+            {dailyRanking ? metrics : gap ?? (measuredFirst ? null : metrics)}
             {candidate && !gap && <CandidateDates path={path} data={data} search={search}/>}
             {data.words?.length ? (
                 <>
@@ -579,6 +584,7 @@ export async function ExpandedReport({
             {cityRange && !cityRange.evidence ? <section className="my-4 text-sm leading-relaxed"><Elsewhere items={mayorElsewhere}/></section> : null}
             {mayorCity && data.series?.length ? <MayorShare part="candidates" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} /> : null}
             {emptyTrend ? <details className="my-4 text-sm"><summary className="w-fit cursor-pointer py-3 font-medium">各組逐日數值與計算說明</summary><div className="space-y-3">{trendBody}</div></details> : trendBody}
+            {measuredFirst && !gap && metrics}
             {/* Narrow sections (term/weight lists) keep to a readable width, sit side by side on wide
                 screens and show their first rows; the rest stay in the same table behind a native toggle. */}
             {cloudGap && <CloudEmpty path={path} search={search} data={data} coverage={meta.coverage}/>}

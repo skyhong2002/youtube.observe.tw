@@ -101,7 +101,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
     <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}{baseline!==null&&`，較 ${dates[baseline]!.slice(5)}${raw?'':' 變化為百分點'}`} {tieNote}</p>
     <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{rows.map(row=>
      <button type="button" key={row.name} aria-pressed={focus===row.name} onClick={()=>setFocused(focus===row.name?null:row.name)}
-      className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 dark:border-zinc-100 dark:bg-zinc-800':'border-zinc-300 dark:border-zinc-700')}>
+      className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-800 dark:ring-zinc-100':'border-zinc-300 dark:border-zinc-700')}>
       <span className="flex items-start gap-1"><CodeBadge code={row.code} color={row.color}/><span className="sr-only">{row.code} </span><span className={'min-w-0 [overflow-wrap:anywhere] '+(focus===row.name?'font-semibold underline underline-offset-4':'')}>{row.name}</span></span>
       <span className="flex flex-wrap items-baseline gap-x-1.5"><strong className="text-sm font-semibold">{raw?count(row.raw):percent(row.share)}</strong><span className="text-zinc-600 dark:text-zinc-300">（{raw?percent(row.share):count(row.raw)}）</span></span>
       {baseline!==null&&<span className="block text-zinc-600 dark:text-zinc-300">較 {dates[baseline]!.slice(5)} <span className="font-medium text-zinc-900 dark:text-zinc-100">{changeText(row.change,view)}</span></span>}
@@ -121,10 +121,10 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
       <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>
-     <tbody>{rows.map(row=><tr key={row.name}>
+     <tbody>{rows.map(row=><tr key={row.name} data-focused={focus===row.name||undefined}>
       <th scope="row" className="min-w-20 whitespace-normal align-middle text-sm text-zinc-900 dark:text-zinc-100">
        <button type="button" aria-pressed={focus===row.name} aria-label={`突顯 ${row.code} ${row.name}`} onClick={()=>setFocused(focus===row.name?null:row.name)}
-        className={'flex min-h-11 w-full items-center gap-1 rounded px-0.5 text-left [overflow-wrap:anywhere] hover:bg-zinc-100 dark:hover:bg-zinc-800 '+(focus===row.name?'bg-zinc-100 font-semibold underline underline-offset-4 dark:bg-zinc-800':'')}>
+        className={'flex min-h-11 w-full items-center gap-1 rounded px-0.5 text-left [overflow-wrap:anywhere] hover:bg-zinc-100 dark:hover:bg-zinc-800 '+(focus===row.name?'font-semibold underline underline-offset-4':'')}>
         <CodeBadge code={row.code} color={row.color}/><span className="min-w-0">{row.name}</span>
        </button></th>
       <td className="text-right align-middle"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>

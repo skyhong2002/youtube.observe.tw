@@ -92,10 +92,15 @@ export function ReportFilters({
     // Keep taxonomy names and exact windows visible in their original controls.
     const compactQuery=mode==='videos' && collection && !keywordVideos && !exactWindow &&
         !['or','not','tagid'].some(present) && first(search.q)?.trim();
+    // One list of everything applied, the search and default order included, in the same words wherever it is shown.
+    const query=first(search.q)?.trim();
+    const applied=[...(hasExtras&&query?[`搜尋「${query}」`]:[]),
+        ...(mode==='videos'&&(!first(search.column)||first(search.column)==='publishedAt')?['依發布時間由新到舊']:[]),...conditions];
     return <>
     {compactQuery ? <details key={formKey} className="group/query my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm [&::-webkit-details-marker]:hidden">
-            <span className="wrap-anywhere font-medium">搜尋「{compactQuery}」</span>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+            <span className="shrink-0 font-semibold">已套用</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{applied.join(' · ')}</span>
             <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open/query:hidden">修改條件 ▾</span><span className="hidden group-open/query:inline">收合條件 ▴</span></span>
         </summary>{form}
     </details> : form}
@@ -106,10 +111,10 @@ export function ReportFilters({
                     ? `本次查詢 ${count(shown)} 筆` : `本頁 ${count(shown)} 筆`}
         </strong>
         {collection.offset > 0 && shown > 0 && <span>本頁第 {count(collection.offset + 1)}–{count(collection.offset + shown)} 筆</span>}
-        {mode==='videos' && (!first(search.column)||first(search.column)==='publishedAt') && <span className="text-[13px]">依發布時間由新到舊</span>}
         {activeChannel && requestedChannel && Number(activeChannel)!==Number(requestedChannel) &&
             <span className="basis-full text-amber-900 dark:text-amber-200">以本頁頻道為準。網址另指定的頻道 #{requestedChannel} 未套用。</span>}
-        {conditions.map(value => <span className="text-[13px] [overflow-wrap:anywhere]" key={value}>{value}</span>)}
+        {/* The closed search box above already lists them. */}
+        {!compactQuery && applied.length>0 && <span className="text-[13px] [overflow-wrap:anywhere]"><span className="font-semibold">已套用</span> {applied.join(' · ')}</span>}
     </p>}
     </>;
 }

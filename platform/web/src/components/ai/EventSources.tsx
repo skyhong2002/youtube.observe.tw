@@ -31,7 +31,7 @@ function Videos({videos}:{videos:SourceVideo[]}){
  * Uses only the stored daily grouping; a page without one says so instead of guessing. */
 export function EventSources({data,wallHref}:{data:Pick<AiEventData,"topics"|"videos"|"dailyId">;wallHref?:string}){
     const evidence=data.topics.flatMap(topic=>topic.evidence.map(e=>({...e,topic}))),unresolved=data.topics.flatMap(t=>t.unresolvedReferences);
-    const wall=wallHref&&<Link className={ui.link+" inline-flex min-h-11 items-center text-sm"} href={wallHref} prefetch={false}>用影片牆核對全部來源 →</Link>;
+    const wall=wallHref&&<Link className={ui.link+" inline-flex min-h-11 items-center text-sm"} href={wallHref} prefetch={false}>核對全部來源影片 →</Link>;
     if(!evidence.length&&!unresolved.length)return <section aria-label="報導頻道與來源影片"><SectionHeading title="報導頻道與來源影片"/>
         <p className={ui.note}>目前沒有可對應的每日分組，無法逐一列出頻道與影片。</p>{wall}
     </section>;

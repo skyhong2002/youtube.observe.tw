@@ -112,7 +112,12 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
             {topic.unresolvedReferences.map((r,i)=><li className="py-2" key={`u-${i}`}><span className="font-medium"><ChannelAvatar className="mr-2" title={r.channelTitle} size={22}/>{r.channelTitle}</span><span className="mx-1.5 text-zinc-600 dark:text-zinc-400">→</span>{r.event} <span className="text-xs text-zinc-600 dark:text-zinc-400">來源尚未核對，無法追溯影片</span></li>)}
         </ul>
         <NotCited channels={channelsNotCited(topic,coverage)}/>
-        {wall&&<p className="mt-1 flex flex-wrap gap-x-5 text-sm">{[{...wall,label:"核對來源影片"},analysis,history].map(t=>t&&<Link className={ui.link+" inline-flex min-h-11 items-center"} href={t.href} prefetch={false} key={t.href}>{t.label}<span className="sr-only">：{topic.title}</span></Link>)}</p>}
+        {/* One way to the evidence; the topic's other pages are named after it, as in its own tabs. */}
+        {wall&&<p className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
+            <Link className={ui.link+" inline-flex min-h-11 items-center font-medium"} href={wall.href} prefetch={false}>核對全部來源影片<span className="sr-only">：{topic.title}</span></Link>
+            <span className="inline-flex flex-wrap items-center gap-x-3 text-[13px] text-zinc-600 dark:text-zinc-400">本議題另有
+                {[analysis,history].map(t=>t&&<Link className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-700 dark:hover:text-brand-400" href={t.href} prefetch={false} key={t.href}>{t.label}<span className="sr-only">：{topic.title}</span></Link>)}</span>
+        </p>}
         <div className="mt-2 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-950/60">
             <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-2">
                 {rows.map(([label,value])=><div className="contents" key={label}><dt className="pt-0.5 text-[13px] text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="min-w-0">{value}</dd></div>)}

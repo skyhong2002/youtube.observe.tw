@@ -185,6 +185,8 @@ test('the switched periods page is labelled, and a failed lookup is not repeated
  const page=async()=>settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{},title:'跨日',family:'ai'}) as ReactElement);
  const html=await page();
  assert.match(html,/比預設迄日晚 1 天.*預設期間沒有議題.*顯示已核對的 2026-10-04 至 2026-10-11.*查看原期間.*2026-10-03 至 2026-10-10.*期間事件.*交通/s);
+ // Without one stored summary, the four columns taken from summaries are explained rather than drawn empty.
+ assert.match(html,/這段期間的事件都沒有彙整統計，因此不列影片數/);assert.equal(html.match(/<th /g)?.length,4);
  assert.ok(hrefs(html).includes('/ai/periods?from=2026-10-03&to=2026-10-10'));
  assert.ok(hrefs(html).includes('/ai/periods?from=2026-10-04&to=2026-10-11&condition=green'));
  assert.match(form(html),/name="from"[^>]*value="2026-10-04"/);assert.equal(urls.length,3);
@@ -260,7 +262,7 @@ test('AI citations show the stored title and time, and the event page links its 
  const page=async()=>settled(await AiEventBoard({apiPath:'ai/days/9/events',title:'事件',path:'/ai/days/9/events',search:{event:'交通'}}) as ReactElement);
  const plain=await page();
  assert.match(plain,/其他頻道相關影片.*1 個頻道在談/s);
- assert.equal(hrefs(plain).filter(h=>h.startsWith('/ai/events/9/wall')).length,2);assert.equal(plain.match(/用影片牆核對全部來源/g)?.length,1);
+ assert.equal(hrefs(plain).filter(h=>h.startsWith('/ai/events/9/wall')).length,2);assert.equal(plain.match(/核對全部來源影片/g)?.length,1);
  summaries=[{analysisId:1,title:'摘要',description:'',keywords:[],media:[],facts:[{headline:'事實一',citation:citation(A)},{headline:'事實二',citation:citation(B)}],opinions:[]}];
  const analysed=await page(),facts=analysed.slice(analysed.indexOf('事實一'));
  assert.match(facts,/甲的影片.*發布 10\/11 18:00.*事實二.*AbCdEfGh002.*標題與發布時間未收錄/s);

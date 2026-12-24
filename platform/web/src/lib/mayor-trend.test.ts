@@ -99,7 +99,8 @@ test('the drawn chart names six lines without colour, marks both dates and maps 
   chart.setOption(optionFor(data,{width,height,view,baseline:22}) as Parameters<typeof chart.setOption>[0]);
   const svg=chart.renderToSVGString(),texts=[...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1]!);
   for(const code of 'ABCDEF')assert.ok(texts.includes(code),`${view} ${width}: ${code} in ${texts}`);
-  assert.ok(texts.includes('選定')&&texts.includes('比較'));assert.ok(texts.includes(view==='share'?'30%':'0'));
+  assert.ok(texts.includes('選定 '+data.dates[29]!.slice(5))&&texts.includes('比較 '+data.dates[22]!.slice(5)),`${texts}`);
+  assert.ok(texts.includes(data.dates[29]!.slice(5)),`${width}: the last date is on the axis`);assert.ok(texts.includes(view==='share'?'30%':'0'));
   assert.ok(!/NaN|undefined/.test(svg));
   // Check actual rendered letters, not just their preferred slots. Leaders
   // can move a badge away from a crossing or the two vertical guides.
@@ -131,13 +132,14 @@ test('close guides keep both labels in chronological order, including the last t
    for(const [baseline,selected] of [[0,1],[days-1,days-2]]){
     chart.setOption(optionFor(data,{width,height,baseline,selected}) as Parameters<typeof chart.setOption>[0],true);
     const rendered=svgLabels(chart.renderToSVGString());
-    const labels=rendered.filter(p=>['比較','選定'].includes(p.text)).sort((a,b)=>a.x-b.x);
+    const labels=rendered.filter(p=>/^(比較|選定) /.test(p.text)).sort((a,b)=>a.x-b.x);
     for(const i of [baseline,selected]){
      const x=chart.convertToPixel({xAxisIndex:0},data.dates[i]!) as unknown as number;
      for(const badge of rendered.filter(l=>/^[A-F]$/.test(l.text)))assert.ok(Math.abs(badge.x-x)>=12,`${days}d ${badge.text} covers guide ${i}`);
     }
-    assert.deepEqual(labels.map(l=>l.text),baseline<selected?['比較','選定']:['選定','比較']);
-    assert.ok(labels[0].x>=13&&labels[1].x<=width-13&&labels[1].x-labels[0].x>=30);
+    assert.deepEqual(labels.map(l=>l.text),(baseline<selected?[['比較',baseline],['選定',selected]] as const:[['選定',selected],['比較',baseline]] as const).map(([word,i])=>`${word} ${data.dates[i]!.slice(5)}`));
+    // Each label is about 60 px wide: both stay whole and apart.
+    assert.ok(labels[0].x>=30&&labels[1].x<=width-30&&labels[1].x-labels[0].x>=62);
    }
   }finally{chart.dispose();}
  }

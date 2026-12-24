@@ -9,11 +9,13 @@ import {LivePeriodFields} from './LivePeriodFields';
 type Fields = NonNullable<ReportData['filters']>;
 const taxonomy:Record<string,string> = {tagid:'分類全符合',or:'分類任一符合',not:'排除分類'};
 
+const calendarDate = (value:unknown): value is string => typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 export function filterDates(text:string) {
     return text.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span key={i} className="whitespace-nowrap">{part}</span>:part);
 }
 
-export function ExpandedFilters({path,search,filters}:{path:string;search:Search;filters:Fields}) {
+export function ExpandedFilters({path,search,filters,range}:{path:string;search:Search;filters:Fields;range?:{from?:unknown;to?:unknown}}) {
     const known = new Set(filters.map(f => f.key));
     const period = periodModel(path,filters,search);
     const fields = filters.filter(f => !period?.keys.includes(f.key));
@@ -52,6 +54,8 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
         return f.label+' '+selection;
     }).filter(Boolean);
     if (period) applied.unshift(period.description);
+    // The dates actually read come first; the relative wording only explains how they were reached.
+    if (tagTrend && !(from && to) && calendarDate(range?.from) && calendarDate(range?.to)) applied.unshift(range.from+' 至 '+range.to);
     // Daily APIs keep taxonomy and the relative end date in the query, outside
     // their filter schema. Make those hidden inputs visible in the summary.
     if (dailyRanking) {
@@ -91,9 +95,9 @@ export function ExpandedFilters({path,search,filters}:{path:string;search:Search
     return filters.length > 3 || period
         ? <details key={key} className="group mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                <span className="shrink-0 font-semibold text-brand-700 dark:text-brand-300">篩選條件</span>
-                <span className="min-w-0 text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</span>
-                <span aria-hidden="true" className="ml-auto group-open:rotate-180">▾</span>
+                <span className="shrink-0 font-semibold">{applied.length ? '已套用' : '篩選條件'}</span>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</span>
+                <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open:hidden">修改條件 ▾</span><span className="hidden group-open:inline">收合條件 ▴</span></span>
             </summary>
             {form}
         </details>

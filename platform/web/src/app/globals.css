@@ -880,6 +880,14 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 }
 
 /* Keep the three measures aligned when a person's name needs its own line. */
+/* The highlighted person stays more marked than the row under the pointer. */
+.mayor-readings tbody tr[data-focused] {
+  background: var(--color-zinc-200);
+  box-shadow: inset 4px 0 var(--foreground);
+}
+[data-theme="dark"] .mayor-readings tbody tr[data-focused] { background: var(--color-zinc-800); }
+.mayor-readings tbody tr[data-focused] th { padding-left: .5rem; }
+
 @container (width < 20rem) {
   .mayor-readings, .mayor-readings :is(caption, thead, tbody) { display: block; }
   .mayor-readings tr {
