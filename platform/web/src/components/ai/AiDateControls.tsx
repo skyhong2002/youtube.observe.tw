@@ -26,7 +26,7 @@ export function DateJump({action,date,keep={},children,previous,next}:{action:st
                 <input className={ui.input+" min-w-0 max-sm:w-full"} type="date" name="date" required max={taipeiToday()} defaultValue={date??undefined}/>
             </label>
             {next&&<StepLink to={next}/>}
-            <button className={ui.button+" shrink-0"} type="submit">前往</button>
+            <button className={ui.primary+" shrink-0"} type="submit">前往</button>
         </div>
         {children}
     </form>;

@@ -137,8 +137,8 @@ function DesktopSamples({row}:{row:LiveRow}) {
             <span className="text-base font-medium tabular-nums">{sampleChange(row)??(single?'僅 1 筆':'無法計算')}</span></span>
         <details className="group/samples">
             <summary className={'flex min-h-6 cursor-pointer list-none items-center justify-end gap-1 leading-4 tabular-nums [&::-webkit-details-marker]:hidden '+quiet}>
-                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span><span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
-            <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{row.trend.length} 筆取樣，不含最後觀測</span>
+                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">不含最後觀測</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
+            <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{row.trend.length} 筆取樣</span>
                 {gap&&<><span className="block">末筆較最後觀測早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></>}</small>
         </details>
     </>;

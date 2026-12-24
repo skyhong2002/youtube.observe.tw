@@ -190,6 +190,16 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
             {!dates.evidence && !scope?.evidence && <><p>可在上方改查其他日期。</p><Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),dailyTopics]}/></>}
         </section>;
     }
+    if (/^\/keywords\/[^/]+\/groups\/trends$/.test(path) && noTrend && data.series![0].points.length) {
+        const points=data.series![0].points, from=points[0].time, to=points.at(-1)!.time;
+        return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums"}>
+            <div>
+                <h2 className="text-base font-semibold">{from===to?to:from+" 至 "+to} 沒有可比較的群組趨勢值</h2>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-300">本期 {data.series!.length} 組 × {points.length} 天，有值 0 筆。尚未核對其他期間，缺值不代表零。</p>
+            </div>
+            <Elsewhere items={[...tabSibling(path,search,coverage,"影片","這個關鍵字的影片"),...tabSibling(path,search,coverage,"逐日","關鍵字逐日排行")]}/>
+        </section>;
+    }
     if (/^\/groups\/[^/]+\/trends$/.test(path) && noTrend) {
         const other=await otherGroup(api,path,search,coverage,data);
         if (other) return <section className={ui.panel+" my-4 space-y-2 text-sm"}>

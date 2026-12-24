@@ -16,11 +16,11 @@ import {StatusCard,statusSecondary} from './StatusCard';
  * to 本頁的資料來源與計算方式; descriptions and method notes live in that block (ReportMethod). */
 /** `updatedLabel` names what the time is when it is not an observation, e.g. a hand-maintained list's last edit. */
 export function Heading({title,eyebrow,meta,method=true,lead,phoneLead=true,updatedLabel='更新於'}:{title:React.ReactNode;eyebrow?:string;meta?:ReportMeta;method?:boolean;lead?:React.ReactNode;/** false drops the lead on phones, gap included. */phoneLead?:boolean;updatedLabel?:string}){
- // A report without a recorded update time shows no 「更新於 未記錄」: a missing stamp is not a state.
+ // As 資料來源與計算方式 promises, a missing stamp is said rather than left out or replaced by the page's own time.
  const updated=meta?.updatedAt?dateTime(meta.updatedAt):null;
- return <header className="mb-1.5 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-1.5 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-0.5 sm:space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(updated||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] sm:gap-x-3 sm:gap-y-1 sm:text-sm text-zinc-600 dark:text-zinc-400">
+ return <header className="mb-1.5 flex flex-wrap items-end justify-between gap-3 border-b border-zinc-200 pb-1.5 sm:mb-4 sm:pb-3 dark:border-zinc-800"><div className="min-w-0 space-y-0.5 sm:space-y-1">{eyebrow&&<p className="text-xs text-zinc-500">{eyebrow}</p>}<h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere]">{typeof title==='string'?title.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span className="whitespace-nowrap" key={i}>{part}</span>:part):title}</h1>{(meta||method||lead)&&<p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] sm:gap-x-3 sm:gap-y-1 sm:text-sm text-zinc-600 dark:text-zinc-400">
     {lead&&<span className={"min-w-0 wrap-anywhere"+(phoneLead?"":" max-sm:hidden")}>{lead}</span>}
-    {updated&&<span>{updatedLabel} {updated}（台北時間）</span>}
+    {updated?<span>{updatedLabel} {updated}（台北時間）</span>:meta&&<span>來源更新時間未記錄</span>}
     {method&&<MethodLink className="inline-flex min-h-6 items-center"><span className="sm:hidden">資料來源</span><span className="hidden sm:inline">本頁的資料來源與計算方式</span></MethodLink>}</p>}</div></header>;
 }
 /** States the reader must see before the data: an archived channel and development data.

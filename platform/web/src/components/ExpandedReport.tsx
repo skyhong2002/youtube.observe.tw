@@ -147,7 +147,7 @@ function rankingExamples(data:ReportData, coverage:ReportMeta["coverage"]) {
     });
     const reversals = new Map<string,string>();
     for (const row of examples) {
-        if (diff && row.reversed) reversals.set(row.date+row.term,`若只除以有資料的 ${valid} 天，差值約為 ${signed(row.alternate)}，正負反轉`);
+        if (diff) reversals.set(row.date+row.term,`若只除以有資料的 ${valid} 天，差值約為 ${signed(row.alternate)}${row.reversed?'，正負反轉':''}`);
     }
     return {example:examples.find(example=>example.reversed) ?? examples[0],reversals};
 }

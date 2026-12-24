@@ -340,7 +340,7 @@ test("sparse rankings illustrate a sign reversal with API values and preserve th
     assert.match(html,/<th [^>]*data-date-gap="true"[^>]*>2026-10-04<.*2026-10-10.*2026-10-11/s);
     assert.match(html,/有效資料 2 \/ 8 天.*等同把缺日計為 0.*<details>.*2026-10-10「交通」.*2 −（5 ÷ 8）＝ \+1\.375.*只除以有資料的 2 天，差值約為 -0\.5.*<\/details>/s);
     const matrix=html.match(/<table.*?<\/table>/s)![0];
-    assert.match(matrix,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 \+1\.375.*期間合計 5.*若只除以有資料的 2 天，差值約為 -0\.5，正負反轉.*當日原值 3.*差值 \+2\.375.*期間合計 5/s);
+    assert.match(matrix,/href="\/keywords\/traffic\/videos".*<strong[^>]*>當日原值 2<.*差值 \+1\.375.*期間合計 5.*若只除以有資料的 2 天，差值約為 -0\.5，正負反轉.*當日原值 3.*差值 \+2\.375.*期間合計 5.*若只除以有資料的 2 天，差值約為 \+0\.5</s);
     assert.equal(matrix.match(/正負反轉/g)?.length,1);
     assert.doesNotMatch(matrix,/按 8 天|缺 6 天等同計 0/);
     assert.match(html,/每日總量與缺漏.*缺少資料.*有資料.*差值按期間 8 天計算 · 有效資料 2 天/s);

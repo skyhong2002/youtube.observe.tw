@@ -77,7 +77,9 @@ export async function AiEventPeopleBoard({apiPath,path,search,title}:{apiPath:st
             {people.some(s=>s.rows.some(r=>r.videos.length))&&<p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">引用編號可開啟影片核對。影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。</p>}
             {data.people
                 ?<Group title="人物" subject={data.people.mainSubject} sections={people} card={(row,i)=><Person details={details} row={row} key={i} date={data.date}/>}/>
-                :<div className={emptyBox}>目前沒有這個事件的人物觀點分析。</div>}
+                :<div className={emptyBox}><p>目前沒有這個事件的人物觀點分析，不代表報導沒有提到人物。</p>
+                    <p className="mt-3 flex flex-wrap justify-center gap-2">{eventTabs(path,search).filter(tab=>tab.href.split("?")[0]!==path).slice(0,3).map(tab=>
+                        <Link key={tab.href} className={ui.button} href={tab.href} prefetch={false}>看{tab.label}</Link>)}</p></div>}
             {data.media&&<Group title="媒體" subject={data.media.mainSubject} sections={media} card={(row,i)=><Media row={row} key={i}/>}/>}
         </div>
         <ReportMethod path={path} description={data.description} meta={meta} notes={[...NOTES,...data.notes??[]]}/>

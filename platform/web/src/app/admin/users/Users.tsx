@@ -54,7 +54,7 @@ export default function Users(){
  const shown=rows.filter(r=>accountMatches(r,query));
  const recent=rows.filter(r=>Date.now()-Date.parse(lastSeen(r))<=WEEK).length;
  const n=(value:number|null|undefined)=>value==null?'—':count(value);
- const changeButton=(r:UserRow,className='')=>roleLock(r,selfId)?null:<button type="button" className={button+' '+className} disabled={busy} onClick={e=>ask(r,e)}>{roleChange(r).label}<span className="sr-only">：{accountName(r)}{r.name?`（${r.email}）`:''}</span></button>;
+ const changeButton=(r:UserRow,className='')=>roleLock(r,selfId)?null:<button type="button" className={button+' '+className+(selected?.id===r.id?' border-brand-600 bg-brand-50 font-semibold dark:bg-brand-950':'')} disabled={busy} aria-pressed={selected?.id===r.id} onClick={e=>ask(r,e)}>{selected?.id===r.id?'待上方確認':roleChange(r).label}<span className="sr-only">：{accountName(r)}{r.name?`（${r.email}）`:''}</span></button>;
  const columns:SortColumn<UserRow>[]=[
   // The email tells two accounts of the same name apart, so it stays beside the name on phones too. It takes up
   // two lines there whatever its length: collapsing the column while scrolling must not change the row height.
