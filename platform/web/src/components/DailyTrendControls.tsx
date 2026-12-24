@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type {ReportMeta, Search} from '@/lib/api';
-import {periodModel} from '@/lib/live-period-fields';
+import {appliedPeriod,periodModel} from '@/lib/live-period-fields';
 import {safeReportHref, type ReportData} from '@/lib/report-contract';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {AppliedConditions} from './AppliedConditions';
@@ -45,16 +45,14 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
     const end = filters.find(field => field.key === 'today');
     if (!period || !end?.options) return <>
         <ReportSwitches path={path} rows={rows}/>
-        <ExpandedFilters path={path} search={search} filters={filters}/>
+        <ExpandedFilters path={path} search={search} filters={filters} range={coverage}/>
     </>;
     const switches = rows.filter(row => row.label !== '期間');
     const choices = switches.map(row=>trendChoice(path,row));
     const unchanged = switches.filter((_,i)=>!choices[i]);
     const shortcuts = rows.find(row => row.label === '期間')?.items;
     const {from,to} = coverage;
-    const range = typeof from==='string' && typeof to==='string' ? from+' 至 '+to : period.description;
-    const dates = period.mode==='year' ? '年初至結束日 · '+range
-        : range.split(' 至 ').every(date=>period.description.includes(date)) ? period.description : range+' · '+period.description;
+    const dates = appliedPeriod(period, coverage);
     const active = switches.map(row => row.items.find(item => item.active)?.label).filter(Boolean);
     const endLabel = end.options.find(item => item.value === end.value)?.label;
     return <details key={JSON.stringify([path, search])} className="group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">

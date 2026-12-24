@@ -879,7 +879,6 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
     width: calc(100% + var(--channel-end, 0px));
 }
 
-/* Keep the three measures aligned when a person's name needs its own line. */
 /* The highlighted person stays more marked than the row under the pointer. */
 .mayor-readings tbody tr[data-focused] {
   background: var(--color-zinc-200);
@@ -887,6 +886,7 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 [data-theme="dark"] .mayor-readings tbody tr[data-focused] { background: var(--color-zinc-800); }
 .mayor-readings tbody tr[data-focused] button:hover { background: var(--color-zinc-300); }
 [data-theme="dark"] .mayor-readings tbody tr[data-focused] button:hover { background: var(--color-zinc-700); }
+.mayor-readings tbody tr[data-focused] button:hover span { color: var(--foreground); }
 .mayor-readings tbody tr[data-focused] th { position: relative; padding-left: .5rem; }
 .mayor-readings tbody tr[data-focused] th::before {
   content: "";
@@ -897,6 +897,7 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   background: var(--foreground);
 }
 
+/* Keep the three measures aligned when a person's name needs its own line. */
 @container (width < 20rem) {
   .mayor-readings, .mayor-readings :is(caption, thead, tbody) { display: block; }
   .mayor-readings tr {
@@ -908,6 +909,9 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   .mayor-readings :is(td, th) { border: none; }
   .mayor-readings thead th:first-child { position: absolute; clip-path: inset(50%); }
   .mayor-readings tbody th { grid-column: 1 / -1; padding-bottom: 0; }
+  /* The person's name is a line of its own here, so the bar runs beside the whole grid row. */
+  .mayor-readings tbody tr[data-focused] { position: relative; }
+  .mayor-readings tbody tr[data-focused] th { position: static; }
   .mayor-readings td { font-size: .8125rem; }
 }
 

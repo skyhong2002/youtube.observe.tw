@@ -65,7 +65,7 @@ test('query recovery drops only invalid sort and pagination, never links off sit
     assert.doesNotMatch(html,/offset=50/);
 });
 
-import {periodModel} from './live-period-fields';
+import {appliedPeriod,periodModel} from './live-period-fields';
 import {LivePeriodFields} from '../components/LivePeriodFields';
 import {privateRoute} from './private-proxy';
 test('live periods submit only the selected time basis and distinguish inclusive windows',()=>{
@@ -92,4 +92,18 @@ test('unlabelled wall slots can be checked against local records before playback
     const html=renderToStaticMarkup(createElement(WallPlayer,{id:'FixtureLive',label:'直播 1',opened:false,onChange:()=>{}}));
     assert.match(html,/核對本站來源.*直播 1/);
     assert.doesNotMatch(html,/<iframe/);
+});
+test('an applied live period gives the dates read, their own count and only the reason still missing',()=>{
+    const applied=(path:string,values:Record<string,string>,from:string,to:string)=>
+        appliedPeriod(periodModel(path,Object.entries(values).map(([key,value])=>({key,label:key,type:'text',value})) as never,{})!,{from,to});
+    const blank={from:'',to:''};
+    assert.equal(applied('/live/trends/daily',{...blank,days:'7'},'2026-10-04','2026-10-11'),'2026-10-04 至 2026-10-11（共 8 日） · 迄日為最近來源日');
+    assert.equal(applied('/live/trends/daily',{...blank,from:'2026-10-01'},'2026-10-01','2026-10-11'),'2026-10-01 至 2026-10-11（共 11 日） · 迄日為最近來源日');
+    assert.equal(applied('/live/trends/daily',{from:'2026-10-01',to:'2026-10-03'},'2026-10-01','2026-10-03'),'2026-10-01 至 2026-10-03（共 3 日）');
+    // The start is cut off at the first day the source has: the count follows the dates, not the request.
+    assert.equal(applied('/live/channels',{from:'',to:'2022-11-20',days:'7'},'2022-11-19','2022-11-20'),'2022-11-19 至 2022-11-20（共 2 日） · 起日由迄日往前推算');
+    assert.equal(applied('/live/continuous',{...blank,days:'7',today:'1'},'2026-10-04','2026-10-10'),'2026-10-04 至 2026-10-10（共 7 日） · 迄日為最近來源日往前 1 日');
+    assert.equal(applied('/live/periods',{...blank,date:'2026-10-11'},'2026-10-11','2026-10-11'),'2026-10-11');
+    // Without the dates read, the submitted wording stays.
+    assert.match(applied('/live/channels',{...blank,days:'7'},'',''),/最近來源日 結束 · 共 8 日/);
 });

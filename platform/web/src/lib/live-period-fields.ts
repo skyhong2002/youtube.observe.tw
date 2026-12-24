@@ -3,6 +3,15 @@ import type {ReportData} from './report-contract';
 import {first} from './format';
 
 export type PeriodChoice='day'|'range'|'recent'|'year';
+const day=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+/** The dates a report actually read, with their count and how they were chosen. Falls back to the submitted wording. */
+export function appliedPeriod(model:{description:string;basis:string},range?:{from?:unknown;to?:unknown}){
+    if(!day(range?.from)||!day(range?.to)||range.from>range.to)return model.description;
+    const {from,to}=range;
+    if(from===to&&model.description===from)return from;
+    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+    return [`${from===to?from:`${from} 至 ${to}`}（共 ${days} 日）`,model.basis].filter(Boolean).join(' · ');
+}
 export function periodModel(path:string, fields:NonNullable<ReportData['filters']>,search:Search) {
     const values = Object.fromEntries(fields.map(f=>[f.key,f.value]));
     const aggregate = ['/live/hours','/live/channels','/live/trends/daily'].includes(path);
@@ -24,6 +33,8 @@ export function periodModel(path:string, fields:NonNullable<ReportData['filters'
         : mode==='range'?from+' 至 '+(continuous?shifted:end)
         : shifted+' 結束 · 共 '+(Number(days)+(aggregate?1:0))+' 日（含首尾）';
     return {choices,mode,date,from:from==='year'?'':from,to,days,offset,aggregate,continuous,calendar,
+        // How the dates were reached, for beside the dates themselves; nothing when both were typed in.
+        basis:mode==='year'?'年初至結束日':mode==='day'||to&&mode!=='recent'?'':to&&!(offset&&offset!=='0')?'起日由迄日往前推算':'迄日為'+shifted.replace(' ',''),
         max:aggregate?(path==='/live/hours'?31:366):90, description,
         keys:['from','to','days',...('date' in values?['date']:[]),...(offset!==undefined?['today']:[])]};
 }

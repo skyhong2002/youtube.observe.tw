@@ -4,7 +4,7 @@ import {reportStyle as ui} from '@/lib/report-styles';
 import {AppliedConditions} from './AppliedConditions';
 import {FilterPicker} from './FilterPicker';
 import {ReportFilterForm} from './ReportFilterForm';
-import {periodModel} from '@/lib/live-period-fields';
+import {appliedPeriod,periodModel} from '@/lib/live-period-fields';
 import {LivePeriodFields} from './LivePeriodFields';
 
 type Fields = NonNullable<ReportData['filters']>;
@@ -43,6 +43,7 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         if ((liveTags || tagTrend) && f.key==='type') return selection;
         // 今年起 starts on 1 January whatever start date is also given, so that date is not listed as applied.
         if (tagTrend && year && f.key==='from') return;
+        if (tagTrend && !to && f.key==='from' && calendarDate(range?.from)) return;
         if (tagTrend && year && f.key==='to') return calendarDate(range?.to) ? undefined : '結束日 '+f.value;
         if (tagTrend && f.key==='today') return to ? undefined : '結束日往前 '+f.value+' 天';
         if (tagTrend && f.key==='days') {
@@ -57,18 +58,18 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         if (dailyRanking && f.key==='days') return from ? undefined : '含結束日共 '+(Number(f.value)+1)+' 天';
         return f.label+' '+selection;
     }).filter(Boolean);
-    if (period) applied.unshift(period.description);
+    if (period) applied.unshift(appliedPeriod(period,range));
     // The dates actually read come first; the relative wording only explains how they were reached.
-    if ((period || tagTrend && (year || !(from && to))) && calendarDate(range?.from) && calendarDate(range?.to)) {
+    if (tagTrend && (year || !(from && to)) && calendarDate(range?.from) && calendarDate(range?.to)) {
         const {from:start,to:end} = range;
-        if (![start,end].every(date=>applied[0]?.includes(date))) applied.unshift(start===end ? start : start+' 至 '+end);
+        applied.unshift(start===end ? start : start+' 至 '+end);
     }
     // Daily and trend APIs keep taxonomy in the query, outside their filter
     // schema, and daily ones the relative end date too. Show those hidden inputs.
     if (dailyRanking || tagTrend) {
         for (const [key,label] of Object.entries(taxonomy)) {
             const value=[search[key]].flat().filter(Boolean).join(',');
-            if (!known.has(key) && value) applied.push(label+' '+value);
+            if (!known.has(key) && value) applied.push(label+' #'+value.replaceAll(',','、#'));
         }
         if (dailyRanking && !to && search.today && search.today!=='0') applied.push('結束日往前 '+search.today+' 天');
     }

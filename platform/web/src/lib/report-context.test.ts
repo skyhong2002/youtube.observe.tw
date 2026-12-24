@@ -179,7 +179,7 @@ test("query bounds and chart axes include gaps, showing whether the final day wa
             {label:"觀測度量",items:[{active:true,label:"直播影片數",href:"/live/trends/daily?type=count_videos"}]}]}},{from,to});
     assert.match(await settledRender("/tags/3/trends"),/查詢日期 2026-01-01 至 2026-01-03 · 含首尾共 3 日.*圖表 2026-01-01 至 2026-01-03 · 3 個時點/s);
     const live=await renderSettled(await ExpandedReport({...props("/live/trends/daily"),search:{from:"year",to,type:"count_videos"}}));
-    assert.match(live,/<details class="group\/applied mb-4.*已套用.*年初至結束日 · <span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
+    assert.match(live,/<details class="group\/applied mb-4.*已套用.*<span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03<\/span>（共 3 日） · 年初至結束日.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
     assert.match(live,/aria-label="期間快捷".*最近來源日.*href="\/live\/trends\/daily\?days=7&amp;type=count_videos".*一週/s);
     assert.doesNotMatch(live,/aria-label="期間"|name="days"/);
     assert.match(live,/含首尾共 3 日.*圖表 2026-01-01 至 2026-01-02 · 2 個時點.*圖表未納入結束日/s);
@@ -328,7 +328,7 @@ test("filter summaries use the applied duration, result cap and inclusive range 
     assert.match(await settledRender("/tags/1/trends"),/已套用<\/span><span[^>]*><span class="whitespace-nowrap">2026-10-03<\/span> 至 <span class="whitespace-nowrap">2026-10-10<\/span> · 含結束日共 8 天 · 結束日往前 1 天/);
     // Categories filter the trend although its API does not list them as filters.
     const chosen=await renderSettled(await ExpandedReport({...props("/tags/1/trends"),search:{tagid:"1",or:"2"}}));
-    assert.match(chosen.match(/已套用.*?<\/summary>/s)![0],/分類全符合 1 · 分類任一符合 2/);
+    assert.match(chosen.match(/已套用.*?<\/summary>/s)![0],/分類全符合 #1 · 分類任一符合 #2/);
     // 今年起 ignores a start date sent with it, so only the dates actually read are named.
     responses(t,{"tags/1/trends":{...report,filters:[field("days","year"),{...from,value:"2026-05-01"},{...to,value:"2026-06-01"},type]}},{from:"2026-01-01",to:"2026-06-01"});
     const year=(await settledRender("/tags/1/trends")).match(/已套用.*?<\/summary>/s)![0];
@@ -856,7 +856,7 @@ test('a relative live period states the dates it resolved to before how it was c
     const field=(key:string,value:string)=>({key,label:key,value,type:key==='days'?'number':'date'});
     const live={...report,filters:[field('from',''),field('to',''),field('days','7')]};
     responses(t,{'live/channels':live},{from:'2026-10-04',to:'2026-10-11'});
-    assert.match(await settledRender('/live/channels'),/已套用<\/span><span[^>]*><span class="whitespace-nowrap">2026-10-04<\/span> 至 <span class="whitespace-nowrap">2026-10-11<\/span> · 最近來源日 結束 · 共 8 日（含首尾）/);
+    assert.match(await settledRender('/live/channels'),/已套用<\/span><span[^>]*><span class="whitespace-nowrap">2026-10-04<\/span> 至 <span class="whitespace-nowrap">2026-10-11<\/span>（共 8 日） · 迄日為最近來源日<\/span>/);
     // An explicit range is not repeated.
     responses(t,{'live/channels':{...live,filters:[field('from','2026-10-04'),field('to','2026-10-11')]}},{from:'2026-10-04',to:'2026-10-11'});
     assert.equal((await settledRender('/live/channels')).match(/已套用.*?<\/summary>/s)![0].match(/2026-10-04/g)?.length,1);
