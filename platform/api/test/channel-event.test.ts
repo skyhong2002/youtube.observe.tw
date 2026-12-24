@@ -97,10 +97,19 @@ it('attaches title evidence only to an unambiguous published event with identica
         const result=await report();
         expect(result).toMatchObject({channelEvent:{description:'原摘要'}});
         expect(result).not.toHaveProperty('channelEvent.evidence');
+        return result;
     };
+    // The analysis' own input keeps the title it read, also after the stored title changed.
+    expect(await report()).toMatchObject({channelEvent:{videos:[{title,analysisTitle:title}]}});
     current=[{...videos[0],title:title+'但質疑增加'}];
-    await hidden();
+    expect(await hidden()).toMatchObject({channelEvent:{videos:[{title:title+'但質疑增加',analysisTitle:title}]}});
     current=videos;
+    // Without a single matching input the title is left out, never assumed to be the current one.
+    for(const changed of [[],[run,run],[{...run,input_json:'{}'}],[{...run,result_json:JSON.stringify([{...base,描述:'修訂後'}])}],
+        [{...run,input_json:JSON.stringify({plan:{table:'urt_channel_ai',key:{...common,u_id:39},source:[...videos,...videos]}})}]]){
+        runs=changed;
+        expect(await hidden()).not.toHaveProperty('channelEvent.videos.0.analysisTitle');
+    }
     for (const changed of [
         [],[run,run],[{...run,input_json:'{}'}],
         [{...run,result_json:JSON.stringify([{...base,人物評價:[tone],描述:'修訂後'}])}],

@@ -1,4 +1,5 @@
 import {Published} from "./EventSources";
+import {AnalysisTitle} from "./AnalysisTitle";
 import Link from "next/link";
 import {eventPerspective} from "../../../../shared/ai-perspective";
 import {ChannelAvatar} from "../ChannelAvatar";
@@ -38,6 +39,7 @@ export function ChannelEventBoard({data,meta,path,search}:{
     const {angle,camp,focus,derived}=eventPerspective(event);
     const available=videos.filter(v=>v.title!==null);
     const unavailable=videos.filter(v=>v.title===null);
+    const recorded=available.filter(v=>v.analysisTitle).length;
     const fields=[
         {label:"報導焦點",value:focus},
         {label:"報導角度",value:angle},
@@ -75,12 +77,13 @@ export function ChannelEventBoard({data,meta,path,search}:{
                 </section>
                 <section id="event-videos" tabIndex={-1} className="mt-6 scroll-mt-24 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                     <h2 className="mb-3 text-base font-semibold">引用影片 <span className="ml-1 text-sm font-normal tabular-nums text-zinc-600 dark:text-zinc-400">{count(videos.length+event.invalidReferences)} 筆引用 · 可核對 {count(available.length)} 支</span></h2>
-                    {available.length>0&&<p className="-mt-1 mb-3 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。標題可能與事件整理時不同。</p>}
+                    {available.length>0&&<p className="-mt-1 mb-3 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。{recorded===available.length?"當時標題取自 AI 分析時讀取的紀錄。":recorded?"沒有列出當時標題的影片，標題可能與事件整理時不同。":"標題可能與事件整理時不同。"}</p>}
                     {available.length>0&&<ul className={"grid gap-x-4 gap-y-5 "+(available.length>1?"sm:grid-cols-2":"max-w-xl")}>
-                        {available.map(({videoId,title,publishedAt})=><li key={videoId} className="min-w-0">
+                        {available.map(({videoId,title,publishedAt,analysisTitle})=><li key={videoId} className="min-w-0">
                             <Link href={`/videos/${videoId}`} prefetch={false} className="group mb-2 block text-sm leading-relaxed wrap-anywhere">
                                 <span className="font-medium group-hover:underline">{title}</span>
                                 {title===videoId&&<span className="ml-1 text-[13px] text-zinc-600 dark:text-zinc-400">（標題未收錄，以影片編號代替）</span>}
+                                <AnalysisTitle className="mt-0.5 block text-[13px]" current={title===videoId?null:title} original={analysisTitle}/>
                                 <span className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 text-[13px]">
                                     <span className="min-w-0 text-zinc-600 dark:text-zinc-400">來源 · {event.channelTitle} · <Published at={publishedAt??null}/></span>
                                     <span className={ui.link+" whitespace-nowrap"}>開啟影片頁 →</span>

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {registerEventExtra} from '../src/reports/event-extra.js';
+import {eventWall,registerEventExtra} from '../src/reports/event-extra.js';
 import type {ReportService} from '../src/reports/service.js';
 
 const video=(id:string,title:string,publishedAt:string)=>({id,title,channelId:7,youtubeChannelId:'UCfixture',channelTitle:'測試頻道',publishedAt});
@@ -37,5 +37,19 @@ describe('event people and wall Laravel fields',()=>{
   expect(wall.citedVideos[0].title).toBe('事實影片');expect(wall.citedVideos[1].title).toBeNull();
   expect(wall.sourceVideos.map((v:any)=>[v.videoId,v.kind,v.source.channelId])).toEqual([['SourceNew01','source',7],['SourceOld01','source',7]]);
   expect(wall.sourceVideosTotal).toBe(2);
+ });
+ it('wall ties a video only to the channel events whose stored citations list it',()=>{
+  const evidence=(channelId:number,name:string,videoIds:string[],pk=channelId)=>({channelId,channelTitle:'頻道'+channelId,event:name,videoIds,keywords:[],people:[],source:{table:'urt_channel_ai' as const,id:pk}});
+  const topic=(id:string,rows:ReturnType<typeof evidence>[])=>({id,dailyId:19,title:'合成議題',channelCount:1,videoCount:1,score:1,keywords:[],people:[],evidence:rows,unresolvedReferences:[]});
+  const shared=evidence(7,'事件甲',['SourceNew01','SourceNew01','FactVideo01']);
+  const analyses=structuredClone(event.analyses) as any[];
+  analyses[0].lineage={state:'immutable-snapshot',runId:'r',dailyResultSha256:null,sourceChanged:false,sourceVideos:[{id:'FactVideo01',title:'當時標題',channelId:7,media:'甲台'}]};
+  const wall=eventWall({videos:event.videos,analyses,topics:[topic('19:0',[shared,evidence(8,'事件乙',['SourceNew01'])]),topic('19:1',[shared])]} as any);
+  const names=(v:any)=>v.channelEvents.map((e:any)=>[e.channelTitle,e.event,e.topicId]);
+  expect(wall.sourceVideos.map(names)).toEqual([[['頻道7','事件甲','19:0'],['頻道8','事件乙','19:0']],[]]);
+  expect(names(wall.citedVideos[0])).toEqual([['頻道7','事件甲','19:0']]);
+  expect(wall.citedVideos[0]).toMatchObject({title:'事實影片',analysisTitle:'當時標題'});
+  expect(wall.citedVideos[1]).not.toHaveProperty('analysisTitle');
+  expect(eventWall({videos:event.videos,analyses:[]} as any).sourceVideos.every(v=>v.channelEvents?.length===0)).toBe(true);
  });
 });

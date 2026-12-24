@@ -5,7 +5,9 @@ import TableScroller from "@/components/TableScroller";
 import {AI_DAILY_CONDITIONS} from "@/components/AiDailyBoard";
 import {ReportMethod} from "@/components/ReportMethod";
 import {DataNotice,Heading,Metric,Pagination,Tabs,Unavailable} from "@/components/ReportUI";
-import {rejectMalformedPayload,type Search} from "@/lib/api";
+import {api,rejectMalformedPayload,type Search} from "@/lib/api";
+import {defaultPeriod} from "@/components/people/default-window";
+import {WindowNotice} from "@/components/people/WindowNotice";
 import {familyTabs} from "@/lib/report-navigation";
 import {reportLinkPrefetch} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -50,8 +52,10 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
         if(result.status===404)notFound();
         return <Unavailable status={result.status} title={title}/>;
     }
-    const {data,meta}=result.response;
-    if(!Array.isArray(data.rows)){rejectMalformedPayload();return <Unavailable status={502} title={title}/>;}
+    if(!Array.isArray(result.response.data.rows)){rejectMalformedPayload();return <Unavailable status={502} title={title}/>;}
+    const view=await defaultPeriod(api,apiPath,search,result.response);
+    const {data,meta,window:{original,checked}}=view;
+    search=view.search;
     const filter=(key:string)=>{const v=data.filters?.find(f=>f.key===key)?.value;return typeof v==="string"?v:"";};
     const from=filter("from"),to=filter("to"),month=filter("month")||null,condition=filter("condition")||"all",type=filter("type");
     const topics=periodTopics(data.rows),stats=periodStats(topics),days=rangeDays(from,to);
@@ -59,6 +63,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
     return <>
         <Heading title={aiPeriodsTitle({from,to,month},condition)} lead={`${month?`${from} – ${to} · `:""}${count(data.total)} 個事件${type?` · 資料類型 ${type}`:""}`} meta={meta}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} noun="議題" original={original} coverage={{from,to}} href={original&&pageHref(path,{},{from:original.from,to:original.to})}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -88,7 +93,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
             </TableScroller>
                 :data.total===0&&<AiDateEmpty title={`${from} 至 ${to} ${scope}沒有可用的每日 AI 議題`}
                     description={`跨日議題由每日議題彙整而成，這 ${count(days)} 天都沒有可列出的事件。這不代表期間內沒有公共討論。`}
-                    query={{kind:"periods",condition,from,to,month,path,search}} kept={`${month?"整月":` ${count(days)} 天`}的查詢範圍${scope&&`與${scope}`}`}>
+                    checked={checked} query={{kind:"periods",condition,from,to,month,path,search}} kept={`${month?"整月":` ${count(days)} 天`}的查詢範圍${scope&&`與${scope}`}`}>
                     {condition!=="all"&&<Link className={ui.link} href={pageHref(path,search,{condition:null})}>改看全部媒體</Link>}
                     <Link className={ui.link} href={"/ai/days"+(condition==="all"?"":`?condition=${encodeURIComponent(condition)}`)} prefetch={false}>看最新每日議題</Link>
                 </AiDateEmpty>}

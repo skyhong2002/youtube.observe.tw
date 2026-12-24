@@ -124,14 +124,16 @@ export function MayorShare({part,city,series,search,rows,view,checked}:ShareProp
   days:Number(one('days'))<=90?one('days'):undefined,
  });
  if(!rawObserved)return <section aria-label="人物查詢" className="text-sm">
-  <h2 className="font-semibold">人物查詢 <span className="font-normal text-zinc-600 dark:text-zinc-300">本期無法選定占比日</span></h2>
+  <h2 className="font-semibold">人物查詢 <span className="font-normal text-zinc-600 dark:text-zinc-300">本期無觀測值</span></h2>
   <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{series.map(s=>
    <li key={s.name} className="flex flex-wrap items-center gap-2 rounded-lg border border-(--line) px-3 py-2">
     <Link className="mr-auto font-semibold hover:underline" href={personHref(s.name)+queryString({type:metric})} prefetch={false}>{s.name}</Link>
-    <Link className={cardAction} href={personHref(s.name)+'/days/'+end+queryString({type:metric})} prefetch={false}
-     aria-label={`${end} 每日觀測，${s.name}`}>{end} 每日觀測</Link>
     <Link className={cardAction} href={trendHref(s.name)} prefetch={false} aria-label={s.name+trendLabel}>{trendLabel}</Link>
    </li>)}</ul>
+  {/* The whole period was read without a value, so its last day is no lead: keep it reachable, not prominent. */}
+  <div className="mt-2 tabular-nums"><Trials label="每日觀測" summary={end+' 每日觀測（本期無觀測值）'}>{series.map(s=>
+   <Link key={s.name} className="inline-flex min-h-11 items-center px-2 text-zinc-600 underline underline-offset-4 dark:text-zinc-300" prefetch={false}
+    href={personHref(s.name)+'/days/'+end+queryString({type:metric})} aria-label={`${s.name}，${end} 每日觀測，本期無觀測值`}>{s.name}</Link>)}</Trials></div>
  </section>;
  return <MayorCards people={people} dates={dates} coverage={coverage} view={view} unit={unit} trendLabel={trendLabel} trendHref={trendHref}
   personHref={(name,day)=>personHref(name)+(day||dates.length===1?'/days/'+(day??end):'')+queryString({type:metric})}/>;

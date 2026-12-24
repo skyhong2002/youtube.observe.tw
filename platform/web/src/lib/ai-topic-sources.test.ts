@@ -28,6 +28,14 @@ test('citations, distinct videos and invalid references are counted apart; withh
  assert.match(board([topic(0,evidence)]),/採用 .*2 個頻道.*2 支影片.*共 3 次影片引用/);
 });
 
+const single=[topic(0,[event(1,'甲',[A])])],rule=(extra:Partial<AiDaysData>)=>render(createElement(AiDailyBoard,{data:{...day(single),sourceStats:{channels:1,channelsWithEvents:0,eventRows:0,videoRefs:0},...extra},dated:true}));
+test('the threshold is explained as a counting rule only where topics may cite events below it',()=>{
+ assert.match(rule({}),/門檻只用於這項統計和提示詞選材，議題仍可引用未達門檻的事件/);
+ const snapshot=rule({lineage:{state:'immutable-snapshot',runId:'r'}});
+ assert.match(snapshot,/只採用引用至少 2 支影片的事件/);assert.doesNotMatch(snapshot,/仍可引用未達門檻|也可引用只列 1 支/);
+ assert.doesNotMatch(rule({condition:'blue'}),/2 支影片的門檻|只採用引用至少/);
+});
+
 test('the channel comparison follows channel IDs and never calls an unresolved name absent',()=>{
  const topics=[topic(0,[event(1,'甲',[A]),event(1,'甲',[B]),event(2,'乙',[C])]),topic(1,[event(1,'甲',[A])],{unresolvedReferences:[{channelTitle:'乙',event:'x'}]}),topic(2,[event(3,'乙',[A])])];
  const coverage=channelCoverage(topics);
@@ -83,11 +91,13 @@ test('the event page puts its sources before the missing analysis, and the wall 
  hook.deregister();
  const meta={schemaVersion:1,requestedAt:'2026-10-20T05:00:00Z',updatedAt:null,timezone:'Asia/Taipei',source:'mariadb',dataset:'live',coverage:{},warnings:[]};
  const resolution={requestedTitle:'議題1',canonicalTitle:'議題1',kind:'exact',sourceDailyId:9,topicIds:['9:0']};
- const topics=[topic(0,[event(1,'甲',[A])])],card=(videoId:string,channelId:number,media:string):AiEventWallVideo=>({videoId,label:media,media,kind:'source',title:null,source:{channelId,channelTitle:media,channelAvatar:null}});
+ const topics=[topic(0,[event(1,'甲',[A])])],card=(videoId:string,channelId:number,media:string,extra:Partial<AiEventWallVideo>={}):AiEventWallVideo=>({videoId,label:media,media,kind:'source',title:null,source:{channelId,channelTitle:media,channelAvatar:null},...extra});
+ const link=(channelId:number,channelTitle:string,name:string)=>({channelId,channelTitle,event:name,topicId:'9:0',source:{table:'urt_channel_ai' as const,id:channelId}});
+ let cited:AiEventWallVideo[]=[];
  t.mock.method(globalThis,'fetch',async(input:string|URL|Request)=>{
   const url=String(input instanceof Request?input.url:input);
   if(url.includes('/history')||url.includes('/related'))return Response.json({},{status:404});
-  if(url.includes('/wall'))return Response.json({meta,data:{event:'議題1',date:'2026-10-20',dailyId:9,resolution,evidenceCoverage:{},citedVideos:[],sourceVideos:[card(A,1,'甲'),card(B,1,'甲'),card(C,2,'乙')],sourceVideosTotal:3}});
+  if(url.includes('/wall'))return Response.json({meta,data:{event:'議題1',date:'2026-10-20',dailyId:9,resolution,evidenceCoverage:{},citedVideos:cited,sourceVideos:[card(A,1,'甲',{channelEvents:[link(1,'甲','甲事件')]}),card(B,1,'甲',{channelEvents:[link(1,'甲','甲事件'),link(2,'乙','乙事件'),link(2,'乙','乙另一事件')]}),card(C,2,'乙')],sourceVideosTotal:3}});
   return Response.json({meta,data:{id:9,dailyId:9,title:'議題1',date:'2026-10-20',topic:topics[0],topics,idKind:'daily',analyses:[],videos:[video(A,1,'甲的影片')],resolution,presentation:{summaries:[],people:null,media:null},evidenceCoverage:{}}});
  });
  // The related-videos section is its own async server component; this synchronous renderer cannot
@@ -99,4 +109,16 @@ test('the event page puts its sources before the missing analysis, and the wall 
  const wall=render(await AiEventWallBoard({apiPath:'ai/events/9/wall',path:'/ai/events/9/wall',search:{event:'議題1'}}) as ReactElement);
  assert.match(wall,/本頁列出 3 支影片，每支只列一次.*甲 2 支、乙 1 支/);
  assert.match(wall,/目前沒有獨立事件分析引用的影片.*每日彙整與其他來源影片（3 支）/s);
+ const [first,second,third]=wall.split('<article').slice(1).map(c=>c.split('</article>')[0]!),plain=(html:string)=>html.replace(/<[^>]+>/g,'');
+ assert.match(plain(first!),/所屬頻道事件甲 · 甲事件，查看頻道事件$/);
+ assert.match(first!,/href="\/channels\/1\/ai\/days\?pk=1&amp;event=[^"]*topic=9%3A0"/);
+ assert.match(plain(second!),/所屬頻道事件 3 則甲 · 甲事件.*其餘 2 則事件乙 · 乙事件.*乙 · 乙另一事件/);
+ assert.match(plain(third!),/未提供所屬事件/);
+ assert.doesNotMatch(wall,/彙整或分析來源/);
+ cited=[card(A,1,'甲',{kind:'fact',label:'事實',title:'新標題',analysisTitle:'舊標題'}),card(B,1,'甲',{kind:'fact',label:'事實',title:'同標題',analysisTitle:'同標題'}),card(C,2,'乙',{kind:'fact',label:'事實',title:'無紀錄'}),card('AbCdEfGh004',2,'乙',{kind:'fact',label:'事實',title:'影片標題待補',analysisTitle:'舊標題'})];
+ const [changed,same,unknown,untitled]=render(await AiEventWallBoard({apiPath:'ai/events/9/wall',path:'/ai/events/9/wall',search:{event:'議題1'}}) as ReactElement).split('<article').slice(1).map(c=>plain(c.split('</article>')[0]!));
+ assert.match(changed!,/影片標題：新標題標題已變更 · AI 分析當時：舊標題/);
+ assert.match(same!,/與 AI 分析當時的標題相同/);assert.doesNotMatch(same!,/已變更/);
+ assert.doesNotMatch(unknown!,/分析當時/);
+ assert.match(untitled!,/AI 分析當時標題：舊標題/);assert.doesNotMatch(untitled!,/已變更/);
 });

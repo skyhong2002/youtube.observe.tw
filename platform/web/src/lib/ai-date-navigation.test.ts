@@ -13,6 +13,7 @@ import {ChannelEventBoard} from '../components/ai/ChannelEventBoard';
 import {EventSources} from '../components/ai/EventSources';
 import {findAiDate,findAiDates,type AiDateQuery} from './ai-date-evidence';
 import type {ReadApi} from '../components/people/observation-recovery';
+import {defaultPeriod} from '../components/people/default-window';
 import type {Search} from './api';
 import type {ReportData} from './report-contract';
 import type {AiDaysData,ReportMeta,TopicRow} from '../../../api/src/contracts';
@@ -136,11 +137,62 @@ test('an empty hourly page names its date and never offers an unchecked neighbou
 test('an empty period leads with a checked range instead of two zero cards',async t=>{
  const urls=serve(t,(path,query)=>path==='ai/days'?day():query.get('to')==='2026-10-11'?report({rows:[{date:'2026-10-11'}],total:1})
   :report({filters:[{key:'from',label:'從',type:'date',value:'2026-10-16'},{key:'to',label:'到',type:'date',value:'2026-10-23'}]}));
- const html=await settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{},title:'跨日',family:'ai'}) as ReactElement);
+ const html=await settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{from:'2026-10-16',to:'2026-10-23'},title:'跨日',family:'ai'}) as ReactElement);
  assert.match(html,/2026-10-16 至 2026-10-23 沒有可用的每日 AI 議題.*這 8 天都沒有可列出的事件/s);
  assert.doesNotMatch(html,/aria-label="期間統計"/);
  assert.ok(hrefs(html).includes('/ai/periods?from=2026-10-04&to=2026-10-11'));
  assert.equal(urls.length,3);
+});
+
+const periodFilters=(from:string,to:string)=>[{key:'from',label:'從',type:'date' as const,value:from},{key:'to',label:'到',type:'date' as const,value:to}];
+const noSources={...meta,coverage:{sourceRows:0}};
+const emptyPeriod={data:report({filters:periodFilters('2026-10-03','2026-10-10')}),meta:noSources};
+const filledPeriod=report({rows:[{date:'2026-10-11',event:'交通'}],total:1,filters:periodFilters('2026-10-04','2026-10-11')});
+
+test('a bare periods page whose default period is verifiably empty shows the checked one and links back',async()=>{
+ const found=reader(path=>path==='ai/days'?day():filledPeriod);
+ const view=await defaultPeriod(found.read,'ai/periods',{},emptyPeriod);
+ assert.equal(view.data,filledPeriod);
+ assert.deepEqual([view.search,view.window],[{from:'2026-10-04',to:'2026-10-11'},{original:{from:'2026-10-03',to:'2026-10-10',days:8}}]);
+ assert.deepEqual(found.calls,['ai/days?','ai/periods?from=2026-10-04&to=2026-10-11&limit=200']);
+ for(const search of [{condition:'green'},{month:'2026-10'},{from:'2026-10-03',to:'2026-10-10'},{type:'oneday'},{offset:'0'}])
+  assert.deepEqual((await defaultPeriod(found.read,'ai/periods',search,emptyPeriod)).window,{});
+ // Stored topics that were withheld or unreadable are not an empty period.
+ for(const coverage of [{sourceRows:2,withheldSources:2},{}] as ReportMeta['coverage'][])
+  assert.deepEqual((await defaultPeriod(found.read,'ai/periods',{},{...emptyPeriod,meta:{...meta,coverage}})).window,{});
+ assert.equal(found.calls.length,2);
+});
+
+test('an unmatched, partial, failed or slow alternative keeps the default period and what was established',async()=>{
+ for(const answer of [report(),{...filledPeriod,filters:periodFilters('2026-10-03','2026-10-10')},{...filledPeriod,rows:[{date:'2026-10-12',event:'交通'}]},{...filledPeriod,total:0},null]){
+  const view=await defaultPeriod(reader(path=>path==='ai/days'?day():answer).read,'ai/periods',{},emptyPeriod);
+  assert.equal(view.data,emptyPeriod.data);assert.equal(view.window.original,undefined);
+  assert.equal(view.window.checked?.status,'daily');
+ }
+ const inside=reader(()=>day({date:'2026-10-08'}));await defaultPeriod(inside.read,'ai/periods',{},emptyPeriod);
+ assert.equal(inside.calls.length,1);
+ let calls=0;
+ const slow=(async()=>{calls++;await new Promise(resolve=>setTimeout(resolve,20));return {ok:true,response:{data:day(),meta}};}) as unknown as ReadApi;
+ assert.equal((await defaultPeriod(slow,'ai/periods',{},emptyPeriod,1)).window.checked,null);
+ await new Promise(resolve=>setTimeout(resolve,35));assert.equal(calls,1);
+});
+
+test('the switched periods page is labelled, and a failed lookup is not repeated by the empty state',async t=>{
+ let filled=true;const urls:string[]=[];
+ t.mock.method(globalThis,'fetch',async(input:string|URL|Request)=>{
+  const url=new URL(String(input instanceof Request?input.url:input)),to=url.searchParams.get('to');urls.push(url.search);
+  return url.pathname.endsWith('/ai/days')?Response.json({data:day(),meta}):to?filled?Response.json({data:filledPeriod,meta:noSources}):Response.json({},{status:503}):Response.json(emptyPeriod);
+ });
+ const page=async()=>settled(await AiPeriodsBoard({apiPath:'ai/periods',path:'/ai/periods',search:{},title:'跨日',family:'ai'}) as ReactElement);
+ const html=await page();
+ assert.match(html,/比預設迄日晚 1 天.*預設期間沒有議題.*顯示已核對的 2026-10-04 至 2026-10-11.*查看原期間.*2026-10-03 至 2026-10-10.*期間事件.*交通/s);
+ assert.ok(hrefs(html).includes('/ai/periods?from=2026-10-03&to=2026-10-10'));
+ assert.ok(hrefs(html).includes('/ai/periods?from=2026-10-04&to=2026-10-11&condition=green'));
+ assert.match(form(html),/name="from"[^>]*value="2026-10-04"/);assert.equal(urls.length,3);
+ filled=false;urls.length=0;
+ const empty=await page();
+ assert.match(empty,/2026-10-03 至 2026-10-10 沒有可用的每日 AI 議題.*看 2026-10-11 每日議題/s);
+ assert.doesNotMatch(empty,/預設期間沒有議題|正在核對/);assert.equal(urls.length,3);
 });
 
 test('a channel day states its date and switches days without the stored record of the page being left',()=>{

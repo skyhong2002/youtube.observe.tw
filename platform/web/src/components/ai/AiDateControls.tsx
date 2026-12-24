@@ -73,12 +73,14 @@ async function Loader({query,kept}:{query:AiDateQuery;kept?:string}){
         return <DateChoices kept={kept} choices={await findAiDates(client.api,query)}/>;
     return <AiDateHint kept={kept} found={await findAiDate(client.api,query)}/>;
 }
-/** An empty AI report: what is missing, checked dates, then other ways in. */
-export function AiDateEmpty({title,description,query,kept,children}:{title:string;description:string;query:AiDateQuery;kept?:string;children?:ReactNode}){
+/** An empty AI report: what is missing, checked dates, then other ways in.
+ * `checked` is a lookup the page already made (null when it confirmed nothing); it is not repeated. */
+export function AiDateEmpty({title,description,query,checked,kept,children}:{title:string;description:string;query:AiDateQuery;checked?:AiDateEvidence|null;kept?:string;children?:ReactNode}){
     return <section className="rounded-lg border border-zinc-300 bg-zinc-50 p-4 text-sm sm:p-5 dark:border-zinc-700 dark:bg-zinc-900/60">
         <h2 className="text-base font-semibold tabular-nums">{title}</h2>
         <p className={"mt-1 leading-relaxed "+minor}>{description}</p>
-        <Suspense fallback={<AiDateHint kept={kept}/>}><Loader query={query} kept={kept}/></Suspense>
+        {checked!==undefined?<AiDateHint found={checked} kept={kept}/>
+            :<Suspense fallback={<AiDateHint kept={kept}/>}><Loader query={query} kept={kept}/></Suspense>}
         {children&&<nav aria-label="其他查法" className="mt-3 flex flex-wrap gap-x-5 border-t border-zinc-200 pt-2 dark:border-zinc-700 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">{children}</nav>}
     </section>;
 }

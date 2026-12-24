@@ -37,7 +37,7 @@ async function rowsOf<T>(read:ReadApi,path:string,search:Search):Promise<T|null>
 const text=(value:Search[string])=>typeof value==="string"&&value?value:undefined;
 
 /** The newest day the daily topics page itself would open for this condition. */
-async function dailyDate(read:ReadApi,condition:string):Promise<AiDateEvidence&{date:string}|null>{
+export async function dailyDate(read:ReadApi,condition:string):Promise<AiDateEvidence&{date:string}|null>{
     const daily=await rowsOf<AiDaysData>(read,"ai/days",{condition:condition==="all"?undefined:condition});
     if(!daily||!isDay(daily.date)||!daily.rows?.length)return null;
     return {status:"daily",date:daily.date,period:daily.date,detail:`${daily.rows.length} 個每日議題`,href:dayHref(daily.date,condition)};

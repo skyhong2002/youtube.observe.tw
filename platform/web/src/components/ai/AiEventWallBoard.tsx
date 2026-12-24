@@ -1,4 +1,6 @@
 import {Published} from "./EventSources";
+import {AnalysisTitle} from "./AnalysisTitle";
+import {WallChannelEvents} from "./WallChannelEvents";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {api,rejectMalformedPayload,type AiEventData,type AiEventWallData,type AiEventWallVideo,type Search} from "@/lib/api";
@@ -13,8 +15,8 @@ import {VideoThumbnail} from "@/components/VideoThumbnail";
 import {eventAnalysisNotes} from "@/components/EventAnalysis";
 
 const TITLE="議題來源影片牆",SOURCE_VIDEO_LIMIT=48,WALL_CHANNELS=8;
-const KIND_LABELS:Record<AiEventWallVideo["kind"],string>={fact:"事實",opinion:"觀點",supporting:"支持者",opposing:"反對者",other:"其他觀點",source:"彙整或分析來源"};
-function Card({video}:{video:AiEventWallVideo}){
+const KIND_LABELS:Record<Exclude<AiEventWallVideo["kind"],"source">,string>={fact:"事實",opinion:"觀點",supporting:"支持者",opposing:"反對者",other:"其他觀點"};
+function Card({video,dailyId}:{video:AiEventWallVideo;dailyId:number}){
     const href=`https://www.youtube.com/watch?v=${video.videoId}`,id=video.source?.channelId,media=video.media||video.source?.channelTitle||"YouTube";
     return <article className="overflow-hidden rounded-xl border border-zinc-300 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <a className="relative block aspect-video bg-zinc-100 dark:bg-zinc-800" href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true">
@@ -27,17 +29,18 @@ function Card({video}:{video:AiEventWallVideo}){
                 {id?<Link className="truncate hover:underline" href={`/channels/${id}`}>{media}</Link>:<span className="truncate">{media}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
-                <span className={ui.tag}>{KIND_LABELS[video.kind]}</span>
+                {video.kind!=="source"&&<span className={ui.tag}>{KIND_LABELS[video.kind]}</span>}
                 <Published at={video.publishedAt??null}/>
             </div>
             {/* A cited card is headed by the AI's words, so the video's own title is named apart. */}
             {video.kind==="source"?!video.title&&<p className="text-xs text-zinc-600 dark:text-zinc-400">影片標題未收錄，以影片編號代替</p>
-                :<p className="text-xs leading-snug text-zinc-600 wrap-anywhere dark:text-zinc-400">{video.title?`影片標題：${video.title}`:"影片標題未收錄"}</p>}
+                :<p className="text-xs leading-snug text-zinc-600 wrap-anywhere dark:text-zinc-400">{video.title?`影片標題：${video.title}`:"影片標題未收錄"}<AnalysisTitle className="mt-1 block" current={video.title} original={video.analysisTitle}/></p>}
+            <WallChannelEvents events={video.channelEvents} dailyId={dailyId}/>
         </div>
     </article>;
 }
 // Two columns on phones, so a wall of 48+ videos is not one 220px-tall card per screen.
-const Grid=({videos,label}:{videos:AiEventWallVideo[];label:string})=><section className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4" aria-label={label}>{videos.map(v=><Card key={v.videoId} video={v}/>)}</section>;
+const Grid=({videos,label,dailyId}:{videos:AiEventWallVideo[];label:string;dailyId:number})=><section className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4" aria-label={label}>{videos.map(v=><Card key={v.videoId} video={v} dailyId={dailyId}/>)}</section>;
 
 /** Who the listed videos come from. Each video appears once here, unlike the citation counts elsewhere. */
 export function WallCoverage({videos}:{videos:AiEventWallVideo[]}){
@@ -68,11 +71,11 @@ export async function AiEventWallBoard({apiPath,search,path}:{apiPath:string;sea
             <div className="space-y-1"><WallCoverage videos={[...cited,...others]}/>
                 {cited.length+others.length>0&&<p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{cited.length>0&&"AI 分析引用影片的卡片標題由 AI 撰寫，下方另列影片標題。"}影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。</p>}
             </div>
-            {cited.length?<Grid videos={cited} label="AI 分析引用影片"/>
+            {cited.length?<Grid videos={cited} dailyId={data.dailyId} label="AI 分析引用影片"/>
                 :<p className={ui.note}>目前沒有獨立事件分析引用的影片。{others.length>0&&"以下是每日彙整與其他來源的影片。"}</p>}
             {others.length>0&&<div>
                 <SectionHeading title={`每日彙整與其他來源影片（${count(data.sourceVideosTotal)} 支）`}/>
-                <Grid videos={others} label="其他來源影片"/>
+                <Grid videos={others} dailyId={data.dailyId} label="其他來源影片"/>
                 {data.sourceVideosTotal>others.length&&<p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">另有 {count(data.sourceVideosTotal-others.length)} 支來源影片未列出，本頁最多列出 {SOURCE_VIDEO_LIMIT} 支。</p>}
             </div>}
         </div>
@@ -80,6 +83,7 @@ export async function AiEventWallBoard({apiPath,search,path}:{apiPath:string;sea
             "版面沿用舊版影片牆：先依序列出 AI 事件分析引用的影片，包括摘要分析的事實與觀點引用，以及人物分析中支持者、反對者與其他觀點人物的引用影片；同一支影片只列第一次出現的位置。",
             "卡片標題是 AI 分析寫下的事實標題、觀點內容或人物名稱，不是影片原標題；影片引用不代表已人工查證。",
             `其他來源影片是每日彙整分組與分析來源中未被 AI 分析引用的本地影片，依發布時間由新到舊，最多列 ${SOURCE_VIDEO_LIMIT} 支。`,
+            "所屬頻道事件依每日彙整儲存的影片引用編號對應。彙整沒有列出該影片，或來源版本已變動而無法對應時，標示「未提供所屬事件」。",
             `來源每日資料 #${data.dailyId}；可呈現的分析 ${count(Number(c.visibleAnalyses??0))} 筆。`,
             ...(skipped>0?[`${count(skipped)} 筆引用的影片識別碼格式無效或不屬於生成時來源，未列入影片牆。`]:[]),
             ...eventAnalysisNotes(notesSource),

@@ -1,6 +1,6 @@
 import type {ApiResponse, ReportMeta, Search} from "./api";
 import type {ReportData} from "./report-contract";
-import {count} from "./format";
+import {count,first as firstValue} from "./format";
 import {queryString} from "./query-string";
 import {RECOVERY_BUDGET_MS, type ReadApi} from "../components/people/observation-recovery";
 import {cityWindow, mayorDay as shift} from "../components/mayor-dates";
@@ -300,30 +300,78 @@ export async function otherGroup(read:ReadApi,path:string,search:Search,coverage
     return {range,href,...check};
 }
 
-/** /tags/compare: values are missing only where the exact category scope has no daily cache, whatever the
- * terms. One read checks nearby dates (at most 90 days, the API's cap); a second drops the categories. */
-export async function otherComparison(read:ReadApi,path:string,search:Search,data:ReportData,today?:string) {
-    const points=data.series?.[0]?.points, first=points?.[0]?.time, last=points?.at(-1)?.time;
+/** One read of nearby dates (at most 90 days): the 30 before the period, and up to 30 after it while
+ * they have already happened. */
+function nearbyDates(points:{time:string}[]|undefined,today?:string,start?:string) {
+    const first=points?.[0]?.time, last=points?.at(-1)?.time;
     if (!points || !day(first) || !day(last)) return;
-    const n=points.length, from=shift(first,-30)!;
+    const n=points.length, before=shift(first,-30)!, from=start && before<start ? start : before;
     // Later dates join the same read only up to today and only while it stays within the cap.
     const later=day(today) && today>last ? Math.min(30,60-n,(Date.parse(today)-Date.parse(last))/86400000) : 0;
     const to=n>60 ? shift(first,-1)! : shift(last,Math.max(0,later))!;
-    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+    if (from>to) return;
+    return {first,last,n,from,to,days:(Date.parse(to)-Date.parse(from))/86400000+1};
+}
+
+/** /tags/compare: values are missing only where the exact category scope has no daily cache, whatever the
+ * terms. One read checks nearby dates (at most 90 days, the API's cap); a second drops the categories. */
+export async function otherComparison(read:ReadApi,path:string,search:Search,data:ReportData,today?:string) {
+    const near=nearbyDates(data.series?.[0]?.points,today);
+    if (!near) return;
+    const {first,last,n,from,to,days}=near;
     const scoped=["tagid","or","not"].some(key=>[search[key]].flat().some(Boolean));
     const check=async(query:Search,start:string,end:string,length:number)=>{
         const found=await probe(read,path.slice(1),{...rangeQuery(query,start,end),limit:"1"});
         return found ? trendCheck(found.data,start,end,length,data.series,{from:first,to:last}) : {note:unconfirmed(found,period(start,end))};
     };
     const all={...search,tagid:undefined,or:undefined,not:undefined};
-    const [near,wide]=await Promise.all([check(search,from,to,days),scoped?check(all,first,last,n):undefined]);
+    const [dates,wide]=await Promise.all([check(search,from,to,days),scoped?check(all,first,last,n):undefined]);
     const alternative=(result:RangeCheck,query:Search,start:string,end:string):Alternative=>
         ({...result,range:period(start,end),href:result.empty?"":path+queryString(rangeQuery(query,start,end))});
     return {
         // Keep the reader's period length and end it on the verified date.
-        dates:near.date ? alternative(near,search,shift(near.date,1-n)!,near.date) : alternative(near,search,from,to),
+        dates:dates.date ? alternative(dates,search,shift(dates.date,1-n)!,dates.date) : alternative(dates,search,from,to),
         scope:wide && alternative(wide,all,first,last),
     };
+}
+
+/** Live trends without a single value, on /live/trends/daily and /keywords/:keyword/live/trends. One read
+ * covers the nearby dates. `named` gives a response the series names shown on the page. */
+export async function otherLiveTrend(read:ReadApi,path:string,search:Search,data:ReportData,today?:string,
+    named=(report:ReportData)=>report,budget=RECOVERY_BUDGET_MS):Promise<Alternative|undefined> {
+    const daily=path==="/live/trends/daily";
+    // The daily chart leaves out the end of a longer range unless the reader includes it.
+    const open=daily && firstValue(search.today)!=="1";
+    const near=nearbyDates(data.series?.[0]?.points,open && day(today)?shift(today,-1):today,daily?liveStart:undefined);
+    if (!near) return;
+    const {first,last,n,from,to,days}=near;
+    const query=(start:string,end:string)=>({...rangeQuery(search,start,open && start!==end?shift(end,1)!:end),
+        today:daily?search.today:undefined});
+    const link=(start:string,end:string)=>({range:period(start,end),href:path+queryString(query(start,end))});
+    const floor=(date:string)=>daily && date<liveStart ? liveStart : date;
+    const found=await probe(read,path.slice(1),{...query(from,to),limit:"1"},budget);
+    if (!found) return {...link(from,to),note:unconfirmed(found,period(from,to))};
+    const check=trendCheck(named(found.data),from,to,days,data.series,{from:first,to:last});
+    // Keep the reader's period length and end it on the verified date.
+    if (check.date) return {...check,...link(floor(shift(check.date,1-n)!),check.date)};
+    if (!check.empty) return {...check,...link(from,to)};
+    const end=shift(from,-1)!;
+    return daily && end<liveStart ? {note:check.note,range:period(from,to),href:""}
+        : {note:check.note,...link(floor(shift(from,-30)!),end),unchecked:true};
+}
+
+/** Another report to open instead. `known`: it has something to show, has nothing, or could not be checked. */
+export type Sibling = {label:string; href:string; trend?:boolean; known?:boolean};
+/** One read per report, with exactly the query its link opens. */
+export async function checkedSiblings(read:ReadApi,items:Sibling[],budget=RECOVERY_BUDGET_MS) {
+    return Promise.all(items.slice(0,2).map(async item=>{
+        const target=new URL(item.href,"https://local.invalid"), path=target.pathname.slice(1);
+        const search=Object.fromEntries(target.searchParams);
+        if (!item.trend) return {...item,known:await hasRows(read,path,search,budget)};
+        // A trend lists its empty dates too, so only a value counts.
+        const series=(await probe(read,path,{...search,limit:"1"},budget))?.data.series;
+        return {...item,known:series?.length ? series.some(s=>s.points.some(p=>finite(p.value))) : undefined};
+    }));
 }
 
 type CityCheck = {city:string;type:string;from:string;to:string;days:number;budget:number} &

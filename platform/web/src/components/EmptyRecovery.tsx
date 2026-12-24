@@ -66,6 +66,34 @@ export function LiveEmpty({path,apiPath,search,hours}:{path:string;apiPath:strin
     </section>;
 }
 
+type LiveCounts={live?:number;days?:number};
+function UpcomingLinks({live,days,pending=false}:LiveCounts&{pending?:boolean}) {
+    const items=[{href:'/live/current',name:'即時直播',found:live,unit:'場'},{href:'/live/days',name:'每日直播排行',found:days,unit:'部影片'}];
+    const zero=items.filter(item=>item.found===0),open=items.filter(item=>item.found!==0),best=open.find(item=>item.found);
+    return <div className="mt-3 space-y-2">
+        {pending&&<p role="status" className={minor}>正在核對目前可看的直播…</p>}
+        {zero.length>0&&<p className={minor}>已核對：{zero.map(item=>`${item.name} 0 ${item.unit}`).join('、')}。</p>}
+        {open.length>0&&<div className="flex flex-wrap gap-2">{open.map(item=>
+            <Link key={item.href} className={(item===best?ui.primary:ui.button)+' gap-x-2'} href={item.href} prefetch={false}>
+                <span>看{item.name}</span>{!pending&&<span className="tabular-nums">{item.found?`已核對 ${count(item.found)} ${item.unit}`:'數量尚未核對'}</span>}
+            </Link>)}</div>}
+    </div>;
+}
+async function CheckedUpcoming() {
+    const {api}=await import('@/lib/api');
+    const total=async(path:string)=>(await relaxedCounts(api,path,{},[{label:path,drop:{}}]))[0]!.count;
+    const [live,days]=await Promise.all([total('live/current'),total('live/days')]);
+    return <UpcomingLinks live={live} days={days}/>;
+}
+/** No scheduled broadcast: lead to the lists that do have streams, with the counts they were checked to give. */
+export function UpcomingEmpty() {
+    return <section className={box}>
+        <h2 className="text-base font-semibold">未來七天尚無已收錄的直播預告</h2>
+        <p className={'mt-1 '+minor}>未收錄不代表頻道沒有排定直播。可改看目前或近日觀測到的直播。</p>
+        <Suspense fallback={<UpcomingLinks pending/>}><CheckedUpcoming/></Suspense>
+    </section>;
+}
+
 const cloudPath=/^\/(?:tags(?:\/\d+)?|channels\/\d+)\/cloud$/;
 /** Both fixed windows of a word cloud are empty, on a page without any date or filter control. */
 export const emptyCloud=(path:string,data:ReportData)=>cloudPath.test(path)&&!data.rows.length&&!data.words?.length&&

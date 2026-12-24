@@ -1,4 +1,4 @@
-import type {EventEvidence,TopicRow,VideoRow} from "../../../api/src/contracts";
+import type {AiDaysData,EventEvidence,TopicRow,VideoRow} from "../../../api/src/contracts";
 
 /** Units on the AI pages: 「則」 is a channel event, 「次」 a citation (one video cited by two
  * events is two), 「支」 a distinct video. Everything here is counted from the cited IDs. */
@@ -28,6 +28,14 @@ export function adoptedSources(topics:TopicRow[]):{channels:number;videos:number
         channels:new Set(evidence.map(e=>e.channelId)).size,
         videos:topics.length===1?topicTally(topics[0]!).distinct:citationTally(evidence).distinct,
     };
+}
+
+/** What the two-video threshold does on the daily page: it filters the statistics and what a prompt
+ * reads, not the citations of the topics shown. Only a snapshot's own input was already limited to events over it. */
+export function thresholdNote({condition,lineage}:Pick<AiDaysData,"condition"|"lineage">):string|null{
+    if((condition||"all")!=="all")return null;
+    return lineage?.state==="immutable-snapshot"?"這份彙整產生時，只採用引用至少 2 支影片的事件。"
+        :"2 支影片的門檻只用於這項統計和提示詞選材，議題仍可引用未達門檻的事件。";
 }
 
 export interface ChannelCoverage {

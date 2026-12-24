@@ -5,7 +5,7 @@ import type {ReactNode} from "react";
 import {renderToReadableStream} from "react-dom/server";
 import type {ReportData} from "./report-contract";
 import type {ReadApi} from "../components/people/observation-recovery";
-import {otherComparison,relaxedCounts} from "./report-recovery";
+import {checkedSiblings,otherComparison,otherLiveTrend,relaxedCounts} from "./report-recovery";
 import {mayorDay} from "../components/mayor-dates";
 
 const load=createRequire(import.meta.url);
@@ -16,6 +16,7 @@ const hook=registerHooks({
 });
 const {ExpandedReport}:typeof import("../components/ExpandedReport")=load("../components/ExpandedReport");
 const {LiveEmpty}:typeof import("../components/EmptyRecovery")=load("../components/EmptyRecovery");
+const {UpcomingLive}:typeof import("../components/UpcomingLive")=load("../components/UpcomingLive");
 load("./api");
 hook.deregister();
 
@@ -149,4 +150,92 @@ test("a comparison check stays within 90 days, never passes today and proves not
     assert.deepEqual(asked,["2026-07-02/2026-08-10","2026-05-02/2026-07-30","2026-04-01/2026-04-30"]);
     assert.match(failed!.dates.note,/查詢逾時，無法確認/);
     assert.equal(failed!.dates.evidence,undefined);
+});
+
+const keywordLive="/keywords/"+encodeURIComponent("交通")+"/live/trends";
+/** A live trend as the API returns it; the daily chart leaves out the end date. */
+function live(from:string,to:string,known:Record<string,number>={},names=["泛藍／交通","泛綠／交通"]):ReportData {
+    const axis=Array.from({length:(Date.parse(to)-Date.parse(from))/86400000+1},(_,i)=>mayorDay(from,i)!);
+    const series=names.map((name,i)=>({name,unit:"人次",points:axis.map(time=>({time,value:i===0?known[time]??null:null}))}));
+    return {...base,series,columns:[{key:"date",label:"日期",kind:"date"},{key:"value",label:"值",kind:"number"}],rows:[{date:to,value:null}],total:1};
+}
+const trendCalls=(calls:URL[],path:string)=>calls.filter(call=>call.pathname.endsWith(path));
+
+test("an empty keyword live trend leads with its nearest verified period and separately checked reports",async t=>{
+    const calls=serve(t,(path,q)=>path.endsWith("/live/trends")?{data:live(q.get("from")??"2026-10-01",q.get("to")??"2026-10-11",{"2026-09-20":0})}
+        :path.endsWith("/videos")?{data:{rows:[{id:"x"}],total:null}}:{data:live("2026-10-01","2026-10-11")});
+    const html=await page(keywordLive,{group:"position",type:"tags_views"});
+    assert.equal(calls.length,4);
+    assert.deepEqual(Object.fromEntries(trendCalls(calls,"/live/trends")[1].searchParams),
+        {group:"position",type:"tags_views",from:"2026-09-01",to:"2026-10-11",limit:"1"});
+    assert.match(html,/2026-10-01 至 2026-10-11 沒有直播趨勢值.*2 組 × 11 天，有值 0 筆.*已核對 2026-09-01 至 2026-10-11，1 天有值/s);
+    assert.deepEqual(links(html).filter(link=>link.primary && link.href.startsWith("/")),[
+        {href:"/keywords/交通/live/trends?group=position&type=tags_views&from=2026-09-10&to=2026-09-20",
+            text:"直播趨勢 · 2026-09-20 有七日趨勢值 · 泛藍／交通 0 人次 2026-09-10 至 2026-09-20",primary:true}]);
+    assert.ok(links(html).some(link=>link.href==="/keywords/交通/videos" && link.text==="這個關鍵字的影片 已核對有資料"));
+    assert.match(html,/已核對沒有資料：群組趨勢/);
+    assert.ok(html.indexOf("沒有直播趨勢值")<html.indexOf("所列 2 組"));
+});
+
+test("an empty daily live trend keeps its end-date rule, group names and an unchecked earlier period apart",async t=>{
+    let known:Record<string,number>={};
+    const day=(from:string,to:string)=>({...live(from,mayorDay(to,-1)!,known,["3","5"]),columns:[{key:"tag",label:"分類"},{key:"total",label:"總合",kind:"number" as const}],
+        rows:[{tag:"3",total:null}],filters:[]});
+    const calls=serve(t,(path,q)=>path==="live/trends/daily"?{data:day(q.get("from")??"2026-10-04",q.get("to")??"2026-10-11"),
+        coverage:{from:q.get("from")??"2026-10-04",to:q.get("to")??"2026-10-11"}}:503);
+    const empty=await page("/live/trends/daily",{group:"party"});
+    assert.deepEqual(Object.fromEntries(trendCalls(calls,"/daily")[1].searchParams),{group:"party",from:"2026-09-04",to:"2026-10-11",limit:"1"});
+    assert.match(empty,/2026-10-04 至 2026-10-10 沒有直播趨勢值.*已核對 2026-09-04 至 2026-10-10，2 組 × 37 天，七日趨勢有值 0 筆.*試查其他期間（未確認有資料）.*2026-08-05 至 2026-09-03/s);
+    assert.ok(links(empty).some(link=>link.href==="/live/days" && link.text==="每日直播排行 尚未核對"));
+    assert.ok(links(empty).every(link=>!link.primary));
+    known={"2026-09-12":8};
+    const found=links(await page("/live/trends/daily",{group:"party"})).filter(link=>link.primary);
+    assert.deepEqual(found.map(link=>link.href),["/live/trends/daily?group=party&from=2026-09-06&to=2026-09-13"]);
+    assert.match(found[0].text,/2026-09-12 有七日趨勢值 · 泛藍 8 人次/);
+});
+
+test("a daily summary value on the excluded end date, or any zero, is not an empty trend",async t=>{
+    const calls=serve(t,()=>({data:{...live("2026-10-04","2026-10-10"),columns:[{key:"tag",label:"分類"},{key:"total",label:"總合",kind:"number"}],rows:[{tag:"甲",total:5}]}}));
+    assert.doesNotMatch(await page("/live/trends/daily"),/沒有直播趨勢值/);
+    assert.equal(calls.length,1);
+    const zero=serve(t,()=>({data:live("2026-10-04","2026-10-10",{"2026-10-05":0})}));
+    assert.doesNotMatch(await page(keywordLive),/沒有直播趨勢值/);
+    assert.equal(zero.length,1);
+});
+
+test("live trend checks stay in range and prove nothing on failure or timeout",async()=>{
+    const asked:string[]=[];
+    const read:ReadApi=async(_,search)=>{asked.push(search!.from+"/"+search!.to+"/"+search!.today);return {ok:false,status:503,code:"X"};};
+    const run=(from:string,to:string,search={},path="/live/trends/daily")=>otherLiveTrend(read,path,search,live(from,to),"2026-10-11");
+    const failed=await run("2026-10-04","2026-10-09");
+    await run("2026-10-04","2026-10-09",{today:"1"});
+    await run("2022-11-25","2022-11-30");
+    await run("2026-07-01","2026-09-29",{},keywordLive);
+    assert.deepEqual(asked,["2026-09-04/2026-10-11/undefined","2026-09-04/2026-10-11/1","2022-11-19/2022-12-31/undefined","2026-06-01/2026-06-30/undefined"]);
+    assert.match(failed!.note,/無法確認/);assert.equal(failed!.evidence,undefined);
+    const never:ReadApi=()=>new Promise(()=>{});
+    assert.match((await otherLiveTrend(never,keywordLive,{},live("2026-10-01","2026-10-11"),"2026-10-11",undefined,1))!.note,/查詢逾時/);
+    assert.deepEqual((await checkedSiblings(never,[{label:"甲",href:"/live/days"},{label:"乙",href:"/live/current",trend:true}],1)).map(item=>item.known),[undefined,undefined]);
+});
+
+test("an empty upcoming list links to checked live lists and labels the time as a query time",async t=>{
+    const meta={schemaVersion:1,requestedAt:"2026-10-11T05:00:00Z",updatedAt:null,timezone:"Asia/Taipei",source:"mariadb",dataset:"live",coverage:{},warnings:[]} as const;
+    const show=(updatedAt:string|null=null)=>settled(UpcomingLive({data:{rows:[],through:"2026-10-18T05:00:00Z",hasMore:false},meta:{...meta,updatedAt,coverage:{},warnings:[]}}));
+    let total=3;
+    const calls=serve(t,path=>path==="live/current"?list(total):list(12));
+    const html=await show();
+    assert.deepEqual(calls.map(call=>call.pathname.split("/api/v1/")[1]+call.search).sort(),["live/current?limit=1","live/days?limit=1"]);
+    assert.match(html,/<header.*查詢時間 2026-10-11 13:00（台北時間）.*<\/header>/s);
+    assert.doesNotMatch(html,/更新於/);
+    const found=(text:string)=>links(text.slice(text.lastIndexOf("看即時直播")-600)).filter(link=>/^看/.test(link.text) && /核對/.test(link.text));
+    assert.deepEqual(found(html),[{href:"/live/current",text:"看即時直播 已核對 3 場",primary:true},{href:"/live/days",text:"看每日直播排行 已核對 12 部影片",primary:false}]);
+    total=0;
+    const none=await show();
+    assert.match(none,/已核對：即時直播 0 場。/);
+    assert.ok(links(none).some(link=>link.primary && link.href==="/live/days"));
+    serve(t,()=>503);
+    const failed=await show("2026-10-11T04:00:00Z");
+    assert.match(failed,/更新於 2026-10-11 12:00/);
+    assert.doesNotMatch(failed,/查詢時間|已核對/);
+    assert.match(failed,/看即時直播<\/span><span[^>]*>數量尚未核對/);
 });

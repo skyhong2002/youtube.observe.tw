@@ -1,6 +1,6 @@
 'use client';
 import { useId, useState, type ReactNode } from 'react';
-import {WorkflowOptions} from './WorkflowOptions';
+import { WorkflowOptions, jobInfo } from './WorkflowOptions';
 import TableScroller from '@/components/TableScroller';
 import { ErrorNotice } from '@/components/reader/StateNotice';
 import { button, card, field, muted, primary } from '@/components/reader/styles';
@@ -106,7 +106,7 @@ export default function IngestionConsole() {
       {shown('inspect')}
     </StepCard>
     <StepCard title="2. 檢查參數並加入佇列">
-      <label className="grid max-w-xl gap-1 font-medium">工作<select className={`${field} w-full font-normal`} disabled={locked || !jobs.length} value={job} onChange={e => invalidate(() => { setJob(e.target.value); setRunId(`ops-${commandId()}`); setOptions('{}'); })}><option value="">{jobs.length ? '請選擇' : '尚未載入工作清單'}</option>{jobs.map(name => <option key={name}>{name}</option>)}</select></label>
+      <label className="grid max-w-xl gap-1 font-medium">工作<select className={`${field} w-full font-normal`} disabled={locked || !jobs.length} value={job} onChange={e => invalidate(() => { setJob(e.target.value); setRunId(`ops-${commandId()}`); setOptions('{}'); })}><option value="">{jobs.length ? '請選擇' : '尚未載入工作清單'}</option>{jobs.map(name => <option key={name} value={name}>{jobInfo[name]?`${jobInfo[name].name} · ${name}`:name}</option>)}</select></label>
       <label className="grid max-w-xl gap-1 font-medium">本次執行編號<input className={`${field} w-full font-mono font-normal disabled:cursor-not-allowed disabled:bg-zinc-100 dark:disabled:bg-zinc-800`} disabled={locked || !job} maxLength={100} autoComplete="off" spellCheck={false} value={runId} onChange={e => invalidate(() => setRunId(e.target.value))} /></label>
       <WorkflowOptions key={job} job={job} disabled={locked || !job} options={options} parsed={parsed} description={`${id}-options`} onChange={text=>invalidate(()=>setOptions(text))}/>
       <div id={`${id}-options`} className={`grid gap-1 ${muted}`}>{!parsed.ok && <p role="alert" className="mb-0 text-red-700 dark:text-red-300">{parsed.message}</p>}<p className="mb-0">{!job?'影片及頻道統計可直接填欄位，其他工作使用 JSON。':job.startsWith('ai.')?'AI 工作須明確填入台北時間 from、to 與適用條件。':''}檢查參數不會呼叫來源 API 或更新資料。</p></div>

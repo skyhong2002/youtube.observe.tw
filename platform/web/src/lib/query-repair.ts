@@ -80,7 +80,7 @@ function repairForm(url:URL, repair:QueryRepair|undefined) {
     if(repair.kind==='drop')return repairInputs(url,repair.names)?form(repair.names,'',repair.action):'';
     if(repair.kind==='number'){
         const {name,label,min,max}=repair;
-        return form([name],`<label>${label}<input type="number" name="${name}" min="${min}" max="${max}" ${name==='limit'?'value="50" required':'placeholder="不限"'} aria-describedby="reason"></label>`);
+        return form([name],`<label>${label}<input type="number" name="${name}" min="${min}" max="${max}" ${name==='limit'?'value="50" required':`placeholder="${min}–${max}"`} aria-describedby="reason">${name==='limit'?'':'<span>留空送出會取消這項限制，其他條件保留</span>'}</label>`);
     }
     if(repair.kind==='dates'){
         const [from,to]=['from','to'].map(name=>{const value=single(name);return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().startsWith(value)?value:'';}) as [string,string];

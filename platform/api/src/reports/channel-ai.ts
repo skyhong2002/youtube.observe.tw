@@ -1,5 +1,5 @@
 import {channelEventHref,type ChannelEventDetail} from '../../../shared/channel-event-link.js';
-import {channelEventSelection,channelSnapshot,channelEventTones} from './channel-event.js';
+import {channelEventRun,channelEventSelection,channelEventTitles,channelEventTones,channelSnapshot} from './channel-event.js';
 import {readChannelIdentity,type ChannelIdentity} from './channel-identity.js';
 import {createHash} from 'node:crypto';
 import {sql} from 'drizzle-orm';
@@ -100,7 +100,9 @@ export async function channelAiDays(reader:Reader,id:number,q:Query={},identity?
     href:channelEventHref({channelId:id,pk:selection.pk,event:t.topic.title,item:t.index,snapshot:selection.snapshot,condition:text(q.condition)})
    }))
   };
-  const evidence=await channelEventTones(reader,id,record,topics[0].index,detail);
+  const run=await channelEventRun(reader,id,record,topics[0].index,detail),original=channelEventTitles(id,run);
+  detail.videos=detail.videos.map(v=>v.title!==null&&original.has(v.videoId)?{...v,analysisTitle:original.get(v.videoId)!}:v);
+  const evidence=channelEventTones(id,record,topics[0].index,detail,run);
   if(evidence.length)detail.evidence=evidence;
   return {...table(topic.title,[{key:'title',label:'事件'},{key:'description',label:'事件摘要'}],
     [{title:topic.title,description:topic.description}],q,{updatedAt:latest(record.mtime,record.ctime)}),

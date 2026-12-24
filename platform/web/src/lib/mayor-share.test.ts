@@ -130,7 +130,7 @@ test('an absent share date is distinct from a known date with unknown coverage',
  assert.match(chart,/1 天來源未完整/);
  assert.doesNotMatch(chart,/0 個日期涵蓋未知|0 天未提供涵蓋數/);
  const empty=render('candidates',null,0);
- assert.match(empty,/無法選定占比日/);
+ assert.match(empty,/人物查詢 <span[^>]*>本期無觀測值/);
  assert.doesNotMatch(empty,/涵蓋未知|0\.0%/);
  assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*媒體聲量占比（涵蓋未知）/);
  assert.match(render('candidates',0,19),/媒體聲量占比（未完整）/);
@@ -146,7 +146,12 @@ test('empty mayor windows offer dated queries anchored to the chart, retaining m
  assert.match(chart,/試查前一期 · 30 天全未查.*2026-08-12 至 2026-09-10/s);
  assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=|bg-brand-700/);
  const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
- assert.match(people,/\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video.*2026-10-10 每日觀測.*關鍵字趨勢/s);
+ // The keyword trend stays a button; the empty last day is folded and says it has no value.
+ const [list,folded]=people.split('</ul>');
+ assert.match(list!,/本期無觀測值.*關鍵字趨勢/s);
+ assert.doesNotMatch(list!,/每日觀測|\/days\//);
+ assert.match(folded!,/<details[^>]*><summary[^>]*>2026-10-10 每日觀測（本期無觀測值）.*\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video"[^>]*>甲</s);
+ assert.doesNotMatch(folded!,/<details[^>]* open/);
  assert.doesNotMatch(people,/<article|0\.0%|—/);
 });
 

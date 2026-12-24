@@ -86,16 +86,19 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
    </div>
    {failed?<p className="py-8 text-center text-sm text-zinc-500 lg:col-start-1 lg:row-span-2 lg:row-start-1">圖表載入失敗，請參考選定日讀值。</p>
     :<div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+    {/* Follows the readings down the page, below the site header, so lines and values stay together. */}
+    <div className="lg:sticky lg:top-20">
      <div ref={ref} role="img" aria-label={`${label}。縱軸 0 至 ${raw?compact(axis.max):`${axis.max}%`}。各人數值見選定日讀值。`} className="h-[clamp(12rem,30svh,19rem)] w-full lg:h-[28rem]"/>
      <noscript><p className="text-sm">趨勢圖與選日需要 JavaScript。逐日數值請看下方「觀測資料」表格。</p></noscript>
-    </div>}
+    </div></div>}
    <div role="group" aria-label={`${dates[selected]} 各人讀值，按人物可突顯線條`} className="min-w-0 lg:hidden" data-mayor-values>
-    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`} {tieNote}</p>
+    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}{baseline!==null&&`，較 ${dates[baseline]!.slice(5)}${raw?'':' 變化為百分點'}`} {tieNote}</p>
     <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{rows.map(row=>
      <button type="button" key={row.name} aria-pressed={focus===row.name} onClick={()=>setFocused(focus===row.name?null:row.name)}
       className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 dark:border-zinc-100 dark:bg-zinc-800':'border-zinc-300 dark:border-zinc-700')}>
       <span className="flex items-start gap-1"><CodeBadge code={row.code} color={row.color}/><span className="sr-only">{row.code} </span><span className={'min-w-0 [overflow-wrap:anywhere] '+(focus===row.name?'font-semibold underline underline-offset-4':'')}>{row.name}</span></span>
       <span className="flex flex-wrap items-baseline gap-x-1.5"><strong className="text-sm font-semibold">{raw?count(row.raw):percent(row.share)}</strong><span className="text-zinc-600 dark:text-zinc-300">（{raw?percent(row.share):count(row.raw)}）</span></span>
+      {baseline!==null&&<span className="block text-zinc-600 dark:text-zinc-300">較 {dates[baseline]!.slice(5)} <span className="font-medium text-zinc-900 dark:text-zinc-100">{changeText(row.change,view)}</span></span>}
      </button>)}</div>
    </div>
    <div className="@container min-w-0 space-y-2 max-lg:mt-2 lg:col-start-2">
@@ -104,11 +107,12 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
       <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
      </select>
     </label>
+    {baseline!==null&&<p className="lg:hidden text-xs leading-5 text-zinc-600 dark:text-zinc-300">{!chosen&&'自動比較 7 天前，未滿 7 天則取期初。'}變化＝{dates[selected]} − {dates[baseline]}{limits.length>0&&<span className="text-amber-900 dark:text-amber-200">。{limits.join('；')}</span>}。</p>}
     <div className="overflow-x-auto">
     <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 @max-[22rem]:[&_td]:px-0.5 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
-     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>{tieNote} 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
-     <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
-      <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
+     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100"><span className="max-lg:hidden">{dates[selected]} 讀值與變化。</span><span className="lg:hidden">本期最高。</span></strong><span className="max-lg:hidden">{tieNote}</span> 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
+     <thead><tr><th scope="col">人物</th><th scope="col" className="text-right max-lg:hidden">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
+      <th scope="col" className="text-right max-lg:hidden">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>
      <tbody>{rows.map(row=><tr key={row.name}>
       <th scope="row" className="min-w-20 whitespace-normal align-middle text-sm text-zinc-900 dark:text-zinc-100">
@@ -116,11 +120,11 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
         className={'flex min-h-11 w-full items-center gap-1 rounded px-0.5 text-left [overflow-wrap:anywhere] hover:bg-zinc-100 dark:hover:bg-zinc-800 '+(focus===row.name?'bg-zinc-100 font-semibold underline underline-offset-4 dark:bg-zinc-800':'')}>
         <CodeBadge code={row.code} color={row.color}/><span className="min-w-0">{row.name}</span>
        </button></th>
-      <td className="text-right align-middle"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>
+      <td className="text-right align-middle max-lg:hidden"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>
        <span className="block text-xs text-zinc-600 dark:text-zinc-300">{raw?percent(row.share):count(row.raw)}</span>
        {/* Same scale as the chart axis, so lengths compare the six people without colour. */}
        {row[view]!==null&&<span aria-hidden="true" className="mt-0.5 block h-1 rounded-sm bg-zinc-100 dark:bg-zinc-800"><span className="block h-full rounded-sm bg-zinc-500 dark:bg-zinc-400" style={{width:`${Math.min(100,row[view]!/axis.max*100)}%`}}/></span>}</td>
-      <td className="text-right align-middle">{changeText(row.change,view)}</td>
+      <td className="text-right align-middle max-lg:hidden">{changeText(row.change,view)}</td>
       <td className="text-right align-middle">{row.peak?<button type="button" className="inline-flex min-h-11 flex-col items-end justify-center rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={()=>setDay(dates[nextPeakDay(row.peak!,selected)])}
        aria-label={`${row.name}本期最高 ${raw?count(row.peak.value):percent(row.peak.value)}${coverageTag(coverage[row.peak.index])}${row.peak.days.length>1?`，共 ${row.peak.days.length} 日達到，首次 ${dates[row.peak.index]}`:''}，跳到 ${dates[nextPeakDay(row.peak,selected)]}`}>
        <span>{raw?compact(row.peak.value):percent(row.peak.value)}</span><span className="text-xs text-brand-700 underline underline-offset-2 dark:text-brand-400">{row.peak.days.length>1&&'首次 '}{dates[row.peak.index]!.slice(5)}</span>
@@ -129,7 +133,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      </tr>)}</tbody>
     </table>
     </div>
-    {baseline!==null&&<p className="text-xs leading-5 text-zinc-600 dark:text-zinc-300">{!chosen&&'自動比較 7 天前，未滿 7 天則取期初。'}變化＝{dates[selected]} − {dates[baseline]}{limits.length>0&&<span className="text-amber-900 dark:text-amber-200">。{limits.join('；')}</span>}。</p>}
+    {baseline!==null&&<p className="max-lg:hidden text-xs leading-5 text-zinc-600 dark:text-zinc-300">{!chosen&&'自動比較 7 天前，未滿 7 天則取期初。'}變化＝{dates[selected]} − {dates[baseline]}{limits.length>0&&<span className="text-amber-900 dark:text-amber-200">。{limits.join('；')}</span>}。</p>}
    </div>
   </div>
  </div>;

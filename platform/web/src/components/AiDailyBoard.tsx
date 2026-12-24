@@ -184,10 +184,10 @@ export function AiDailyBoard({data,dated,type}:{data:AiDaysData;dated:boolean;ty
                 <details>
                     <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>其他計數規則</summary>
                     <ul className="list-disc space-y-1 pl-5">
-                        <li>{condition==="all"?"議題也可引用只列 1 支影片的事件。":"議題只計能對應到來源事件的引用。"}</li>
+                        <li>{condition!=="all"?"議題只計能對應到來源事件的引用。":data.lineage?.state==="immutable-snapshot"?"生成時的來源不含只列 1 支影片的事件。":"議題也可引用只列 1 支影片的事件。"}</li>
                         <li>各議題分開計算引用次數，跨議題可能重複引用。</li>
                         {data.rawVideoRows!==null&&<li>收錄影片包含議題沒有引用的影片。</li>}
-                        {preview&&<li>提示詞預覽只採系統產生的最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片。預覽頁列出各頻道未納入的原因。</li>}
+                        {preview&&<li>提示詞預覽只採本站自動產生的最新單日摘要，每則事件須符合格式並引用至少 {condition==="all"?2:1} 支影片。預覽頁列出各頻道未納入的原因。</li>}
                         <li>關鍵字與人物旁的「則」是提及該詞的頻道事件數。</li>
                         <li>影片按編號去重，編號格式有效也未必能播放。</li>
                     </ul>

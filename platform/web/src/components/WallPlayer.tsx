@@ -2,10 +2,14 @@
 
 import type {VideoData} from '@/lib/api';
 import {readPublicResponse} from '@/lib/public-data';
-import { useRef, useState } from 'react';
+import {wallRecord,type WallRecord} from '@/lib/wall-sources';
+import {dateTime} from '@/lib/format';
+import Link from 'next/link';
+import { useRef, useState, type ReactNode } from 'react';
 
 type Stream = {id:string; label:string};
-export function WallGrid({streams}:{streams:(Stream & {slot:number})[]}) {
+/** `sources`: each slot's stored record, rendered by the server. */
+export function WallGrid({streams,sources={}}:{streams:(Stream & {slot:number})[];sources?:Record<number,ReactNode>}) {
     const [loaded,setLoaded]=useState<number[]>([]);
     const all=loaded.length===streams.length;
     return <>
@@ -14,14 +18,14 @@ export function WallGrid({streams}:{streams:(Stream & {slot:number})[]}) {
             {all?'關閉全部播放器':'載入全部播放器'}（{streams.length}）
         </button>
         <div className="grid gap-4 md:grid-cols-2">
-            {streams.map(s=><WallPlayer key={s.slot} label={s.label} id={s.id} opened={loaded.includes(s.slot)}
+            {streams.map(s=><WallPlayer key={s.slot} label={s.label} id={s.id} source={sources[s.slot]} opened={loaded.includes(s.slot)}
                 onChange={open=>setLoaded(current=>open?[...current,s.slot]:current.filter(slot=>slot!==s.slot))}/>)}
         </div>
     </>;
 }
 
 /** A third-party frame exists only while this slot is enabled. */
-export default function WallPlayer({id,label,opened,onChange}:Stream & {opened:boolean;onChange:(open:boolean)=>void}) {
+export default function WallPlayer({id,label,source,opened,onChange}:Stream & {source?:ReactNode;opened:boolean;onChange:(open:boolean)=>void}) {
     const toggle=useRef<HTMLButtonElement>(null);
     const change=(open:boolean)=>{
         onChange(open);
@@ -36,7 +40,7 @@ export default function WallPlayer({id,label,opened,onChange}:Stream & {opened:b
                 在 YouTube 開啟<span className="sr-only"> {label}（另開分頁）</span> ↗
             </a>
         </div>
-        {/^直播 \d+$/.test(label) && <WallSource key={id} id={id} label={label}/>}
+        {source ?? <WallSourceCheck key={id} id={id} label={label}/>}
         {opened ? <><iframe title={label} src={`https://www.youtube-nocookie.com/embed/${id}?autoplay=0`}
             allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin" className="block aspect-video w-full border-0 bg-zinc-950" />
@@ -51,10 +55,24 @@ export default function WallPlayer({id,label,opened,onChange}:Stream & {opened:b
     </section>;
 }
 
-/** Only anonymous wall slots need an optional lookup. No third-party
+const sourceText='px-4 pb-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300';
+/** Who a slot is, from this site's own record. The time is when it was observed, not whether it is live now. */
+export function WallSourceRecord({record:r}:{record:WallRecord}) {
+    return <div className={sourceText+' wrap-anywhere'}>
+        <p>{r.channelId>0
+            ?<Link className="font-semibold text-zinc-900 hover:underline dark:text-zinc-100" href={`/channels/${r.channelId}`} prefetch={false}>{r.channelTitle||'頻道名稱未記錄'}</Link>
+            :<strong>{r.channelTitle||'頻道名稱未記錄'}</strong>} · <Link className="text-brand-700 hover:underline dark:text-brand-300" href={`/videos/${encodeURIComponent(r.id)}`} prefetch={false}>{r.title||'影片標題未記錄'}</Link></p>
+        <p className="text-[13px] tabular-nums">{r.liveAt?`最後觀測 ${dateTime(r.liveAt)}`:`沒有直播觀測紀錄 · 資料最後記錄 ${dateTime(r.updatedAt)}`}（台北時間）</p>
+    </div>;
+}
+export function WallSourceMissing() {
+    return <p className={sourceText}>本站尚未收錄</p>;
+}
+
+/** The reader's own check, for a slot the page could not check. No third-party
  * connection or automatic playback is triggered by checking a source. */
-function WallSource({id,label}:Stream) {
-    const [state,setState]=useState<'idle'|'loading'|'missing'|'failed'|{channel:string;title:string}>('idle');
+export function WallSourceCheck({id,label}:Stream) {
+    const [state,setState]=useState<'idle'|'loading'|'missing'|'failed'|WallRecord>('idle');
     async function lookup(){
         setState('loading');
         try{
@@ -63,23 +81,21 @@ function WallSource({id,label}:Stream) {
                 headers:{Accept:'application/json'},
             });
             const result=await readPublicResponse<VideoData>(response);
-            if(!result.ok){setState(result.status===404?'missing':'failed');return;}
-            const video=result.response.data.video;
-            if(video?.id!==id || typeof video.title!=='string' || typeof video.channelTitle!=='string'){
-                setState('failed');
-                return;
-            }
-            setState(video.channelTitle||video.title?{channel:video.channelTitle,title:video.title}:'missing');
+            setState(result.ok?wallRecord(result.response.data,id)??'failed':result.status===404?'missing':'failed');
         }catch{setState('failed');}
     }
-    return <div className="flex flex-wrap items-center gap-x-3 px-4 text-sm text-zinc-600 dark:text-zinc-300">
-        {typeof state==='string' && state!=='missing' && <button type="button" disabled={state==='loading'}
-            className="min-h-11 text-brand-700 hover:underline dark:text-brand-300" onClick={lookup}>
-            {state==='failed'?'重試':'核對本站來源'}<span className="sr-only"> {label}</span>
-        </button>}
-        <div role="status" className="wrap-anywhere empty:hidden">
-            {state==='loading'?'查詢中…':state==='missing'?'本站未收錄這個來源，無法核對頻道。':state==='failed'?'暫時無法取得來源。':
-                typeof state==='object'?<p className="mb-2"><strong>{state.channel||'頻道名稱未記錄'}</strong> · {state.title||'影片標題未記錄'}</p>:null}
+    const settled=typeof state==='object'||state==='missing';
+    return <>
+        {!settled&&<div className="flex flex-wrap items-center gap-x-3 px-4 text-sm text-zinc-600 dark:text-zinc-300">
+            {state==='idle'&&<span>尚未核對來源</span>}
+            <button type="button" disabled={state==='loading'}
+                className="min-h-11 text-brand-700 hover:underline dark:text-brand-300" onClick={lookup}>
+                {state==='failed'?'重試':'核對本站來源'}<span className="sr-only"> {label}</span>
+            </button>
+        </div>}
+        <div role="status">
+            {typeof state==='object'?<WallSourceRecord record={state}/>:state==='missing'?<WallSourceMissing/>
+                :state==='loading'?<p className={sourceText}>查詢中…</p>:state==='failed'?<p className={sourceText}>尚未核對，暫時無法取得來源。</p>:null}
         </div>
-    </div>;
+    </>;
 }

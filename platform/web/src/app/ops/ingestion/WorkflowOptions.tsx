@@ -8,6 +8,11 @@ const fields={
   'youtube.videos.stats':[limit,{key:'videoId',label:'指定影片 ID',max:0}],
   'youtube.channels.stats':[limit,{key:'u_id',label:'指定頻道編號',max:2147483647},{key:'hours',label:'更新間隔（小時）',max:168}],
 } as const;
+/** What an execute run changes, for the jobs with fields. Other jobs keep their code alone. */
+export const jobInfo:Record<string,{name:string;effect:string}>={
+  'youtube.videos.stats':{name:'影片統計',effect:'執行後會向 YouTube 讀取影片的觀看、喜歡與留言數並更新本站紀錄，會使用 API 額度。'},
+  'youtube.channels.stats':{name:'頻道統計',effect:'執行後會向 YouTube 讀取頻道的訂閱、觀看與影片數並更新本站紀錄，會使用 API 額度。'},
+};
 
 export function WorkflowOptions({job,options,parsed,disabled,description,onChange}:{
  job:string;options:string;parsed:ParsedOptions;disabled:boolean;description:string;onChange:(text:string)=>void;
@@ -19,11 +24,12 @@ export function WorkflowOptions({job,options,parsed,disabled,description,onChang
  const raw=advanced||!editable;
  return <>
   {inputs&&<div className="flex flex-wrap items-center justify-between gap-2">
-   <h3 className="font-medium">{job==='youtube.videos.stats'?'影片統計':'頻道統計'}參數</h3>
+   <h3 className="font-medium">{jobInfo[job]?.name}參數</h3>
    <button type="button" className={button} disabled={disabled||!editable} onClick={()=>setAdvanced(!raw)}>
     {raw?'切換為欄位':'進階 JSON'}
    </button>
   </div>}
+  {jobInfo[job]&&<p className={'mb-0 '+muted}>{jobInfo[job].effect}</p>}
   {raw?<div>
    <label className="grid gap-1 font-medium">工作參數（JSON）<textarea className={`${field} w-full font-mono font-normal disabled:cursor-not-allowed disabled:bg-zinc-100 dark:disabled:bg-zinc-800`} disabled={disabled} rows={job?7:2} value={options} onChange={e=>onChange(e.target.value)} spellCheck={false} aria-invalid={!parsed.ok||undefined} aria-describedby={description}/></label>
    {inputs&&parsed.ok&&!editable&&<p className={muted}>這組參數含進階欄位，請留在 JSON 模式編輯。</p>}

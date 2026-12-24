@@ -38,7 +38,7 @@ export function liveConditions(search:Search,asOf?:string) {
 /** Report switcher and filters of /live/current in one row. Both name their current state while closed. */
 export function LiveControls({search,path,meta,asOf}:{search:Search;path:string;meta:ReportMeta;asOf?:string}) {
     const tabs=familyTabs(path,search,meta.coverage).map(tab=>({...tab,current:currentTab(tab.href,path)}));
-    const {channels,windows}=liveViewTabs(search);
+    const {channels}=liveViewTabs(search);
     const conditions=liveConditions(search,asOf);
     const lead=liveScopeLead(search);
     const hours=first(search.hours)||'';
@@ -56,7 +56,8 @@ export function LiveControls({search,path,meta,asOf}:{search:Search;path:string;
                 <span className="hidden text-zinc-600 [overflow-wrap:anywhere] lg:inline dark:text-zinc-300">{conditions.full}{lead && '（'+lead+'）'}</span>
             </span>}>
                 <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-zinc-200 pb-2 dark:border-zinc-700">
-                    {[{label:'頻道範圍',items:channels},{label:'開播時間',items:windows}].map(({label,items})=>
+                    {/* The start time has one control, the select below; two would leave it unclear which applies. */}
+                    {[{label:'頻道範圍',items:channels}].map(({label,items})=>
                         <nav key={label} aria-label={label} className="flex flex-wrap items-center gap-1">
                             <span className="mr-2 text-xs text-zinc-600 max-sm:basis-full dark:text-zinc-400">{label}</span>
                             {items.map(item=><Link key={item.label} href={item.href} prefetch={false}

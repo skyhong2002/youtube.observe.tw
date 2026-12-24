@@ -35,8 +35,9 @@ test('preview counts refer to current sources and link to the same day and condi
  const {AiDayPromptBoard}:typeof import('../components/ai/AiDayPromptBoard')=createRequire(import.meta.url)('../components/ai/AiDayPromptBoard');
  hook.deregister();
  const period={from:'2026-10-10T16:00:00Z',to:'2026-10-11T15:59:59Z'};
+ const data={period,media:[],bounds:{min:3,max:25},sourceCount:0,sourceLimit:120,omitted:0,prompt:'',promptVersion:'test',schema:{},blocked:'no_source_events',notes:[]};
  t.mock.method(globalThis,'fetch',async()=>Response.json({
-  data:{period,media:[],bounds:{min:3,max:25},sourceCount:0,sourceLimit:120,omitted:0,prompt:'',promptVersion:'test',schema:{},blocked:'no_source_events',notes:[]},
+  data,
   meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],requestedAt:'2026-10-11T05:00:00Z'},
  }));
  const render=async()=>renderToStaticMarkup(await AiDayPromptBoard({path:'/ai/days/prompt',apiPath:'ai/days/prompt',search:{condition:'blue'}}));
@@ -48,6 +49,12 @@ test('preview counts refer to current sources and link to the same day and condi
  assert.doesNotMatch(html.slice(html.indexOf('提示詞統計')),/輸出事件數|3 – 25/);
  assert.match(html,/正在對照同日議題/);
  period.to='2026-10-13T15:59:59Z';
+ // An omitted channel gives its reason in plain words; the stored field and code open below it.
+ Object.assign(data,{omitted:1,omittedMedia:[{channelId:7,title:'合成頻道',sourcePk:'9',reason:'no_qualifying_events'}],sourceChecks:{status:'complete',truncated:false,
+  required:{dataType:'oneday',producer:'CLI',condition:'blue',sourceLimit:120,minimumVideos:1},
+  channels:[{channelId:7,title:'合成頻道',included:false,passed:['period'],failed:'event_videos',conditionTags:null,records:null,events:{total:1,named:1,unique:1,described:1,validVideoIds:1,qualified:0,maxVideos:0}}]}});
+ const omitted=(await render()).split('未納入的媒體')[1]!.replace(/<[^>]+>/g,'');
+ assert.match(omitted,/^單則事件最多引用 0 支影片，未達 1 支。 1 個查證條件.*event_videos.*要求：單則至少引用 1 支影片實際：單則最多 0 支合成頻道/);
  const custom=await render();
  assert.match(custom,/跨日範圍僅供預覽/);
  assert.doesNotMatch(custom,/>同日議題<|正在對照同日議題/);

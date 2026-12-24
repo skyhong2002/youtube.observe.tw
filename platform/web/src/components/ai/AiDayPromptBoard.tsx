@@ -8,7 +8,7 @@ import {familyTabs} from "@/lib/report-navigation";
 import {api,type Search} from "@/lib/api";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {count,dateTime,first} from "@/lib/format";
-import {PromptDailyComparison} from "./PromptDailyComparison";
+import {ConditionDetails,PromptDailyComparison} from "./PromptDailyComparison";
 import {channelCheck,failedStep,omissionReason} from "@/lib/ai-day-prompt-comparison";
 import type {PromptSourceChecks} from "../../../../api/src/contracts";
 import {PromptDetails,PromptStatus,promptTypeName,type Preview} from "./PromptDetails";
@@ -42,13 +42,14 @@ function Media({media}:{media:PromptMedia}){
     </article>;
 }
 
-/** One line per reason with its channels; the reason codes stay under 原始條件與技術代碼. */
+/** One plain line per reason with its channels; the condition behind it opens below, and the planner's
+ * reason codes stay under 原始條件與技術代碼. */
 function Omitted({media,checks,sourceCount,condition}:{media:OmittedMedia[];checks?:PromptSourceChecks;sourceCount:number;condition:string}){
     const explain=(m:OmittedMedia)=>{
         const check=channelCheck(m.channelId,checks),failed=checks&&!("unknown" in check)?failedStep(check,checks,sourceCount,condition):null;
-        return failed?`${failed.name}未通過。要求${failed.required}，實際${failed.actual}。`:omissionReason(m.reason);
+        return {reason:failed?failed.reason+"。":omissionReason(m.reason),failed};
     };
-    const reasons=media.map(m=>({...m,reason:explain(m)}));
+    const reasons=media.map(m=>({...m,...explain(m)}));
     return <div className={ui.panel+" text-sm leading-relaxed"}>
         <h3 className="font-semibold">未納入的媒體</h3>
         <dl className="mt-2 space-y-2">
@@ -56,6 +57,7 @@ function Omitted({media,checks,sourceCount,condition}:{media:OmittedMedia[];chec
                 const channels=reasons.filter(m=>m.reason===reason);
                 return <div key={reason}>
                     <dt>{reason} <span className="tabular-nums text-zinc-600 dark:text-zinc-400">{count(channels.length)} 個</span></dt>
+                    {channels[0]!.failed&&<dd><ConditionDetails step={channels[0]!.failed}/></dd>}
                     <dd className="flex flex-wrap gap-x-4 wrap-anywhere">{channels.map(m=><Link className={ui.link+" py-1"} prefetch={false} href={`/channels/${m.channelId}`} key={`${m.channelId}-${m.sourcePk}`}>{m.title??`頻道 ${m.channelId}`}</Link>)}</dd>
                 </div>;
             })}
@@ -112,7 +114,7 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                     <div className="text-zinc-600 dark:text-zinc-400">
                         <ul className="list-disc space-y-1 pl-5">
                             <li>{count(data.sourceCount)} 個頻道符合來源條件，最多取 {count(data.sourceLimit)} 個。</li>
-                            <li>每個頻道取期間相符、系統產生的最新一份{typeName}摘要。</li>
+                            <li>每個頻道取期間相符、本站自動產生的最新一份{typeName}摘要。</li>
                             <li>事件至少須引用 {condition==="all"?2:1} 支影片。</li>
                         </ul>
                         <details>
@@ -138,7 +140,7 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
             ...data.notes,
             "媒體事件來源取自提示詞。依各事件引用影片數合計由多到少排列，同一影片在不同事件可重複計入。每則事件最多列 8 個關鍵字。",
             "「全部」條件只納入引用至少 2 支影片的事件。其他條件至少須引用 1 支影片。事件名稱須在該份摘要中唯一，並附描述和格式正確的影片編號。無符合事件、缺少媒體名稱、名稱重複或摘要無法解析的媒體列在最後，註明未納入的原因。超過上限的媒體只計數。",
-            "逐頻道對照按頻道編號配對兩次各自讀取的資料，只列出議題引用過的頻道與本次預覽讀到的頻道。來源條件依序檢查，只列第一個未通過的條件，後面的條件不判定。順序是摘要日期、類型、產生者、刪除狀態、頻道分類、頻道上限、頻道名稱、摘要格式、事件內容。",
+            "逐頻道對照按頻道編號配對兩次各自讀取的資料，只列出議題引用過的頻道與本次預覽讀到的頻道。來源條件依序檢查，只列第一個未通過的條件，後面的條件不判定。順序是摘要日期、類型、產生者（是否由本站自動產生）、刪除狀態、頻道分類、頻道上限、頻道名稱、摘要格式、事件內容。",
             "日期以台北時間計。填入開始日期與結束日期可預覽自訂期間（最多 31 天），讀取區間正好是開始日期 00:00:00 至結束日期 23:59:59 的頻道摘要（週或累計等資料類型）；前後日切換回到單日並保留目前條件。",
         ]}/>
     </>;

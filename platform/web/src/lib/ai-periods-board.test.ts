@@ -24,10 +24,10 @@ test('titles, month switcher and range length follow the Laravel period report',
  assert.equal(rangeDays('2026-10-10','2026-10-17'),8);
  assert.equal(rangeDays('',''),0);
 });
-test('month shortcuts lead with every queried month, marked current, and never repeat a recent one',()=>{
+test('month shortcuts run newest first, mark every queried month current and never repeat one',()=>{
  const now=new Date('2026-12-24T04:00:00Z'),list=(from:string,to:string,month:string|null=null)=>periodMonths({from,to,month},now).map(m=>(m.current?'*':'')+m.month);
- assert.deepEqual(list('2026-10-03','2026-10-10'),['*2026-10','2026-12','2026-11']);
- assert.deepEqual(list('2026-10-01','2026-10-31','2026-10'),['*2026-10','2026-12','2026-11']);
+ assert.deepEqual(list('2026-10-03','2026-10-10'),['2026-12','2026-11','*2026-10']);
+ assert.deepEqual(list('2026-10-01','2026-10-31','2026-10'),['2026-12','2026-11','*2026-10']);
  assert.deepEqual(list('2026-12-28','2027-01-03'),['*2027-01','*2026-12','2026-11']);
  assert.deepEqual(list('2026-12-17','2026-12-24'),['*2026-12','2026-11']);
  assert.deepEqual(list('',''),['2026-12','2026-11']);

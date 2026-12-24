@@ -233,7 +233,7 @@ test('phones get every exact value for the selected date beside the chart, gaps 
  people.forEach((name,k)=>assert.ok(cells[k]!.includes(name)&&cells[k]!.includes('ABCDEF'[k]!),cells[k]));
  assert.ok(cells[1]!.includes('1,235,589'));
  // One missing person: that value is a gap and nobody has a share, while other raw values stay.
- assert.match(cells[2]!,/丙三—（—）$/);assert.match(cells[0]!,/1,234,589（—）$/);
+ assert.match(cells[2]!,/丙三—（—）較 10-03 —$/);assert.match(cells[0]!,/1,234,589（—）較 10-03 \+7$/);
  // The date control, the chart and the values are neighbours, in that order.
  const order=['aria-label="選定後一日"','role="img"','data-mayor-values','比較日','<table'].map(mark=>html.indexOf(mark));
  assert.ok(order.every((at,i)=>at>=0&&(i===0||at>order[i-1]!)),String(order));

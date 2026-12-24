@@ -269,7 +269,11 @@ export interface AiEventData {
 /** Additive /ai/events/:id/people fields: Laravel event-people's header (event, date, daily id)
  * and its people/media blocks (main subject, AI-category groups, listed media) as stored. */
 export interface AiEventPeopleFields { citedDetails?:{id:string;title:string;publishedAt:string|null}[];event:string;date:string|null;dailyId:number;people:EventPresentation['people'];media:EventPresentation['media'] }
-export interface AiEventWallVideo { videoId:string;publishedAt?:string|null;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null }
+export interface AiEventWallVideo { videoId:string;publishedAt?:string|null;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null;
+    /** Channel events of the daily topic whose stored citations list this video; empty when none does. */
+    channelEvents?:{channelId:number;channelTitle:string;event:string;topicId:string;source:EventEvidence['source']}[];
+    /** Title in the citing analysis' immutable input; absent for analyses without one. */
+    analysisTitle?:string }
 /** /ai/events/:id/wall. title..evidenceCoverage keep the live-wall shape; the rest is additive:
  * citedVideos is Laravel's wall, sourceVideos the uncited local source videos (newest first, at most 48). */
 export interface AiEventWallData {

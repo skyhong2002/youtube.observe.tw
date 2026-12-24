@@ -1,8 +1,9 @@
 import Link from "next/link";
 import {cityWindow,mayorDay} from "./mayor-dates";
 import {api, type ReportMeta, type Search} from "@/lib/api";
-import {dayReport, otherCandidate, otherComparison, otherGroup, otherLive, otherRanking, type Alternative, type CandidateAlternative} from "@/lib/report-recovery";
+import {checkedSiblings, dayReport, otherCandidate, otherComparison, otherGroup, otherLive, otherLiveTrend, otherRanking, type Alternative, type CandidateAlternative, type Sibling} from "@/lib/report-recovery";
 import {queryString} from "@/lib/query-string";
+import {familyTabs} from "@/lib/report-navigation";
 import {safeReportHref, type ReportData} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {Trials} from "./Trials";
@@ -94,7 +95,27 @@ function ChannelRecovery({primary,video}:{primary?:Alternative;video:Alternative
     </div>;
 }
 
-export async function reportGap(path:string, data:ReportData, search:Search, coverage:ReportMeta["coverage"], today?:string) {
+/** The live trends that can stay without a single value for a whole period. */
+export const liveTrend = (path:string) => path==="/live/trends/daily" || /^\/keywords\/[^/]+\/live\/trends$/.test(path);
+const trendSiblings:Record<"live"|"keywords",Record<string,Omit<Sibling,"href">>>={
+    live:{"每日直播排行":{label:"每日直播排行"},"最新觀測排行":{label:"最新直播觀測"}},
+    keywords:{"影片":{label:"這個關鍵字的影片"},"群組趨勢":{label:"群組趨勢",trend:true}},
+};
+function Siblings({items,dated}:{items:Sibling[];dated:boolean}) {
+    const none=items.filter(item=>item.known===false),open=items.filter(item=>item.known!==false);
+    return <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
+        <p className="text-zinc-600 dark:text-zinc-300"><strong className="mr-2 font-medium">改看其他報表</strong>
+            {dated?"沿用可帶入的日期查詢。":"依各報表的預設範圍查詢。"}
+            {none.length>0 && `已核對沒有資料：${none.map(item=>item.label).join("、")}。`}</p>
+        {open.length>0 && <nav aria-label="改看其他報表" className="flex flex-wrap gap-2">{open.map(item=>
+            <Link key={item.href} className={ui.button+" max-w-full flex-wrap gap-x-2"} href={item.href} prefetch={false}>
+                <span>{item.label}</span><span className="font-normal">{item.known?"已核對有資料":"尚未核對"}</span>
+            </Link>)}</nav>}
+    </div>;
+}
+
+export async function reportGap(path:string, data:ReportData, search:Search, coverage:ReportMeta["coverage"], today?:string,
+    named?:(report:ReportData)=>ReportData) {
     if (data.total===0 && !data.rows.length && dayReport(path) &&
         data.sections?.some(s=>s.key==="rank-matrix" && !s.rows.length)) {
         const other=await otherRanking(api,path,search,data);
@@ -119,6 +140,23 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         </section>;
     }
     const noTrend=data.series?.length && !data.series.some(s=>s.points.some(p=>Number.isFinite(p.value)));
+    if (liveTrend(path) && noTrend && data.series![0].points.length) {
+        const names=trendSiblings[path.startsWith("/keywords/")?"keywords":"live"];
+        const items=familyTabs(path,search,coverage).flatMap(tab=>
+            Object.hasOwn(names,tab.label) ? [{...names[tab.label],href:tab.href}] : []);
+        const [other,siblings]=await Promise.all([otherLiveTrend(api,path,search,data,today,named),checkedSiblings(api,items)]);
+        const points=data.series![0].points, from=points[0].time, to=points.at(-1)!.time;
+        return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums [overflow-wrap:anywhere]"}>
+            <div>
+                <h2 className="text-base font-semibold">{from===to?to:from+" 至 "+to} 沒有直播趨勢值</h2>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-300">
+                    本期 {data.series!.length} 組 × {points.length} 天，有值 0 筆。缺值不代表零，也不代表當時沒有直播。
+                </p>
+            </div>
+            {other && <RangeLink item={other} label="直播趨勢"/>}
+            <Siblings items={siblings} dated={Boolean(search.from || search.to)}/>
+        </section>;
+    }
     if (path==="/tags/compare" && noTrend) {
         const other=await otherComparison(api,path,search,data,today);
         if (!other) return null;

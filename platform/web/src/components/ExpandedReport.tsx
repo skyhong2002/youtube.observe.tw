@@ -10,7 +10,7 @@ import {filterOptionsMatch, type FilterOptions} from '../../../shared/filter-opt
 import {familyTabs} from '@/lib/report-navigation';
 import {ObservationValue} from './ObservationValue';
 import {ReportTable} from './ReportTable';
-import {CandidateDates, candidateReport, emptyGroupRanking, reportGap} from './ReportGaps';
+import {CandidateDates, candidateReport, emptyGroupRanking, liveTrend, reportGap} from './ReportGaps';
 import {ReportWordCloud} from './ReportWordCloud';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {LiveDayControls, liveCalendar} from './LiveDayControls';
@@ -476,7 +476,9 @@ export async function ExpandedReport({
     const mayorCity = path === "/mayor" ? String((Array.isArray(search.city) ? search.city[0] : search.city) || "taipei").trim().toLowerCase() : path.match(/^\/mayor\/cities\/([^/]+)$/)?.[1]?.toLowerCase();
     const filters = data.filters || [];
     const candidate = candidateReport(path);
-    const gap = await reportGap(path,data,search,meta.coverage,taipeiCalendarDate(meta.requestedAt));
+    // The daily summary can hold a value on the end date the chart leaves out; only a report without any is a gap.
+    const gap = liveTrend(path) && !foldRows ? null : await reportGap(path,data,search,meta.coverage,
+        taipeiCalendarDate(meta.requestedAt),report=>identifyMissingTags(report,path).data);
     const cityRange = mayorCity && data.series?.length && !hasObservations
         ? await otherCity(api,mayorCity,search,data) : undefined;
     const tabs = familyTabs(path, search, meta.coverage);

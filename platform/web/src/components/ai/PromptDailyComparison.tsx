@@ -1,8 +1,9 @@
 import Link from "next/link";
 import {AdoptedSources,DailyCitationScope} from "./DailyCitationScope";
+import type {ReactNode} from "react";
 import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import {channelDayHref} from "@/lib/ai-date-evidence";
-import {comparePrompt,failedStep,omissionReason,passedSteps,unknownCheck,type ComparedChannel,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
+import {comparePrompt,failedStep,omissionReason,passedSteps,unknownCheck,type ComparedChannel,type FailedStep,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
 import {api,type AiDaysData} from "@/lib/api";
 import {count} from "@/lib/format";
 import {reportStyle as ui} from "@/lib/report-styles";
@@ -14,24 +15,36 @@ interface Props extends PromptSelection {date:string;typeName:string;conditionLa
 
 function DailyCell({channel:{daily},uncited,all}:{channel:ComparedChannel;uncited:number;all:boolean}){
     if(!daily)return <span className={muted}>{uncited?"未見議題引用，無法確認是否已讀":"不在已讀頻道中"}</span>;
-    const threshold=!all?"":daily.qualified?"，達 2 支門檻":daily.qualified===false?"，未達 2 支門檻":"，引用的事件未達 2 支門檻";
+    const threshold=!all?"":daily.qualified?"，達 2 支門檻":daily.qualified===false?"，未達 2 支門檻但議題仍引用":"，引用的事件未達 2 支門檻但議題仍引用";
     return <>
         {count(daily.events)} 則事件、{count(daily.references)} 次影片引用{threshold}
         {daily.recordIds.length>0&&<span className={"block text-xs "+muted}>摘要 #{daily.recordIds.join("、#")}</span>}
     </>;
 }
 type Selection=Pick<Props,"sourceChecks"|"sourceCount"|"conditionLabel">;
-/** The first unmet condition with its required and stored values, or the field that is missing. */
+/** Conditions, field names and codes: enough to check a reason, one step behind it. */
+export function ConditionDetails({step,children}:{step?:FailedStep;children?:ReactNode}){
+    return <details className={"text-[13px] "+muted}>
+        <summary className="cursor-pointer py-2">查證條件<span className="sr-only">與原始代碼</span></summary>
+        {step&&<>
+            <span className="block">條件：{step.name}（<code className="wrap-anywhere">{step.code}</code>）</span>
+            <span className="block">要求：{step.required}</span>
+            <span className="block">實際：{step.actual}</span>
+        </>}
+        {children}
+    </details>;
+}
+/** The first unmet condition in one plain sentence, with its values and field behind it. */
 function Reason({channel:{check,prompt},selection:{sourceChecks,sourceCount,conditionLabel}}:{channel:ComparedChannel;selection:Selection}){
     const failed=sourceChecks&&!("unknown" in check)?failedStep(check,sourceChecks,sourceCount,conditionLabel):null;
+    const unknown="unknown" in check?unknownCheck(check):null;
     if("unknown" in check||!failed)return prompt.state==="omitted"
         ?<><strong>未納入</strong> · {omissionReason(prompt.reason)}</>
-        :<><strong>未納入，原因無法判定</strong><span className="block">{"unknown" in check&&unknownCheck(check)}{prompt.state==="unlisted"&&"也可能超出頻道上限。"}</span></>;
+        :<><strong>未納入，原因無法判定</strong><span className="block">{unknown?.reason}{prompt.state==="unlisted"&&"也可能超出頻道上限。"}</span>
+            {unknown&&<ConditionDetails><span className="block wrap-anywhere">{unknown.code}</span></ConditionDetails>}</>;
     return <>
-        <strong>未納入，卡在「{failed.name}」</strong>
-        <span className="block">要求：{failed.required}</span>
-        <span className="block">實際：{failed.actual}</span>
-        <span className={"block text-xs "+muted}>{check.passed.length>0?`已通過：${passedSteps(check)}。`:"這是第一個條件。"}{check.failed!=="event_videos"&&"後續條件未檢查。"}</span>
+        <strong>未納入</strong> · {failed.reason}
+        <ConditionDetails step={failed}><span className="block">{check.passed.length>0?`已通過：${passedSteps(check)}。`:"這是第一個條件。"}{check.failed!=="event_videos"&&"後續條件未檢查。"}</span></ConditionDetails>
     </>;
 }
 function PromptCell({channel,selection}:{channel:ComparedChannel;selection:Selection}){
@@ -63,24 +76,25 @@ function Channels({rows,date,uncited,all,label,selection}:{rows:ComparedChannel[
     </table>;
 }
 
-function Criteria({daily,condition,conditionLabel,typeName}:{daily:AiDaysData}&Pick<Props,"condition"|"conditionLabel"|"typeName">){
+function Criteria({daily,condition,conditionLabel,typeName,sourceChecks}:{daily:AiDaysData}&Pick<Props,"condition"|"conditionLabel"|"typeName"|"sourceChecks">){
     const all=condition==="all",snapshot=daily.lineage?.state==="immutable-snapshot";
     const origin=daily.source!=="daily-cache"?"由目前已發布的頻道摘要重新分組"
         :daily.lineage?.state==="snapshot-unavailable"?"已存彙整，生成時的來源快照無法讀取"
         :snapshot?"已存彙整，頻道取自生成當時的快照":"已存彙整，頻道取自當時的名單";
+    const fields=sourceChecks?`。查詢欄位：data_type=${sourceChecks.required.dataType}、user_token=${sourceChecks.required.producer}、del_flag 為空`:"";
     const rows:[string,string,string][]=[
         ["來源",origin,"按預覽當下的資料重新選取"],
-        ["選取",daily.source==="daily-cache"?"沿用上述頻道，不按現行條件重選":`當日最新一份單日、累計或未標類型的摘要，不限產生者${all?"":`，屬「${conditionLabel}」分類`}`,
-            `期間起訖相符的最新一份${typeName}摘要，由系統（CLI）產生且未刪除${all?"":`，屬「${conditionLabel}」分類`}`],
-        ["門檻",all?"頻道統計只計有標題且引用至少 2 支影片的事件。議題也可引用只列 1 支影片的事件。":"事件有標題即可列入頻道統計。",
+        ["選取",daily.source==="daily-cache"?"沿用上述頻道，不按現行條件重選":`當日最新一份單日、累計或未標類型的摘要，不限由誰產生${all?"":`，屬「${conditionLabel}」分類`}`,
+            `期間起訖相符的最新一份${typeName}摘要，由本站自動產生且未刪除${all?"":`，屬「${conditionLabel}」分類`}${fields}`],
+        ["門檻",all?`頻道統計只計有標題且引用至少 2 支影片的事件。${snapshot?"生成時的來源不含只列 1 支影片的事件。":"議題也可引用只列 1 支影片的事件。"}`:"事件有標題即可列入頻道統計。",
             `頻道名稱不重複。事件名稱在摘要中不重複、附描述、影片編號格式正確，引用至少 ${all?2:1} 支影片`],
     ];
     return <details className="text-sm leading-relaxed">
         <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>比較兩邊的選取條件</summary>
         <ul className="list-disc space-y-1 pl-5">
             <li>預覽按目前資料重選，不沿用同日議題的頻道。</li>
-            <li>預覽只採系統（CLI）產生的{typeName}摘要{!snapshot&&"，同日議題不限產生者"}。</li>
-            <li>預覽的事件至少引用 {all?2:1} 支影片{all&&"，議題也可引用只列 1 支的事件"}。</li>
+            <li>預覽只採本站自動產生的{typeName}摘要{!snapshot&&"，同日議題不限由誰產生"}。</li>
+            <li>預覽的事件至少引用 {all?2:1} 支影片{all&&!snapshot&&"，議題也可引用只列 1 支的事件"}。</li>
         </ul>
         <details>
             <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>完整條件與計數方式</summary>
@@ -100,10 +114,13 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
     const {date,condition,conditionLabel,typeName,media,sourceCount}=props,all=condition==="all";
     const {channels,uncited,unresolved}=comparePrompt(daily,props);
     const table={date,uncited,all,selection:props},rest=channels.slice(VISIBLE);
+    // Said before the table only when a listed channel shows it.
+    const below=all&&daily.lineage?.state!=="immutable-snapshot"&&channels.some(c=>c.daily&&c.daily.qualified!==true);
     return <section className={ui.panel} aria-labelledby="prompt-comparison">
         <h2 className="text-base font-semibold" id="prompt-comparison">與同日議題逐頻道對照</h2>
         <p className="mt-1 text-sm leading-relaxed tabular-nums"><AdoptedSources daily={daily}/>本次預覽納入 {count(media.length)} 個頻道。</p>
         <div className={"mt-2 space-y-1 text-sm leading-relaxed "+muted}>
+            {below&&<p>2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。</p>}
             {daily.lineage?.state==="snapshot-unavailable"&&<p>生成時的來源快照無法讀取。</p>}
             {uncited>0&&<p>另有 {count(uncited)} 個已讀頻道無法從議題引用辨識，未提供名單，無法逐一對照。</p>}
             {unresolved>0&&<p>議題中另有 {count(unresolved)} 個媒體名稱對應不到頻道摘要，未列入對照。</p>}
@@ -119,7 +136,7 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
             <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>讀取範圍與引用統計</summary>
             <DailyCitationScope daily={daily} preview={<>{count(sourceCount)} 個符合來源條件，納入 {count(media.length)} 個頻道</>}/>
         </details>
-        <Criteria daily={daily} condition={condition} conditionLabel={conditionLabel} typeName={typeName}/>
+        <Criteria daily={daily} condition={condition} conditionLabel={conditionLabel} typeName={typeName} sourceChecks={props.sourceChecks}/>
     </section>;
 }
 
