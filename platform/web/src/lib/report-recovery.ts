@@ -101,7 +101,7 @@ export async function otherRanking(read:ReadApi,path:string,search:Search,data:R
         return {href:path+queryString(rangeQuery(search,start,end)),range:period(start,end),note:nearby.note,unchecked:true};
     const older=await rankingWindow(read,path,search,data,start,end,16,left);
     const note=older.missing
-        ? `已核對 ${period(start,to)}，前 30 天都沒有可用的詞彙排行。可在「篩選條件」自訂日期。`
+        ? `已核對 ${period(start,to)}，前 30 天都沒有可用的詞彙排行。可在「修改條件」自訂日期。`
         : older.evidence ? older.note+nearby.note : nearby.note+older.note;
     const earlier=shift(first,-60),until=shift(first,-31);
     if (older.empty && earlier && until)

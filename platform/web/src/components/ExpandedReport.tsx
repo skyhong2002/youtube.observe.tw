@@ -5,7 +5,7 @@ import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
 import {ComparisonControls} from './ComparisonControls';
 import {groupDefinitions} from '../../../api/src/reports/group-definitions';
 import {DailyTrendControls, ReportSwitches} from './DailyTrendControls';
-import {ExpandedFilters} from './ExpandedFilters';
+import {ExpandedFilters,filterDates} from './ExpandedFilters';
 import {filterOptionsMatch, type FilterOptions} from '../../../shared/filter-options';
 import {familyTabs} from '@/lib/report-navigation';
 import {ObservationValue} from './ObservationValue';
@@ -344,8 +344,8 @@ function MissingCharts({series, hourly, mixed}:{series:Series[]; hourly:boolean;
     const unit=names.every(calendarDay)?"天":"組";
     return <details className={ui.panel+" group/missing mt-4 text-sm leading-relaxed"}>
         <summary className="cursor-pointer [overflow-wrap:anywhere]">
-            <span className="font-semibold">{mixed?"另有":"所列"} {series.length} {unit}{unit==="天"?"整天沒有":"在整段期間均無"}有效觀測</span>
-            <span className="mt-1 block text-zinc-600 dark:text-zinc-300">{names.slice(0,8).join("、")}{names.length>8?" 等":""}</span>
+            <span className="font-semibold">{mixed?"另有":"所列"} {series.length} {unit}{unit==="天"?"沒有任何":"在整段期間均無"}有效觀測</span>
+            <span className="mt-1 block text-zinc-600 dark:text-zinc-300">{filterDates(names.slice(0,8).join("、"))}{names.length>8?" 等":""}</span>
             <span className={ui.link+" group-open/missing:hidden"}>展開查看各{unit}{unit==="天"?"的":"與"}{hourly?"逐時":"逐日"}數值</span>
             <span className={ui.link+" hidden group-open/missing:inline"}>收合數值明細</span>
         </summary>
@@ -561,7 +561,7 @@ export async function ExpandedReport({
                 <DailyTrendControls path={path} rows={data.tabRows} filters={filters} search={search} coverage={meta.coverage}/>
             ) : <>
                 {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
-                {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} range={tagTrend ? meta.coverage : undefined} />}
+                {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} range={meta.coverage} />}
             </>}
             {(dailyTrend || tagTrend) && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
             {missing && <p className={ui.note}>

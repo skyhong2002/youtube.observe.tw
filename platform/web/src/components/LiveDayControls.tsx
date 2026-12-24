@@ -1,3 +1,4 @@
+import {AppliedConditions} from './AppliedConditions';
 import Link from "next/link";
 import type {ReportMeta, Search} from "@/lib/api";
 import {count, first, taipeiCalendarDate} from "@/lib/format";
@@ -144,12 +145,8 @@ export function LiveDayControls({calendar,search,data,coverage,datedPath}:{
                 </div>}
             </div>
         </fieldset>
-        <details className="group mt-2 rounded-xl border border-zinc-300 px-3 dark:border-zinc-700">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
-                <span className="shrink-0 font-semibold">已套用</span>
-                <span className="min-w-0 text-zinc-600 [overflow-wrap:anywhere] dark:text-zinc-300">{filterDates(applied)}</span>
-                <span className={ui.link+" ml-auto shrink-0"}>篩選條件 <span aria-hidden="true" className="inline-block group-open:rotate-180">▾</span></span>
-            </summary>
+        <details className="group/applied mt-2 rounded-xl border border-zinc-300 px-3 dark:border-zinc-700">
+            <AppliedConditions>{filterDates(applied)}</AppliedConditions>
             <ReportFilterForm path={path} alignEnd>
                 {hiddenFields({...extra,...period})}
                 {fields.map(f=>taxonomy[f.key] ? <FilterPicker key={f.key} name={f.key} label={taxonomy[f.key]} layout="pill" kind="tags" value={search[f.key]??f.value}/>

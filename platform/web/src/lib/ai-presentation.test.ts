@@ -23,6 +23,8 @@ const day=(rows:TopicRow[],extra:Partial<AiDaysData>={}):AiDaysData=>({date:'202
 test('daily topics keep summary rows with a nonzero side, but load no YouTube player until asked', () => {
  const html=render(createElement(AiDailyBoard,{data:day([topic]),dated:true}));
  for(const label of ['關鍵字','人物','媒體陣營'])assert.match(html,new RegExp(`>${label}<`));
+ // One main way to the evidence; the topic's other pages stay reachable beside it.
+ assert.match(html,/\/ai\/events\/\d+\/wall[^>]*>核對全部來源影片.*本議題另有.*>議題分析<.*>跨日來源脈絡</s);
  // Angle and party views are 0 on both sides here, so those rows say nothing and are left out.
  for(const label of ['報導角度','政黨觀點'])assert.doesNotMatch(html,new RegExp(`>${label}<`));
  assert.match(html,/<figcaption[^>]*>.*src="\/media\/channels\/1\/a{64}\.png".*甲台.*<\/figcaption>/);

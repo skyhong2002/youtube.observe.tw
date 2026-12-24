@@ -185,7 +185,7 @@ test("two complete misses report exactly thirty checked days and mark the next i
     const calls=reads(t,(_,i)=>i===1?current:i===2?nearby:ranking("2026-09-04",16));
     const html=await render(keywordPath);
     assert.equal(calls.length,3);
-    assert.match(html,/已核對 2026-09-04 至 2026-10-03.*前 30 天.*篩選條件.*試查逐日排行（尚未查詢）.*2026-08-05 至 2026-09-03/s);
+    assert.match(html,/已核對 2026-09-04 至 2026-10-03.*前 30 天.*「修改條件」.*試查逐日排行（尚未查詢）.*2026-08-05 至 2026-09-03/s);
 });
 
 test("a deadline ends both recovery paths without launching more requests",async()=>{

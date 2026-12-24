@@ -237,7 +237,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
             <p className="mt-1 mb-3 text-zinc-600 dark:text-zinc-300">
                 觀看次數和影片數都缺少紀錄，不能視為零。明細依群組設定排列，順序不代表名次。
             </p>
-            {other ? <RangeLink item={other} label="群組排行"/> : <p>可在上方「篩選條件」更改起訖日期後套用。</p>}
+            {other ? <RangeLink item={other} label="群組排行"/> : <p>可在上方「修改條件」更改起訖日期後套用。</p>}
             {!(other && "evidence" in other && other.evidence) && <div className="mt-3"><Elsewhere items={groupElsewhere}/></div>}
         </section>;
     }

@@ -103,8 +103,9 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 <PromptDailyComparison date={period.from} condition={condition} conditionLabel={conditionLabel(condition)} typeName={typeName}
                     sourceCount={data.sourceCount} media={media} omittedMedia={omitted} sourceChecks={data.sourceChecks}/>
             </Held>}
-            <section aria-label="提示詞統計" className="text-sm leading-relaxed tabular-nums">
-                <h2 className="text-base font-semibold">依目前資料重選的提示詞預覽</h2>
+            <section aria-labelledby="prompt-preview" className="text-sm leading-relaxed tabular-nums">
+                <h2 className="mb-2 text-base font-semibold" id="prompt-preview">依目前資料重選的提示詞預覽</h2>
+                <PromptStatus data={data}/>
                 <p className="mt-1 font-medium">{media
                     ?<>本次預覽納入 {count(media.length)} 個頻道、{count(events)} 則事件，共 <span className="whitespace-nowrap">{count(videos)} 次影片引用。</span></>
                     :"本次預覽未提供頻道與引用統計。"}</p>
@@ -130,7 +131,6 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                     </div>
                 </details>
             </section>
-            <PromptStatus data={data}/>
             <PromptDetails data={data} filters={filters} omitted={omitted}/>
             {media&&(media.length>0||omitted.length>0)&&<section className="space-y-3" aria-labelledby="prompt-media">
                 <h2 className="text-base font-semibold" id="prompt-media">媒體事件來源</h2>

@@ -1,6 +1,7 @@
 import type {Search} from '@/lib/api';
 import type {ReportData} from '@/lib/report-contract';
 import {reportStyle as ui} from '@/lib/report-styles';
+import {AppliedConditions} from './AppliedConditions';
 import {FilterPicker} from './FilterPicker';
 import {ReportFilterForm} from './ReportFilterForm';
 import {periodModel} from '@/lib/live-period-fields';
@@ -40,6 +41,9 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         if (path==='/live/continuous' && f.key==='hours') return '持續超過 '+f.value+' 小時';
         if (liveTags && f.key==='limit') return '最多 '+f.value+' 筆';
         if ((liveTags || tagTrend) && f.key==='type') return selection;
+        // 今年起 starts on 1 January whatever start date is also given, so that date is not listed as applied.
+        if (tagTrend && year && f.key==='from') return;
+        if (tagTrend && year && f.key==='to') return calendarDate(range?.to) ? undefined : '結束日 '+f.value;
         if (tagTrend && f.key==='today') return to ? undefined : '結束日往前 '+f.value+' 天';
         if (tagTrend && f.key==='days') {
             if (f.value==='year') return '從年初開始';
@@ -55,15 +59,18 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
     }).filter(Boolean);
     if (period) applied.unshift(period.description);
     // The dates actually read come first; the relative wording only explains how they were reached.
-    if (tagTrend && !(from && to) && calendarDate(range?.from) && calendarDate(range?.to)) applied.unshift(range.from+' 至 '+range.to);
-    // Daily APIs keep taxonomy and the relative end date in the query, outside
-    // their filter schema. Make those hidden inputs visible in the summary.
-    if (dailyRanking) {
+    if ((period || tagTrend && (year || !(from && to))) && calendarDate(range?.from) && calendarDate(range?.to)) {
+        const {from:start,to:end} = range;
+        if (![start,end].every(date=>applied[0]?.includes(date))) applied.unshift(start===end ? start : start+' 至 '+end);
+    }
+    // Daily and trend APIs keep taxonomy in the query, outside their filter
+    // schema, and daily ones the relative end date too. Show those hidden inputs.
+    if (dailyRanking || tagTrend) {
         for (const [key,label] of Object.entries(taxonomy)) {
             const value=[search[key]].flat().filter(Boolean).join(',');
             if (!known.has(key) && value) applied.push(label+' '+value);
         }
-        if (!to && search.today && search.today!=='0') applied.push('結束日往前 '+search.today+' 天');
+        if (dailyRanking && !to && search.today && search.today!=='0') applied.push('結束日往前 '+search.today+' 天');
     }
     const form = <ReportFilterForm path={path} alignEnd>
         {Object.entries(search).filter(([key]) => !known.has(key) && key!=='offset' && !period?.keys.includes(key))
@@ -93,12 +100,8 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
     </ReportFilterForm>;
     const key=JSON.stringify([path,search,filters]);
     return filters.length > 3 || period
-        ? <details key={key} className="group mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-                <span className="shrink-0 font-semibold">{applied.length ? '已套用' : '篩選條件'}</span>
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</span>
-                <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open:hidden">修改條件 ▾</span><span className="hidden group-open:inline">收合條件 ▴</span></span>
-            </summary>
+        ? <details key={key} className="group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+            <AppliedConditions label={applied.length ? undefined : '篩選條件'}>{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</AppliedConditions>
             {form}
         </details>
         : <div key={key}>{form}</div>;

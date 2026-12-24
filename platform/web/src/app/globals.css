@@ -883,10 +883,19 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 /* The highlighted person stays more marked than the row under the pointer. */
 .mayor-readings tbody tr[data-focused] {
   background: var(--color-zinc-200);
-  box-shadow: inset 4px 0 var(--foreground);
 }
 [data-theme="dark"] .mayor-readings tbody tr[data-focused] { background: var(--color-zinc-800); }
-.mayor-readings tbody tr[data-focused] th { padding-left: .5rem; }
+.mayor-readings tbody tr[data-focused] button:hover { background: var(--color-zinc-300); }
+[data-theme="dark"] .mayor-readings tbody tr[data-focused] button:hover { background: var(--color-zinc-700); }
+.mayor-readings tbody tr[data-focused] th { position: relative; padding-left: .5rem; }
+.mayor-readings tbody tr[data-focused] th::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 4px;
+  background: var(--foreground);
+}
 
 @container (width < 20rem) {
   .mayor-readings, .mayor-readings :is(caption, thead, tbody) { display: block; }

@@ -114,7 +114,7 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
         <NotCited channels={channelsNotCited(topic,coverage)}/>
         {/* One way to the evidence; the topic's other pages are named after it, as in its own tabs. */}
         {wall&&<p className="mt-1 flex flex-wrap items-center gap-x-4 text-sm">
-            <Link className={ui.link+" inline-flex min-h-11 items-center font-medium"} href={wall.href} prefetch={false}>核對全部來源影片<span className="sr-only">：{topic.title}</span></Link>
+            <Link className={ui.link+" inline-flex min-h-11 items-center font-medium"} href={wall.href} prefetch={false}>{partial?"核對可追溯的來源影片":"核對全部來源影片"}<span className="sr-only">：{topic.title}</span></Link>
             <span className="inline-flex flex-wrap items-center gap-x-3 text-[13px] text-zinc-600 dark:text-zinc-400">本議題另有
                 {[analysis,history].map(t=>t&&<Link className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-brand-700 dark:hover:text-brand-400" href={t.href} prefetch={false} key={t.href}>{t.label}<span className="sr-only">：{topic.title}</span></Link>)}</span>
         </p>}

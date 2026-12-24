@@ -1,3 +1,4 @@
+import {AppliedConditions} from './AppliedConditions';
 import {FilterPicker} from './FilterPicker';
 import type {FilterPickerMode} from './FilterPickerInput';
 import {reportStyle as ui} from '@/lib/report-styles';
@@ -95,14 +96,13 @@ export function ReportFilters({
     // One list of everything applied, the search and default order included, in the same words wherever it is shown.
     const query=first(search.q)?.trim();
     const applied=[...(hasExtras&&query?[`搜尋「${query}」`]:[]),
-        ...(mode==='videos'&&(!first(search.column)||first(search.column)==='publishedAt')?['依發布時間由新到舊']:[]),...conditions];
+        ...(mode==='videos'&&(!first(search.column)||first(search.column)==='publishedAt')?['依發布時間由新到舊']:[]),...conditions,
+        // The pickers beside this line name the chosen categories.
+        ...(hasExtras?TAXONOMY:[]).flatMap(([key,label])=>{const ids=[search[key]].flat().join(',').split(',').filter(Boolean);return ids.length?[`${label==='排除'?'排除分類':label==='同時符合'?'同時符合分類':label} ${ids.length} 項`]:[];}),
+        ...(hasExtras&&selectedLimit!=='50'?[`顯示 ${selectedLimit} 筆`]:[])];
     return <>
-    {compactQuery ? <details key={formKey} className="group/query my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
-            <span className="shrink-0 font-semibold">已套用</span>
-            <span className="min-w-0 flex-1 wrap-anywhere">{applied.join(' · ')}</span>
-            <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open/query:hidden">修改條件 ▾</span><span className="hidden group-open/query:inline">收合條件 ▴</span></span>
-        </summary>{form}
+    {compactQuery ? <details key={formKey} className="group/applied my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
+        <AppliedConditions>{applied.join(' · ')}</AppliedConditions>{form}
     </details> : form}
     {collection && <p className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400" role="status">
         <strong className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">

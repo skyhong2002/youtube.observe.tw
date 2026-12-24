@@ -29,7 +29,7 @@ export function liveConditions(search:Search,asOf?:string) {
     const applied=Number(Boolean(query))+Number(Boolean(hours))+(custom?TAXONOMY.filter(([key])=>present(search[key])).length:Number(preset!=='全部頻道'));
     return {
         full:[query,scope,start].filter(Boolean).join(' · '),
-        short:query||hours||custom ? '已套用 '+applied+' 項' : preset,
+        short:query||hours||custom ? applied+' 項' : preset,
         // A lone preset is already named on the button; anything else needs its own line on phones.
         detailed:Boolean(query||hours||custom),
     };
@@ -51,7 +51,7 @@ export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search
         <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
             {listed ? <CurrentLiveMenu key={'menu'+formKey} tabs={tabs} observed={{stamp:meta.updatedAt,requestedAt:meta.requestedAt}}/> : <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>}
             <LiveDisclosure key={formKey} side="end" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
-                <span className="block text-xs text-zinc-600 lg:hidden dark:text-zinc-400">篩選條件</span>
+                <span className="block text-xs text-zinc-600 lg:hidden dark:text-zinc-400">已套用條件</span>
                 <span className="hidden shrink-0 font-semibold lg:inline">已套用</span>
                 <span className="block truncate font-semibold text-zinc-900 lg:hidden dark:text-zinc-100">{conditions.short}</span>
                 <span className="hidden [overflow-wrap:anywhere] lg:inline">{conditions.full}{lead && '（'+lead+'）'}</span>

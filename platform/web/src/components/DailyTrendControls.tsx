@@ -3,6 +3,7 @@ import type {ReportMeta, Search} from '@/lib/api';
 import {periodModel} from '@/lib/live-period-fields';
 import {safeReportHref, type ReportData} from '@/lib/report-contract';
 import {reportStyle as ui} from '@/lib/report-styles';
+import {AppliedConditions} from './AppliedConditions';
 import {ExpandedFilters,filterDates} from './ExpandedFilters';
 import {LivePeriodFields} from './LivePeriodFields';
 import {ReportFilterForm} from './ReportFilterForm';
@@ -52,18 +53,15 @@ export function DailyTrendControls({path, rows, filters, search, coverage}: {
     const shortcuts = rows.find(row => row.label === '期間')?.items;
     const {from,to} = coverage;
     const range = typeof from==='string' && typeof to==='string' ? from+' 至 '+to : period.description;
-    const dates = period.mode==='year' ? '年初至結束日 · '+range : period.description;
+    const dates = period.mode==='year' ? '年初至結束日 · '+range
+        : range.split(' 至 ').every(date=>period.description.includes(date)) ? period.description : range+' · '+period.description;
     const active = switches.map(row => row.items.find(item => item.active)?.label).filter(Boolean);
     const endLabel = end.options.find(item => item.value === end.value)?.label;
-    return <details key={JSON.stringify([path, search])} className="group mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
-            <span className="shrink-0 font-semibold">已套用</span>
-            <span className="min-w-0 flex-1 leading-relaxed text-zinc-600 dark:text-zinc-300">
-                <span className="block font-medium tabular-nums text-zinc-900 dark:text-zinc-100">{filterDates(dates)}</span>
-                {[...active, endLabel && (from && from===to ? '單日圖表含當日' : '圖表' + endLabel.replace('（預設）', '') + '結束日')].filter(Boolean).join(' · ')}
-            </span>
-            <span className="shrink-0 text-brand-700 dark:text-brand-300"><span className="group-open:hidden">修改條件 ▾</span><span className="hidden group-open:inline">收合條件 ▴</span></span>
-        </summary>
+    return <details key={JSON.stringify([path, search])} className="group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+        <AppliedConditions>
+            <span className="block font-medium tabular-nums">{filterDates(dates)}</span>
+            {[...active, endLabel && (from && from===to ? '單日圖表含當日' : '圖表' + endLabel.replace('（預設）', '') + '結束日')].filter(Boolean).join(' · ')}
+        </AppliedConditions>
         <ReportFilterForm path={path} alignEnd>
             {Object.entries(search).filter(([key]) => key !== 'offset' && key !== 'today' && !period.keys.includes(key) && !choices.some(choice=>choice?.key===key))
                 .flatMap(([key, value]) => [value].flat().map((v, i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
