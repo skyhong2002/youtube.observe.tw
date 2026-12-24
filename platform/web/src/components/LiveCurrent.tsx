@@ -172,7 +172,7 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
         <td>{row.tags.length ? <span className={'line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] '+quiet} title={row.tags.map(tag=>tag.name).join('、')}><Tags row={row} className="hover:underline"/></span> : <small className={quiet}><Tags row={row} className="hover:underline"/></small>}</td>
         <td><small><time dateTime={start??undefined} title={dateTime(start)}>{shortDateTime(start)}</time>{!row.startedAt&&row.publishedAt&&<span className={'block '+quiet}>發布時間</span>}</small></td>
         <td className="number"><small className={quiet}>{count(row.allTimePeak)}</small>
-            {summaryPeakLower(row)&&<span className="sr-only">，另次更新，低於日峰值</span>}</td>
+            {summaryPeakLower(row)&&<small className={'block '+quiet} title="摘要另行更新，低於觀測日峰值；比較同一天請用觀測日峰值">另次更新<span className="sr-only">，低於日峰值</span></small>}</td>
     </>;
 }
 

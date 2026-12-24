@@ -12,7 +12,7 @@ describe.skipIf(!url)('live aggregate parity on MariaDB',()=>{
  const[r]=await db.execute<mysql.ResultSetHeader>('INSERT INTO urt_show_live_tag_date(ctime,mtime,the_date,tagid,tag_or,tag_not,hour_result)VALUES(?,?,?,?,?,?,?)',[stamp,stamp,'2024-03-11',String(uid),'','',JSON.stringify({'17':{views:300,count:8},'18':{views:0,videos:0}})]);cachePk=r.insertId;
  });
  afterAll(async()=>{await app.close();if(db){await clear();await db.end();}});
- it('channels preserve stored row aggregation and rank by total rather than single peak or source sample',async()=>{const r=await app.inject('/api/v1/live/channels?tagid=986901&from=2024-03-11&to=2024-03-12');expect(r.statusCode).toBe(200);const rows=r.json().data.rows;expect(rows.map((r:any)=>r.total)).toEqual([100,80]);expect(rows[0]).toMatchObject({observations:3,peak:70,peakDate:'2024-03-11'});expect(rows[0].peakVideo.href).toBe('/videos/'+ids[0]);expect(r.json().meta.coverage.source).toBe('stored-log-row-peaks');});
+ it('channels preserve stored row aggregation and rank by total rather than single peak or source sample',async()=>{const r=await app.inject('/api/v1/live/channels?tagid=986901&from=2024-03-11&to=2024-03-12');expect(r.statusCode).toBe(200);const rows=r.json().data.rows;expect(rows.map((r:any)=>r.total)).toEqual([100,80]);expect(rows.map((r:any)=>r.otherTags)).toEqual([1,1]);expect(rows.every((r:any)=>r.tags!=='')).toBe(true);expect(rows[0]).toMatchObject({observations:3,peak:70,peakDate:'2024-03-11'});expect(rows[0].peakVideo.href).toBe('/videos/'+ids[0]);expect(r.json().meta.coverage.source).toBe('stored-log-row-peaks');});
  it('channel peaks break ties by latest date then source row without dropping duplicate observations',async()=>{
   const added:number[]=[];
   try{

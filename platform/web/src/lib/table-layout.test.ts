@@ -189,7 +189,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12<.*5 → 9 人 · 2 筆/s);
  // The separate summary peak keeps its column and says in place when it trails the day's peak.
  const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
- assert.match(lower(12),/>12<\/small><span class="sr-only">.*另次更新，低於日峰值<\/span><\/td>/);
+ assert.match(lower(12),/>12<\/small><small[^>]*>另次更新<span class="sr-only">，低於日峰值<\/span><\/small><\/td>/);
  for(const value of [null,20,30])assert.doesNotMatch(lower(value),/低於日峰值/);
  bodyRows(html).forEach(row=>assertVideoIdentityRow(row,liveVideoName,liveThumb));
 });

@@ -896,5 +896,8 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 
 /* The election chart keeps its place under the site header while the six readings scroll past it. */
 @media (width < 64rem) and (min-height: 700px) {
-  .mayor-chart { position: sticky; top: 3.75rem; z-index: 5; background: var(--panel); }
+  /* Only once the lines are drawn: without scripts, or while they load, an empty frame would hold the space. */
+  .mayor-chart[data-drawn] { position: sticky; top: 3.75rem; z-index: 5; background: var(--panel); }
+  /* Keyboard focus moving back up must stop below the header and the chart. */
+  .mayor-chart[data-drawn] ~ * :focus-visible { scroll-margin-top: calc(3.75rem + clamp(12rem, 30svh, 19rem) + 1rem); }
 }

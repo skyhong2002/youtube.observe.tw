@@ -1342,6 +1342,7 @@ The machine-readable spec is authoritative for complete constraints. Additive fi
 | `live[].startedAt` | string \| null | yes | UTC ISO 8601 instant ending in Z, e.g. 2026-10-11T16:00:00.000Z. |
 | `live[].trend` | array | yes |  |
 | `live[].tags` | array | yes |  |
+| `live[].otherTags` | integer | no |  |
 | `events` | array | yes |  |
 | `events[]` | object | no | AI topic presentation; inspect evidence and unresolvedReferences. |
 | `aiDate` | string \| null | yes |  |

@@ -62,7 +62,9 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {AppRouterContext} from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import {menuShift} from '../components/LiveDisclosure';
 import {LiveCurrent,peakDate,sampleGap} from '../components/LiveCurrent';
-import {CurrentLiveMenu} from '../components/LiveReportMenu';
+import {agedTabs} from '../components/LiveReportMenu';
+import {FetchedAt} from '../components/RefreshControl';
+import {observationAge} from '../components/ObservationAge';
 import type {LiveRow} from './api';
 
 const live:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
@@ -210,7 +212,7 @@ test('an empty scoped page offers the checked count of all channels and keeps th
 test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{
  const html=current([live],{total:52});
  assert.match(html,/列出 1 場.*最後在線、當日取樣與每日紀錄.*來自另一份直播摘要/s);
- assert.match(html,/>400<\/b><small.*>310<\/small><span class="sr-only">.*低於日峰值/s);
+ assert.match(html,/>400<\/b><small.*>310<\/small><small[^>]*>另次更新<.*低於日峰值/s);
  assert.match(phone(html),/低於觀測日峰值/);
  for(const allTimePeak of [400,500,null])assert.doesNotMatch(current([{...live,allTimePeak}]),/低於觀測日峰值/);
 });
@@ -223,13 +225,15 @@ test('categories outside the live short list are said to exist, and a change fro
  assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/算到 18:00|Infinity|NaN/);
 });
 
-test('an expired list is called the last observation and says when it was last checked; a fresh one is not',()=>{
+test('a list an hour past its own fetch is called the last observation and says when it was fetched',()=>{
+ // The API only lists the hour before it is asked, so age comes from the reader's clock, never from the reply itself.
+ const stamp='2026-10-11T10:00:00Z',requestedAt='2026-10-11T10:01:00Z',at=(time:string)=>observationAge(stamp,Date.parse(time));
+ assert.equal(at(requestedAt),null);assert.equal(at('2026-10-11T10:59:59Z'),null);assert.equal(at('2026-10-11T12:30:00Z'),'2 小時前');
  const tabs=[{href:'/live/current',label:'最新觀測排行',current:true},{href:'/live/upcoming',label:'直播預告'}];
- const menu=(requestedAt:string)=>renderToStaticMarkup(createElement(CurrentLiveMenu,{tabs,observed:{stamp:'2026-10-11T10:00:00Z',requestedAt}}));
- assert.match(menu('2026-10-11T10:05:00Z'),/最新觀測排行/);assert.doesNotMatch(menu('2026-10-11T10:05:00Z'),/最後一次觀測/);
- assert.match(menu('2026-10-14T10:05:00Z'),/最後一次觀測/);assert.doesNotMatch(menu('2026-10-14T10:05:00Z'),/最新觀測排行/);
- const refresh=(requestedAt:string)=>current([live],{updatedAt:'2026-10-11T10:00:00Z',asOf:requestedAt});
- assert.match(refresh('2026-10-14T10:05:00Z'),/上次檢查 10\/14 18:05，沒有更新的觀測/);
- assert.doesNotMatch(refresh('2026-10-11T10:05:00Z'),/上次檢查/);
- assert.doesNotMatch(current([],{asOf:'2026-10-14T10:05:00Z'}),/上次檢查/);
+ assert.deepEqual(agedTabs(tabs,null),tabs);
+ assert.deepEqual(agedTabs(tabs,'2 小時前').map(tab=>[tab.label,tab.href]),[['最後一次觀測','/live/current'],['直播預告','/live/upcoming']]);
+ const fetched=(age:string|null)=>renderToStaticMarkup(createElement(FetchedAt,{age,requestedAt}));
+ assert.match(fetched('2 小時前'),/本頁資料取得於 10\/11 18:01，之後未再更新/);assert.equal(fetched(null),'');
+ // The server and the first client render use the reply's own time, so neither can disagree or expire early.
+ const html=current([live],{updatedAt:stamp,asOf:requestedAt});assert.doesNotMatch(html,/本頁資料取得於/);
 });

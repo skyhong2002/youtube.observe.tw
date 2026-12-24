@@ -24,7 +24,7 @@ export function CodeBadge({code,color}:{code:string;color:string}){
  * the six values sit directly under it: date, lines and values share one phone screen.
  * Values render on the server; the chart, dates and highlight need JS. */
 export function MayorTrend({series,dates,coverage,view,unit,label}:{series:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;label:string}){
- const [day,setDay]=useState<string>(),[against,setAgainst]=useState(''),[focused,setFocused]=useState<string|null>(null),[full,setFull]=useState(false),[failed,setFailed]=useState(false);
+ const [day,setDay]=useState<string>(),[against,setAgainst]=useState(''),[focused,setFocused]=useState<string|null>(null),[full,setFull]=useState(false),[failed,setFailed]=useState(false),[drawn,setDrawn]=useState(false);
  // Choices are kept by date and name, so another city or period falls back instead of pointing at the wrong row.
  const picked=day?dates.indexOf(day):-1,selected=picked>=0?picked:Math.max(0,latestIndex(series,view));
  const automatic=baselineIndex(dates,selected),baseline=baselineIndex(dates,selected,against),chosen=dates.includes(against)?against:'',focus=series.some(s=>s.name===focused)?focused:null;
@@ -49,7 +49,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
    chart=echarts.init(ref.current,undefined,{renderer:'svg'});
    // Touch taps pick a date and the table answers; a floating box would only cover the lines.
    const hover=window.matchMedia('(hover: hover)').matches;
-   draw.current=()=>chart?.setOption(latest.current.option(ref.current?.clientWidth??0,hover),true);draw.current();
+   draw.current=()=>chart?.setOption(latest.current.option(ref.current?.clientWidth??0,hover),true);draw.current();setDrawn(true);
    chart.getZr().on('click',event=>{
     const at=chart?.convertFromPixel({xAxisIndex:0},event.offsetX),days=latest.current.dates;
     if(typeof at==='number'&&Number.isFinite(at))setDay(days[Math.max(0,Math.min(days.length-1,Math.round(at)))]);
@@ -90,7 +90,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      {missing&&<span className="block text-amber-900 dark:text-amber-200">{raw?'這一天沒有觀測值。':'這一天缺少部分人選的數值，無法計算占比。'}</span>}</p>
    </div>
    {failed?<p className="py-8 text-center text-sm text-zinc-500 lg:col-start-1 lg:row-span-2 lg:row-start-1">圖表載入失敗，請參考選定日讀值。</p>
-    :<div className="mayor-chart min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+    :<div data-drawn={drawn||undefined} className="mayor-chart min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
     {/* Follows the readings down the page, below the site header, so lines and values stay together.
         On phones the whole block sticks (globals.css), only on screens tall enough to show both. */}
     <div className="lg:sticky lg:top-20">

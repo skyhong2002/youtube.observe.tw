@@ -43,9 +43,9 @@ function subscribe(resize:()=>void) {
  * `inline` shares one row with the filters: the caller supplies the row and its spacing. */
 /** Once the listed observations are an hour old, the current report is no longer called the latest. */
 export function CurrentLiveMenu({tabs,observed}: {tabs:Tab[];observed:ObservationTime}) {
-    const age=useObservationAge(observed);
-    return <LiveReportMenu inline tabs={age?tabs.map(tab=>tab.current?{...tab,label:'最後一次觀測'}:tab):tabs}/>;
+    return <LiveReportMenu inline tabs={agedTabs(tabs,useObservationAge(observed))}/>;
 }
+export const agedTabs=(tabs:Tab[],age:string|null)=>age?tabs.map(tab=>tab.current?{...tab,label:'最後一次觀測'}:tab):tabs;
 export function LiveReportMenu({tabs,inline=false}: {tabs:Tab[];inline?:boolean}) {
     const wide=useSyncExternalStore(subscribe,()=>desktop().matches,()=>false);
     const summary=useRef<HTMLElement>(null);
