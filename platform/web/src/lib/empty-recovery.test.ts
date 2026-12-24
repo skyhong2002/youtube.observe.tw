@@ -7,6 +7,12 @@ import type {ReportData} from "./report-contract";
 import type {ReadApi} from "../components/people/observation-recovery";
 import {checkedSiblings,otherComparison,otherLiveTrend,relaxedCounts} from "./report-recovery";
 import {mayorDay} from "../components/mayor-dates";
+/** Reads for the page's own periods, apart from the two checks of other reports streamed below an empty one. */
+const elsewhere=(url:string|URL)=>/\/api\/v1\/(?:ai\/days|live\/days|videos|tags\/videos)(?:\?|$)/.test(String(url));
+function ownReads(calls:(string|URL)[],pages=1){
+    assert.ok(calls.filter(elsewhere).length<=2*pages);
+    return calls.filter(url=>!elsewhere(url)).length;
+}
 
 const load=createRequire(import.meta.url);
 const hook=registerHooks({
@@ -135,7 +141,7 @@ test("an empty comparison switches to the verified date nearest the query and se
 test("a fully checked comparison miss states the span once and offers no guess",async t=>{
     const calls=serve(t,(_,q)=>({data:comparison(q.get("from")??period.from,q.get("to")??period.to)}));
     const html=await page("/tags/compare");
-    assert.equal(calls.length,2);
+    assert.equal(ownReads(calls),2);
     assert.match(html,/已核對 2026-09-05 至 2026-10-11，2 組 × 37 天，七日趨勢有值 0 筆。.*可在上方改查其他日期/s);
     assert.doesNotMatch(html,/試查|重新查詢/);
 });

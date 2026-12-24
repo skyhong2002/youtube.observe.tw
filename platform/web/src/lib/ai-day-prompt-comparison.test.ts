@@ -54,7 +54,7 @@ test("the reported day: two stored channels, one over the threshold, none select
         [[1,2,true,"unselected"],[2,1,false,"unselected"]]);
     // The local fixture: neither summary was produced by the system, so both stop at the same condition.
     const html=view({sourceChecks:checked([rejected(1,"producer",["period","data_type"]),rejected(2,"producer",["period","data_type"])])});
-    assert.match(words(html.split("<table")[0]!),/^與同日議題逐頻道對照本議題採用 2 個頻道、2 支影片。本次預覽納入 0 個頻道。2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。$/);
+    assert.match(words(html.split("<table")[0]!),/^與同日議題逐頻道對照本議題採用 2 個頻道、2 支影片。這頁是依目前資料另外重選來源的預覽，納入 0 個頻道，不影響已發布的議題。2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。$/);
     const cells=[...html.matchAll(/data-label="本次預覽">(.*?)<\/td>/g)].map(m=>words(m[1]!));
     const plain="未納入 · 摘要來源不是本站自動產生（1 筆單日摘要都不是）";
     const reason=plain+"查證條件與原始代碼條件：產生者（producer，欄位 user_token）要求：系統（CLI）產生實際：1 筆單日摘要都不是系統產生已通過：摘要日期、摘要類型。後續條件未檢查。";

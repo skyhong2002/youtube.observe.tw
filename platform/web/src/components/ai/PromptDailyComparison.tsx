@@ -118,7 +118,7 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
     const below=all&&daily.lineage?.state!=="immutable-snapshot"&&channels.some(c=>c.daily&&c.daily.qualified!==true);
     return <section className={ui.panel} aria-labelledby="prompt-comparison">
         <h2 className="text-base font-semibold" id="prompt-comparison">與同日議題逐頻道對照</h2>
-        <p className="mt-1 text-sm leading-relaxed tabular-nums"><AdoptedSources daily={daily}/>本次預覽納入 {count(media.length)} 個頻道。</p>
+        <p className="mt-1 text-sm leading-relaxed tabular-nums"><AdoptedSources daily={daily}/>這頁是依目前資料另外重選來源的預覽，納入 {count(media.length)} 個頻道，不影響已發布的議題。</p>
         <div className={"mt-2 space-y-1 text-sm leading-relaxed "+muted}>
             {below&&<p>2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。</p>}
             {daily.lineage?.state==="snapshot-unavailable"&&<p>生成時的來源快照無法讀取。</p>}

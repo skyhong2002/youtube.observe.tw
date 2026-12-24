@@ -10,7 +10,7 @@ import {filterOptionsMatch, type FilterOptions} from '../../../shared/filter-opt
 import {familyTabs} from '@/lib/report-navigation';
 import {ObservationValue} from './ObservationValue';
 import {ReportTable} from './ReportTable';
-import {CandidateDates, candidateReport, emptyGroupRanking, liveTrend, reportGap} from './ReportGaps';
+import {CandidateDates, candidateReport, emptyGroupRanking, liveTrend, reportGap, Elsewhere, mayorElsewhere } from './ReportGaps';
 import {ReportWordCloud} from './ReportWordCloud';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {LiveDayControls, liveCalendar} from './LiveDayControls';
@@ -555,6 +555,7 @@ export async function ExpandedReport({
                     <ReportWordCloud words={data.words} />
                 </>
             ) : null}
+            {cityRange && !cityRange.evidence ? <section className="my-4 text-sm leading-relaxed"><Elsewhere items={mayorElsewhere}/></section> : null}
             {mayorCity && data.series?.length ? <MayorShare part="candidates" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} /> : null}
             {comparison && <LiveComparisonGuide data={data} />}
             {termTrend && data.series?.[0]?.points.length ? <p className={ui.note}>

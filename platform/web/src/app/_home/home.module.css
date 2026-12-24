@@ -388,8 +388,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px 48px;
-  margin-bottom: 16px;
+  gap: 4px 48px;
+  margin-bottom: 10px;
 }
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) {
   aspect-ratio: auto;
@@ -404,7 +404,7 @@
   column-gap: 14px;
   text-align: left;
   --u: 1px;
-  --logo: 88;
+  --logo: 56;
 }
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) h1 { grid-row: 1 / 4; }
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .editionScope { display: inline; }

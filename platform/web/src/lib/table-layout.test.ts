@@ -186,7 +186,7 @@ test('live phone cards expose their original rank, and desktop attribution and m
  const trend=render(liveList({rows:[{...live,trend:[{time:'2026-10-20T21:00:00Z',value:5},{time:'2026-10-20T23:12:00Z',value:9}]}]}));
  assert.match(trend,/<polyline points=/);
  assert.match(trend,/title="台北時間 05:00–07:12 共 2 筆取樣：5 → 9 人"/);
- assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12 · 2 筆/s);
+ assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12<.*2 筆取樣，不含最後觀測/s);
  // The separate summary peak keeps its column and says in place when it trails the day's peak.
  const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
  assert.match(lower(12),/>12<\/span><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);

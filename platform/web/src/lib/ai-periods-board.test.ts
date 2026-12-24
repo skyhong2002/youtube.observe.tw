@@ -1,7 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
 import {aiPeriodsTitle,periodMonths,periodStats,periodTopics,rangeDays,recentMonths} from './ai-periods-board';
-test('period rows show the Laravel period-table values, also for raw-only daily topics',()=>{
+test('period rows take video and keyword counts from stored summaries only',()=>{
  const topics=periodTopics([
   {date:'2026-10-15',event:{value:'甲',href:'/ai/days/5551/events?event=%E7%94%B2'},channels:6,videos:122,keywordCount:944,topPerson:'沈伯洋',topPersonCount:6,topKeyword:'士林夜市',topKeywordCount:6,metricSource:'已儲存彙整統計',sourceId:5551,dataType:'oneday',
    legacyMediaCount:6,legacyVideoCount:122,legacyKeywordCount:944,legacyTopPerson:'沈伯洋',legacyTopPersonCount:6,legacyTopKeyword:'士林夜市',legacyTopKeywordCount:6},
@@ -11,7 +11,7 @@ test('period rows show the Laravel period-table values, also for raw-only daily 
  ]);
  assert.deepEqual(topics,[
   {date:'2026-10-15',event:'甲',href:'/ai/days/5551/events?event=%E7%94%B2',channels:6,videos:122,keywordCount:944,topPerson:'沈伯洋',topPersonCount:6,topKeyword:'士林夜市',topKeywordCount:6,stored:true},
-  {date:'2026-10-17',event:'乙',href:null,channels:6,videos:14,keywordCount:0,topPerson:'',topPersonCount:0,topKeyword:'',topKeywordCount:0,stored:false},
+  {date:'2026-10-17',event:'乙',href:null,channels:6,videos:null,keywordCount:null,topPerson:'',topPersonCount:0,topKeyword:'',topKeywordCount:0,stored:false},
  ]);
  assert.deepEqual(periodStats(topics),{dates:2,stored:1});
 });

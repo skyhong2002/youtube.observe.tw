@@ -4,6 +4,12 @@ import {createRequire,registerHooks} from "node:module";
 import {renderToStaticMarkup} from "react-dom/server";
 import type {ReportData} from "./report-contract";
 import {preferredRanking} from "./report-recovery";
+/** Reads for the page's own periods, apart from the two checks of other reports streamed below an empty one. */
+const elsewhere=(url:string|URL)=>/\/api\/v1\/(?:ai\/days|live\/days|videos|tags\/videos)(?:\?|$)/.test(String(url));
+function ownReads(calls:(string|URL)[],pages=1){
+    assert.ok(calls.filter(elsewhere).length<=2*pages);
+    return calls.filter(url=>!elsewhere(url)).length;
+}
 
 // Select the server entry of the Next marker for these server components only.
 // Keep React's ordinary entry so the test can render the returned JSX to HTML.
@@ -645,7 +651,7 @@ test("a prior group interval needs every group and every day to establish emptin
     const partial=await render("/groups/partial/trends");
     assert.match(partial,/2026-09-12 至 2026-10-11 回傳 58 筆，日期或序列不完整，無法確認整段是否有值。.*重新查詢群組趨勢/s);
     assert.doesNotMatch(partial,/七日趨勢有值 0 筆|2026-08-13/);
-    assert.equal(calls.length,4);
+    assert.equal(ownReads(calls,2),4);
 });
 
 test("a timeout cannot establish a missing ranking or an unchecked earlier window",async t=>{
@@ -681,7 +687,7 @@ test("a complete negative city check counts points and a same-date person anchor
     const person=await render("/mayor/cities/taipei/people/test/days/2026-10-11");
     assert.match(person,/已核對 2026-10-05 至 2026-10-11.*0 \/ 28 筆.*已核對人物預設日 2026-10-11，共 4 筆明細。與本頁同日，未另查其他單日報表。/s);
     assert.doesNotMatch(person,/有單日觀測|有七日觀測/);
-    assert.equal(calls.length,4);
+    assert.equal(ownReads(calls),4);
 });
 
 test("only a complete empty group ranking offers a new unchecked range",async t=>{
@@ -697,7 +703,7 @@ test("only a complete empty group ranking offers a new unchecked range",async t=
     const partial=await render("/groups/partial/ranking");
     assert.match(partial,/回傳 1 \/ 2 組，無法確認整段是否有值。.*重新查詢群組排行/s);
     assert.doesNotMatch(partial,/排行有值 0 組|2026-08-13/);
-    assert.equal(calls.length,4);
+    assert.equal(ownReads(calls,2),4);
 });
 
 test("live calendar stays on the day report and drops only the old period and page",async t=>{

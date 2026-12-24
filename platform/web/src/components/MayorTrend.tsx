@@ -80,6 +80,11 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      </label>
      <button type="button" className={step} aria-label="選定後一日" disabled={selected===dates.length-1} onClick={()=>setDay(dates[selected+1])}>›</button>
     </div>
+    <label className={ui.label+' grid! grid-cols-[2.625rem_1fr] items-center'}>比較日
+     <select className={picker} value={chosen} onChange={event=>setAgainst(event.target.value)}>
+      <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
+     </select>
+    </label>
     <p role="status" className="text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]}</strong>{from&&`（合計 ${from} 起 7 天）`} · {coverageLabel(here)}
      {ties&&<span className="sr-only">選定日同值人選代號 {ties}。</span>}
      {missing&&<span className="block text-amber-900 dark:text-amber-200">{raw?'這一天沒有觀測值。':'這一天缺少部分人選的數值，無法計算占比。'}</span>}</p>
@@ -99,20 +104,21 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
       <span className="flex items-start gap-1"><CodeBadge code={row.code} color={row.color}/><span className="sr-only">{row.code} </span><span className={'min-w-0 [overflow-wrap:anywhere] '+(focus===row.name?'font-semibold underline underline-offset-4':'')}>{row.name}</span></span>
       <span className="flex flex-wrap items-baseline gap-x-1.5"><strong className="text-sm font-semibold">{raw?count(row.raw):percent(row.share)}</strong><span className="text-zinc-600 dark:text-zinc-300">（{raw?percent(row.share):count(row.raw)}）</span></span>
       {baseline!==null&&<span className="block text-zinc-600 dark:text-zinc-300">較 {dates[baseline]!.slice(5)} <span className="font-medium text-zinc-900 dark:text-zinc-100">{changeText(row.change,view)}</span></span>}
+      {row.peak&&<span className="block text-zinc-600 dark:text-zinc-300">最高 {raw?compact(row.peak.value):percent(row.peak.value)}（{row.peak.days.length>1&&'首次 '}{dates[row.peak.index]!.slice(5)}）</span>}
      </button>)}</div>
    </div>
    <div className="@container min-w-0 space-y-2 max-lg:mt-2 lg:col-start-2">
-    <label className={ui.label+' grid! grid-cols-[2.625rem_1fr] items-center'}>比較日
-     <select className={picker} value={chosen} onChange={event=>setAgainst(event.target.value)}>
-      <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
-     </select>
-    </label>
     {baseline!==null&&<p className="lg:hidden text-xs leading-5 text-zinc-600 dark:text-zinc-300">{!chosen&&'自動比較 7 天前，未滿 7 天則取期初。'}變化＝{dates[selected]} − {dates[baseline]}{limits.length>0&&<span className="text-amber-900 dark:text-amber-200">。{limits.join('；')}</span>}。</p>}
-    <div className="overflow-x-auto">
+    <details className="text-sm lg:hidden"><summary className="min-h-11 cursor-pointer py-2.5">跳到各人本期最高日</summary>
+     <div className="grid grid-cols-2 gap-1">{rows.map(row=>row.peak&&<button type="button" key={row.name} className={ui.button+' justify-between gap-1 px-2 text-xs tabular-nums'} onClick={()=>setDay(dates[nextPeakDay(row.peak!,selected)])}
+      aria-label={`${row.name}本期最高，跳到 ${dates[nextPeakDay(row.peak,selected)]}`}><span className="min-w-0 text-left [overflow-wrap:anywhere]">{row.code} {row.name}</span><span className="shrink-0">{dates[nextPeakDay(row.peak,selected)]!.slice(5)}</span></button>)}</div>
+     <p className="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-300">A、B 等是圖上代號，不是候選人號次。</p>
+    </details>
+    <div className="overflow-x-auto max-lg:hidden">
     <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 @max-[22rem]:[&_td]:px-0.5 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
-     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100"><span className="max-lg:hidden">{dates[selected]} 讀值與變化。</span><span className="lg:hidden">本期最高。</span></strong><span className="max-lg:hidden">{tieNote}</span> 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
-     <thead><tr><th scope="col">人物</th><th scope="col" className="text-right max-lg:hidden">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
-      <th scope="col" className="text-right max-lg:hidden">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
+     <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>{tieNote} 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。</caption>
+     <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
+      <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>
      <tbody>{rows.map(row=><tr key={row.name}>
       <th scope="row" className="min-w-20 whitespace-normal align-middle text-sm text-zinc-900 dark:text-zinc-100">
@@ -120,11 +126,11 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
         className={'flex min-h-11 w-full items-center gap-1 rounded px-0.5 text-left [overflow-wrap:anywhere] hover:bg-zinc-100 dark:hover:bg-zinc-800 '+(focus===row.name?'bg-zinc-100 font-semibold underline underline-offset-4 dark:bg-zinc-800':'')}>
         <CodeBadge code={row.code} color={row.color}/><span className="min-w-0">{row.name}</span>
        </button></th>
-      <td className="text-right align-middle max-lg:hidden"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>
+      <td className="text-right align-middle"><strong className="block font-semibold">{raw?count(row.raw):percent(row.share)}</strong>
        <span className="block text-xs text-zinc-600 dark:text-zinc-300">{raw?percent(row.share):count(row.raw)}</span>
        {/* Same scale as the chart axis, so lengths compare the six people without colour. */}
        {row[view]!==null&&<span aria-hidden="true" className="mt-0.5 block h-1 rounded-sm bg-zinc-100 dark:bg-zinc-800"><span className="block h-full rounded-sm bg-zinc-500 dark:bg-zinc-400" style={{width:`${Math.min(100,row[view]!/axis.max*100)}%`}}/></span>}</td>
-      <td className="text-right align-middle max-lg:hidden">{changeText(row.change,view)}</td>
+      <td className="text-right align-middle">{changeText(row.change,view)}</td>
       <td className="text-right align-middle">{row.peak?<button type="button" className="inline-flex min-h-11 flex-col items-end justify-center rounded px-1 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={()=>setDay(dates[nextPeakDay(row.peak!,selected)])}
        aria-label={`${row.name}本期最高 ${raw?count(row.peak.value):percent(row.peak.value)}${coverageTag(coverage[row.peak.index])}${row.peak.days.length>1?`，共 ${row.peak.days.length} 日達到，首次 ${dates[row.peak.index]}`:''}，跳到 ${dates[nextPeakDay(row.peak,selected)]}`}>
        <span>{raw?compact(row.peak.value):percent(row.peak.value)}</span><span className="text-xs text-brand-700 underline underline-offset-2 dark:text-brand-400">{row.peak.days.length>1&&'首次 '}{dates[row.peak.index]!.slice(5)}</span>

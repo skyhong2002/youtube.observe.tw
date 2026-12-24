@@ -1,3 +1,4 @@
+import {Suspense} from "react";
 import Link from "next/link";
 import {cityWindow,mayorDay} from "./mayor-dates";
 import {api, type ReportMeta, type Search} from "@/lib/api";
@@ -97,6 +98,19 @@ function ChannelRecovery({primary,video}:{primary?:Alternative;video:Alternative
 
 /** The live trends that can stay without a single value for a whole period. */
 export const liveTrend = (path:string) => path==="/live/trends/daily" || /^\/keywords\/[^/]+\/live\/trends$/.test(path);
+/** Reports outside the family that answer nearby questions when the whole family is empty. */
+const dailyTopics:Sibling={label:"每日議題",href:"/ai/days"};
+async function CheckedElsewhere({items}:{items:Sibling[]}) {
+    return <Siblings items={await checkedSiblings(api,items)} dated={false}/>;
+}
+/** Read only after the page's own periods came back empty, and streamed so it never delays them. */
+export const Elsewhere=({items}:{items:Sibling[]})=><Suspense fallback={<Siblings items={items} dated={false}/>}><CheckedElsewhere items={items}/></Suspense>;
+export const mayorElsewhere:Sibling[]=[dailyTopics,{label:"最新影片",href:"/videos"}];
+const groupElsewhere:Sibling[]=[{label:"每日直播排行",href:"/live/days"},dailyTopics];
+const tabSibling=(path:string,search:Search,coverage:ReportMeta["coverage"],tab:string,label:string):Sibling[]=>{
+    const href=familyTabs(path,search,coverage).find(item=>item.label===tab)?.href;
+    return href?[{label,href}]:[];
+};
 const trendSiblings:Record<"live"|"keywords",Record<string,Omit<Sibling,"href">>>={
     live:{"每日直播排行":{label:"每日直播排行"},"最新觀測排行":{label:"最新直播觀測"}},
     keywords:{"影片":{label:"這個關鍵字的影片"},"群組趨勢":{label:"群組趨勢",trend:true}},
@@ -173,7 +187,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 <p className="text-zinc-600 dark:text-zinc-300"><strong className="mr-2 font-medium">不限分類</strong>{scope.note}</p>
                 <RangeAction item={scope} label="不限分類的比較" secondary={Boolean(dates.evidence)}/>
             </div>}
-            {!dates.evidence && !scope?.evidence && <p>可在上方改查其他日期。</p>}
+            {!dates.evidence && !scope?.evidence && <><p>可在上方改查其他日期。</p><Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),dailyTopics]}/></>}
         </section>;
     }
     if (/^\/groups\/[^/]+\/trends$/.test(path) && noTrend) {
@@ -181,6 +195,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         if (other) return <section className={ui.panel+" my-4 space-y-2 text-sm"}>
             <h2 className="text-base font-semibold">所選期間沒有可比較的七日趨勢值</h2>
             <RangeLink item={other} label="群組趨勢"/>
+            {!("evidence" in other && other.evidence) && <Elsewhere items={groupElsewhere}/>}
         </section>;
     }
     if (/^\/groups\/[^/]+\/ranking$/.test(path) && emptyGroupRanking(data)) {
@@ -191,6 +206,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 觀看次數和影片數都缺少紀錄，不能視為零。明細依群組設定排列，順序不代表名次。
             </p>
             {other ? <RangeLink item={other} label="群組排行"/> : <p>可在上方「篩選條件」更改起訖日期後套用。</p>}
+            {!(other && "evidence" in other && other.evidence) && <div className="mt-3"><Elsewhere items={groupElsewhere}/></div>}
         </section>;
     }
     if (!candidateReport(path) || data.rows.length !== data.total || !data.rows.length ||

@@ -5,6 +5,12 @@ import {renderToStaticMarkup} from "react-dom/server";
 import type {ReportData} from "./report-contract";
 import {otherCandidate,otherRanking} from "./report-recovery";
 import {mayorDay} from "../components/mayor-dates";
+/** Reads for the page's own periods, apart from the two checks of other reports streamed below an empty one. */
+const elsewhere=(url:string|URL)=>/\/api\/v1\/(?:ai\/days|live\/days|videos|tags\/videos)(?:\?|$)/.test(String(url));
+function ownReads(calls:(string|URL)[],pages=1){
+    assert.ok(calls.filter(elsewhere).length<=2*pages);
+    return calls.filter(url=>!elsewhere(url)).length;
+}
 
 // Load only the server marker with the react-server condition, as in report-context.
 const hook=registerHooks({
@@ -164,7 +170,7 @@ test("a verified zero in the nearest range stops the search and preserves explic
 test("a misaligned city response cannot establish the absence of observations",async t=>{
     const calls=reads(t,(_,i)=>i===1?city("2026-09-11",30):city("2026-07-18",56,{"2026-07-20":7}));
     const html=await render(cityPath);
-    assert.equal(calls.length,2);
+    assert.equal(ownReads(calls),2);
     assert.match(html,/2026-07-17 至 2026-09-10 未取得完整且相符的結果，無法確認。.*重新查詢/s);
     assert.doesNotMatch(html,/有七日趨勢值|七日趨勢有值 0 筆/);
 });

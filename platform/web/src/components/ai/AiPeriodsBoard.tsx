@@ -28,6 +28,7 @@ const conditionLabel=(key:string)=>AI_DAILY_CONDITIONS.find(([k])=>k===key)?.[1]
 const COLUMNS=["編號","事件","日期","媒體事件數","影片數","關鍵字數","最重要人（次數）","最重要事（次數）"];
 const NUMERIC=new Set([0,3,4,5]);
 const none=<span className="text-zinc-400">—</span>;
+const unsummarised=<span className="text-xs text-zinc-600 dark:text-zinc-400">見議題頁</span>;
 function Top({term,n}:{term:string;n:number|null}){
     return term?<>{term}<span className="ml-1.5 tabular-nums text-zinc-500 dark:text-zinc-400">{count(n)}</span></>:none;
 }
@@ -40,8 +41,8 @@ function Row({topic,index}:{topic:PeriodTopic;index:number}){
         <td className={cell.cell+" min-w-64 "+aiStack.lead}>{topic.href?<Link className={eventLink} href={topic.href} prefetch={reportLinkPrefetch(topic.href)}>{topic.event}</Link>:topic.event}</td>
         <td {...field(2)}><span className="tabular-nums">{topic.date}</span></td>
         <td {...field(3)}>{count(topic.channels)}</td>
-        <td {...field(4)}>{count(topic.videos)}{!topic.stored&&topic.videos!==null&&<span className="ml-1 text-xs text-zinc-600 dark:text-zinc-400">次引用</span>}</td>
-        <td {...field(5)}>{count(topic.keywordCount)}</td>
+        <td {...field(4)}>{topic.stored?count(topic.videos):unsummarised}</td>
+        <td {...field(5)}>{topic.stored?count(topic.keywordCount):unsummarised}</td>
         <td {...field(6,!topic.topPerson)}><Top term={topic.topPerson} n={topic.topPersonCount}/></td>
         <td {...field(7,!topic.topKeyword)}><Top term={topic.topKeyword} n={topic.topKeywordCount}/></td>
     </tr>;
@@ -66,7 +67,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
         <WindowNotice path={path} noun="議題" original={original} coverage={{from,to}} href={original&&pageHref(path,{},{from:original.from,to:original.to})}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:[&>*]:min-w-0">
                 <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:pageHref(path,search,{condition:key==="all"?null:key}),label,current:condition===key}))}/>
                 <SectionTabs label="月份" tabs={periodMonths({from,to,month}).map(m=>({href:pageHref(path,search,{month:m.month,from:null,to:null}),label:m.month,current:m.current}))}/>
             </div>
@@ -78,11 +79,12 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
                 <button className={ui.primary} type="submit">套用期間</button>
             </form>
             {/* Two zero cards and an empty heading say less than the empty state below. */}
-            {data.total!==0&&<><section className="grid grid-cols-2 gap-2 sm:gap-3" aria-label="期間統計">
+            {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{count(stats.dates)} / {count(days)} 天有每日議題。{count(stats.stored)} 個有彙整統計。</p>
+            <section className="hidden grid-cols-2 gap-3 sm:grid" aria-label="期間統計">
                 <Metric label="事件" value={count(data.total)} unit="個" detail={`${count(stats.dates)} / ${count(days)} 天有每日議題`}/>
                 <Metric label="彙整統計" value={count(stats.stored)} unit="個事件" detail={`其餘 ${count(topics.length-stats.stored)} 個只有原始每日議題`}/>
             </section>
-            <h2 className="text-lg font-semibold">期間事件</h2></>}
+            <h2 className="text-lg font-semibold max-sm:sr-only">期間事件</h2></>}
             {topics.length?<TableScroller label="期間事件表格，可左右捲動">
                 <table className={"w-full text-left text-sm sm:min-w-[960px] "+aiStack.table}>
                     <thead className={"bg-(--table-head-bg) text-xs text-zinc-600 dark:text-zinc-400 "+aiStack.head}><tr>
@@ -101,7 +103,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
         <Pagination collection={data} search={search} path={path}/>
         <ReportMethod path={path} meta={meta} notes={[
             "事件依日期由新到舊、同日依每日議題順序排列；事件連到該日的議題分析。",
-            "有彙整統計的事件，媒體事件數、影片數、關鍵字數、最重要人與最重要事取自彙整統計。只有原始每日議題的事件，媒體事件數是議題列出的頻道數，影片數是各頻道媒體事件筆數的加總（事件引用數，不是不重複影片數），關鍵字數為 0，最重要人與最重要事顯示「—」（舊版期間報表顯示「-」與次數 0）。",
+            "有彙整統計的事件，媒體事件數、影片數、關鍵字數、最重要人與最重要事取自彙整統計。只有原始每日議題的事件，媒體事件數是議題列出的頻道數，影片數與關鍵字數沒有彙整統計，請開啟議題頁查看，最重要人與最重要事顯示「—」。舊版期間報表在這兩欄顯示頻道事件筆數與 0，不是影片數。",
             "最重要人排除「無」；最重要事是排除人物名稱後被提及最多的關鍵字，次數為該詞的記錄數。",
             ...(data.notes??[]),
         ]}/>
