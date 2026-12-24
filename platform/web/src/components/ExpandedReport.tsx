@@ -621,7 +621,7 @@ export async function ExpandedReport({
               !data.series?.length ? (
                 data.sections?.some(section => !provenanceSection(section)) ? null
                     : path==="/live/continuous" && data.total===0 ? <LiveEmpty path={path} apiPath={apiPath} search={search} hours={filters.find(filter=>filter.key==="hours")?.value}/>
-                    : <Empty {...(uncachedKeyword ? keywordEmpty : /^\/tags\/\d+\/live\/videos$/.test(path) ? {title:"這個範圍沒有記錄來源峰值的直播",description:"這份排行只列有來源峰值的日誌。每日直播排行也計入有效取樣，可能仍有資料。"} : {description:emptyHint})} />
+                    : <Empty {...(uncachedKeyword ? keywordEmpty : data.total===0 && /^\/tags\/\d+\/live\/videos$/.test(path) ? {title:"這個範圍沒有記錄來源峰值的直播",description:"這份排行只列有來源峰值的日誌。每日直播排行也計入有效取樣，可能仍有資料。"} : {description:emptyHint})} />
             ) : null}
             {data.sections?.filter((section) => provenanceSection(section) && section.rows.length).map((section, index) => (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">

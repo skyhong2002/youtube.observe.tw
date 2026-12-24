@@ -101,7 +101,7 @@ export const liveTrend = (path:string) => path==="/live/trends/daily" || /^\/key
 /** Reports outside the family that answer nearby questions when the whole family is empty. */
 const dailyTopics:Sibling={label:"每日議題",href:"/ai/days"};
 async function CheckedElsewhere({items}:{items:Sibling[]}) {
-    return <Siblings items={await checkedSiblings(api,items)} dated={false}/>;
+    return <Siblings items={await checkedSiblings(api,items)}/>;
 }
 /** Read only after the page's own periods came back empty, within its own deadline. */
 export const Elsewhere=({items}:{items:Sibling[]})=><Held><CheckedElsewhere items={items}/></Held>;
@@ -116,17 +116,21 @@ export function emptyElsewhere(path:string,search:Search,coverage:ReportMeta["co
     if (path==="/live/tags") return [{label:"每日直播排行",href:"/live/days"},{label:"最新直播觀測",href:"/live/current"}];
     const tag=path.match(/^\/tags\/(\d+)\/live\/videos$/)?.[1];
     // The category list needs a recorded source peak; the daily ranking also counts valid samples.
-    if (tag) return [{label:"這個分類的每日直播排行",href:"/live/days"+queryString({tagid:tag,date:typeof coverage.to==="string"?coverage.to:undefined})},...tabSibling(path,search,coverage,"影片","分類影片")];
+    const day=typeof coverage.to==="string"?coverage.to:undefined;
+    if (tag) return [{label:(day?day+" ":"")+"這個分類的每日直播排行",href:"/live/days"+queryString({tagid:tag,date:day})},...tabSibling(path,search,coverage,"影片","分類影片")];
 }
 const trendSiblings:Record<"live"|"keywords",Record<string,Omit<Sibling,"href">>>={
     live:{"每日直播排行":{label:"每日直播排行"},"最新觀測排行":{label:"最新直播觀測"}},
     keywords:{"影片":{label:"這個關鍵字的影片"},"群組趨勢":{label:"群組趨勢",trend:true}},
 };
-function Siblings({items,dated}:{items:Sibling[];dated:boolean}) {
+const carriesDate=(href:string)=>["date","from","to","days"].some(key=>new URL(href,"https://local.invalid").searchParams.has(key));
+function Siblings({items}:{items:Sibling[]}) {
+    // Say which period the checks used from the links themselves: some reports take the date, some cannot.
+    const dated=items.filter(item=>carriesDate(item.href)).length;
     const none=items.filter(item=>item.known===false),open=items.filter(item=>item.known!==false);
     return <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-700">
         <p className="text-zinc-600 dark:text-zinc-300"><strong className="mr-2 font-medium">改看其他報表</strong>
-            {dated?"沿用可帶入的日期查詢。":"依各報表的預設範圍查詢。"}
+            {dated===items.length?"沿用本頁日期查詢。":dated?"可帶入日期的沿用本頁日期，其餘依預設範圍查詢。":"依各報表的預設範圍查詢。"}
             {none.length>0 && `已核對沒有資料：${none.map(item=>item.label).join("、")}。`}</p>
         {open.length>0 && <nav aria-label="改看其他報表" className="flex flex-wrap gap-2">{open.map(item=>
             <Link key={item.href} className={ui.button+" max-w-full flex-wrap gap-x-2"} href={item.href} prefetch={false}>
@@ -175,7 +179,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 </p>
             </div>
             {other && <RangeLink item={other} label="直播趨勢"/>}
-            <Siblings items={siblings} dated={Boolean(search.from || search.to)}/>
+            <Siblings items={siblings}/>
         </section>;
     }
     if (path==="/tags/compare" && noTrend) {
@@ -212,7 +216,8 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums"}>
             <div>
                 <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有七日趨勢值</h2>
-                <p className="mt-1 text-zinc-600 dark:text-zinc-300">{points.length} 個時點都缺少每日紀錄。尚未核對其他期間，缺值不代表零。</p>
+                <p className="mt-1 text-zinc-600 dark:text-zinc-300">{data.rows.length>0 && data.rows.every(row=>row.observedDays===0)
+                    ? `${points.length} 個時點都缺少每日紀錄。` : `${points.length} 個時點的所選度量都沒有可用值，其他欄位見下方明細。`}尚未核對其他期間，缺值不代表零。</p>
             </div>
             <Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),...tabSibling(path,search,coverage,"逐日","分類逐日排行")]}/>
         </section>;

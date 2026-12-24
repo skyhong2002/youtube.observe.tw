@@ -251,8 +251,27 @@ test("an empty upcoming list links to checked live lists and labels the time as 
 test("a category live list without recorded peaks leads to the daily ranking checked for the same day",async t=>{
     const calls=serve(t,path=>path.startsWith("tags/")?{data:base,coverage:{from:"2026-10-11",to:"2026-10-11"}}:{data:{rows:[{}],total:1}});
     const html=await page("/tags/7/live/videos");
-    assert.match(html,/這個範圍沒有記錄來源峰值的直播.*也計入有效取樣.*這個分類的每日直播排行.*已核對有資料/s);
+    assert.match(html,/這個範圍沒有記錄來源峰值的直播.*也計入有效取樣.*可帶入日期的沿用本頁日期.*2026-10-11 這個分類的每日直播排行.*已核對有資料/s);
     assert.ok(html.replaceAll("&amp;","&").includes('href="/live/days?tagid=7&date=2026-10-11"'));
     // Exactly the two reports it links to, one row each, after the page's own read.
     assert.deepEqual(calls.filter(url=>url.searchParams.get("limit")==="1").map(url=>url.pathname),["/api/v1/live/days","/api/v1/tags/7/videos"]);
+});
+
+test("a page past the last one never claims the category has no recorded peaks",async t=>{
+    serve(t,path=>path.startsWith("tags/")?{data:{...base,total:3,offset:50},coverage:{to:"2026-10-11"}}:503);
+    assert.doesNotMatch(await page("/tags/7/live/videos",{offset:"50"}),/沒有記錄來源峰值|<nav aria-label="改看其他報表"/);
+});
+
+test("a category trend tells missing days apart from a metric without usable values",async t=>{
+    const trend=(observedDays:number,views:number|null)=>({data:{...base,total:2,series:[{name:"甲",unit:"平均觀看",points:["2026-10-10","2026-10-11"].map(time=>({time,value:null}))}],
+        columns:[{key:"date",label:"日期"},{key:"views",label:"觀看",kind:"number"},{key:"observedDays",label:"有資料天數",kind:"number"}],
+        rows:["2026-10-10","2026-10-11"].map(date=>({date,views,observedDays,value:null}))}});
+    let reply=trend(0,null);
+    serve(t,path=>path==="tags/7/trends"?reply:503);
+    assert.match(await page("/tags/7/trends"),/2 個時點都缺少每日紀錄/);
+    reply=trend(7,900);
+    const partial=await page("/tags/7/trends");
+    assert.match(partial,/2 個時點的所選度量都沒有可用值，其他欄位見下方明細/);
+    assert.doesNotMatch(partial,/缺少每日紀錄/);
+    assert.match(partial,/<h2[^>]*>觀測資料<\/h2>.*?<table/s);
 });

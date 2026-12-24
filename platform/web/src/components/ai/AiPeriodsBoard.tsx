@@ -60,6 +60,8 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
     search=view.search;
     let data=view.data;
     // The switched period was verified from its first page; list the rest as the default path does.
+    // Past the deadline the shorter list is kept, and may be cached for a revalidation period: it is labelled
+    // as partial and links to the next page, which serves readers better than failing the whole report.
     if(original&&data.rows.length<(data.total??0)){
         let timer:ReturnType<typeof setTimeout>|undefined;
         const full=await Promise.race([withLaterPages(apiPath,search,view),new Promise<null>(resolve=>{timer=setTimeout(resolve,RECOVERY_BUDGET_MS,null);})]);
