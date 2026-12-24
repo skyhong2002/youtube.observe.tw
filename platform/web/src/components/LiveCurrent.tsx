@@ -84,7 +84,7 @@ function Channel({row,className}:{row:LiveRow;className:string}) {
 const Tags=({row,className=''}:{row:LiveRow;className?:string})=>row.tags.length
     ? <>{row.tags.map((tag,index)=><Fragment key={tag.id}>{index>0&&'、'}<Link className={className} href={`/live/current?tagid=${tag.id}`} prefetch={false}>{tag.name}</Link></Fragment>)}</>
     : row.otherTags
-        ? <Link className={className} href={`/channels/${row.channelId}`} prefetch={false}>其他分類 {count(row.otherTags)} 項</Link>
+        ? <Link className={className} href={`/channels/${row.channelId}`} prefetch={false}>其他 {count(row.otherTags)} 項</Link>
         : <>—</>;
 const Fact=({label,children}:{label:string;children:ReactNode})=><div className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-2">
     <dt className="text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="m-0 tabular-nums">{children}</dd>
@@ -138,12 +138,14 @@ function DesktopSamples({row}:{row:LiveRow}) {
     if(!row.trend.length)return <>—</>;
     const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row),single=row.trend.length===1;
     const through=gap&&changeText(start.value,row.currentViewers);
+    // Short enough for the table to fit a 1366px screen; the date joins only when the last count is from another day.
+    const lastClock=row.updatedAt&&(taipeiCalendarDate(row.updatedAt)===taipeiCalendarDate(end.time)?clockTime(row.updatedAt):shortDateTime(row.updatedAt));
     return <>
         <span className="inline-flex items-center justify-end gap-1.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}><Trend row={row} className="h-4 w-8"/>
             <span className="text-base font-medium tabular-nums">{sampleChange(row)??(single?'僅 1 筆':'無法計算')}</span></span>
         <details className="group/samples">
             <summary className={'flex min-h-6 cursor-pointer list-none items-center justify-end gap-1 leading-4 tabular-nums [&::-webkit-details-marker]:hidden '+quiet}>
-                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">{through?`算到最後觀測 ${through}`:'不含最後觀測'}</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
+                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">{through?`至 ${lastClock} ${through}`:'不含最後觀測'}</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">{through&&`（首筆到最後觀測 ${through}）`}，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
             <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{row.trend.length} 筆取樣</span>
                 {gap&&<><span className="block">末筆較最後觀測早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></>}</small>
         </details>

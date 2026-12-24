@@ -134,7 +134,7 @@ test('a sample log that trails the last observation states the gap and never rep
  assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:58:00Z'}),null);
  const html=current([live]),table=html.slice(html.indexOf('<table'));
  assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人；首筆到最後觀測為 −25\.0%。/);
- assert.match(table,/>300<\/strong>.*−12\.5%.*17:55–17:59.*算到最後觀測 −25\.0%.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
+ assert.match(table,/>300<\/strong>.*−12\.5%.*17:55–17:59.*至 18:00 −25\.0%.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
  assert.match(phone(current([{...live,currentViewers:1350,updatedAt:'2026-10-11T12:04:00Z'}])),/早 2 小時 5 分、少 1,000 人/);
  assert.match(phone(current([{...live,currentViewers:350,updatedAt:'2026-10-11T10:59:00Z'}])),/早 1 小時、人數相同/);
  assert.doesNotMatch(current([{...live,updatedAt:'2026-10-11T09:59:00Z'}]),/較最後早|末筆比最後觀測早/);
@@ -216,8 +216,8 @@ test('live totals identify a partial list and lower summary peaks retain both me
 
 test('categories outside the live short list are said to exist, and a change from zero sorts as unknown',()=>{
  const html=current([{...live,tags:[],otherTags:2}]);
- assert.match(html,/頻道分類<\/dt><dd[^>]*><a [^>]*href="\/channels\/\d+"[^>]*>其他分類 2 項/);
- assert.doesNotMatch(current([{...live,tags:[],otherTags:0}]),/其他分類/);
+ assert.match(html,/頻道分類<\/dt><dd[^>]*><a [^>]*href="\/channels\/\d+"[^>]*>其他 2 項/);
+ assert.doesNotMatch(current([{...live,tags:[],otherTags:0}]),/>其他 \d+ 項/);
  const rise=current([{...live,trend:[{time:'2026-10-11T09:55:00Z',value:0},{time:'2026-10-11T09:59:00Z',value:9}]}]);
- assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/算到最後觀測|Infinity|NaN/);
+ assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/至 18:00 |Infinity|NaN/);
 });
