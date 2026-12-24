@@ -409,7 +409,9 @@
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre :is(.mastheadTagline, .edition) { margin-top: 0; }
 .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .editionScope { display: inline; }
 .mastheadCloud:has([data-keyword-window-pane]:empty) .cloudCaption {
-  flex: 0 1 44rem;
+  /* Beside the mark from 1024px up; a wider basis would drop it to a second row and push the topics down. */
+  flex: 1 1 28rem;
+  max-width: 38rem;
   margin: 0;
 }
 .mastheadCloud:has([data-keyword-window-pane]:empty) .cloudFallback { display: block; }
