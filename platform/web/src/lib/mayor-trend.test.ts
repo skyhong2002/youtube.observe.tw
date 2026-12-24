@@ -247,7 +247,7 @@ test('every candidate card states its own date and line code',()=>{
  assert.equal(cards.length,6);
  cards.forEach((card,k)=>{
   assert.match(card,/資料日 2026-10-10（本期最新）/);assert.match(card,new RegExp(`圖上代號 ${'ABCDEF'[k]}<`));
-  assert.match(card,/媒體聲量占比（未完整）/);assert.ok(card.includes(`>${api[k]!.points[29]!.value}</strong>`));
+  assert.match(card,/占比（未完整）/);assert.ok(card.includes(`>${api[k]!.points[29]!.value}</strong>`));
  });
  assert.doesNotMatch(html,/本期最新為/);
  // Opening on an older comparable date says so, and names the newest date.

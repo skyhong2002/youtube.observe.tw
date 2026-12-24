@@ -91,7 +91,7 @@ export async function AiPeriodsBoard({apiPath,path,search,title,filterPath}:{api
                 {type&&<input type="hidden" name="type" value={type}/>}
                 <label className={ui.label}>開始日期<input className={ui.input} type="date" name="from" defaultValue={from}/></label>
                 <label className={ui.label}>結束日期<input className={ui.input} type="date" name="to" defaultValue={to}/></label>
-                <button className={ui.primary} type="submit">套用期間</button>
+                <button className={ui.primary} type="submit">套用</button>
             </form>
             {/* Two zero cards and an empty heading say less than the empty state below. */}
             {data.total!==0&&<><p className="text-sm leading-relaxed tabular-nums sm:hidden"><strong>{count(data.total)} 個事件</strong>，{listed}{count(stats.dates)} / {count(days)} 天有每日議題，{count(stats.stored)} 個有彙整統計。</p>

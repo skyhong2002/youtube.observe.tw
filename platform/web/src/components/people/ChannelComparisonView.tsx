@@ -30,7 +30,7 @@ export function ChannelComparisonView({data, meta, search, window}: {window?:Def
     const dimension = first(search.by) === "angle" ? "angle" : "camp";
     const range = {date: c.to, days: String(c.days)};
     return <>
-        <Heading title="頻道報導比較" lead={channels.length ? count(channels.length)+" 個頻道" : "比較各頻道事件的政黨角度與報導視角"} meta={meta}/>
+        <Heading title="頻道觀點比較" lead={channels.length ? count(channels.length)+" 個頻道" : "比較各頻道事件的政黨角度與報導視角"} meta={meta}/>
         <DataNotice meta={meta}/>
         <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <Tabs items={familyTabs("/ai/aspects", search, meta.coverage)} active="/ai/aspects"/>

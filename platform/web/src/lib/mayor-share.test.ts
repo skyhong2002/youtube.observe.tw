@@ -132,8 +132,8 @@ test('an absent share date is distinct from a known date with unknown coverage',
  const empty=render('candidates',null,0);
  assert.match(empty,/人物查詢 <span[^>]*>本期無觀測值/);
  assert.doesNotMatch(empty,/涵蓋未知|0\.0%/);
- assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*媒體聲量占比（涵蓋未知）/);
- assert.match(render('candidates',0,19),/媒體聲量占比（未完整）/);
+ assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*占比（涵蓋未知）/);
+ assert.match(render('candidates',0,19),/占比（未完整）/);
 });
 
 test('empty mayor windows offer dated queries anchored to the chart, retaining metric and live view without claiming availability',()=>{

@@ -74,37 +74,11 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
     const filters=promptFilters(condition,search,data.sourceLimit);
     const scope=condition==="all"?"":" "+conditionLabel(condition);
     const typeName=promptTypeName(first(search.type)||"oneday");
-    const title=!period?data.title:period.custom?`${period.from} – ${period.to}${scope} 彙整提示詞預覽`:`${period.from}${scope} 每日彙整提示詞預覽`;
+    const title=!period?data.title:period.custom?`${period.from} – ${period.to}${scope} AI 讀取資料`:`${period.from}${scope} AI 讀取資料`;
     const href=(key:string)=>period?.custom?promptPeriodHref(period.from,period.to,key,search):promptHref(period!.from,key,search);
-    return <>
-        <Heading title={title} meta={meta} lead={<>{period?period.from===period.to?"取材整日":`取材 ${period.from} 至 ${period.to} 整日`:"取材期間未提供"} · 預覽於 {dateTime(meta.requestedAt)}（台北時間）</>}/>
-        <DataNotice meta={meta}/>
-        <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
-        <div className="space-y-4">
-            {period&&<>
-                <div className="paired-tabs flex flex-wrap items-center gap-x-4 gap-y-3">
-                    <SectionTabs label="日期" tabs={[
-                        {href:promptHref(shiftDay(period.from,-1),condition,search),label:`← ${shiftDay(period.from,-1)}`},
-                        {href:href(condition),label:period.custom?`${period.from} – ${period.to}`:period.from,current:true},
-                        ...(shiftDay(period.to,1)<=taipeiToday()?[{href:promptHref(shiftDay(period.to,1),condition,search),label:`${shiftDay(period.to,1)} →`}]:[]),
-                    ]}/>
-                    <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:href(key),label,current:condition===key}))}/>
-                </div>
-                <form className={FORM} method="get" action="/ai/days/prompt">
-                    {condition!=="all"&&<input type="hidden" name="condition" value={condition}/>}
-                    {(["type","limit"] as const).map(key=>{const value=[search[key]].flat()[0];return value?<input key={key} type="hidden" name={key} value={value}/>:null;})}
-                    <label className={ui.label+" max-sm:flex-[1_0_9.5rem]"}>開始日期<input className={ui.input} type="date" name="from" required defaultValue={period.from}/></label>
-                    <label className={ui.label+" max-sm:flex-[1_0_9.5rem]"}>結束日期<input className={ui.input} type="date" name="to" required defaultValue={period.to}/></label>
-                    <button className={ui.primary+" max-sm:w-full"} type="submit">套用期間</button>
-                </form>
-            </>}
-            {/* What the published topics actually cited comes before the technical preview. */}
-            {period&&!period.custom&&media&&<Held>
-                <PromptDailyComparison date={period.from} condition={condition} conditionLabel={conditionLabel(condition)} typeName={typeName}
-                    sourceCount={data.sourceCount} media={media} omittedMedia={omitted} sourceChecks={data.sourceChecks}/>
-            </Held>}
+    const simulation=<>
             <section aria-labelledby="prompt-preview" className="text-sm leading-relaxed tabular-nums">
-                <h2 className="mb-2 text-base font-semibold" id="prompt-preview">依目前資料重選的提示詞預覽</h2>
+                <h2 className="mb-2 text-base font-semibold" id="prompt-preview">模擬結果</h2>
                 <PromptStatus data={data}/>
                 <p className="mt-1 font-medium">{media
                     ?<>本次預覽納入 {count(media.length)} 個頻道、{count(events)} 則事件，共 <span className="whitespace-nowrap">{count(videos)} 次影片引用。</span></>
@@ -137,6 +111,34 @@ export async function AiDayPromptBoard({apiPath,search,path}:{apiPath:string;sea
                 {media.map(m=><Media key={`${m.channelId}-${m.sourcePk}`} media={m}/>)}
                 {omitted.length>0&&<Omitted media={omitted} checks={data.sourceChecks} sourceCount={data.sourceCount} condition={conditionLabel(condition)}/>}
             </section>}
+    </>;
+    return <>
+        <Heading title={title} meta={meta} lead={<>{period?period.from===period.to?"取材整日":`取材 ${period.from} 至 ${period.to} 整日`:"取材期間未提供"} · 預覽於 {dateTime(meta.requestedAt)}（台北時間）</>}/>
+        <DataNotice meta={meta}/>
+        <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
+        <div className="space-y-4">
+            {period&&<>
+                <div className="paired-tabs flex flex-wrap items-center gap-x-4 gap-y-3">
+                    <SectionTabs label="日期" tabs={[
+                        {href:promptHref(shiftDay(period.from,-1),condition,search),label:`← ${shiftDay(period.from,-1)}`},
+                        {href:href(condition),label:period.custom?`${period.from} – ${period.to}`:period.from,current:true},
+                        ...(shiftDay(period.to,1)<=taipeiToday()?[{href:promptHref(shiftDay(period.to,1),condition,search),label:`${shiftDay(period.to,1)} →`}]:[]),
+                    ]}/>
+                    <SectionTabs label="條件" tabs={AI_DAILY_CONDITIONS.map(([key,label])=>({href:href(key),label,current:condition===key}))}/>
+                </div>
+                <form className={FORM} method="get" action="/ai/days/prompt">
+                    {condition!=="all"&&<input type="hidden" name="condition" value={condition}/>}
+                    {(["type","limit"] as const).map(key=>{const value=[search[key]].flat()[0];return value?<input key={key} type="hidden" name={key} value={value}/>:null;})}
+                    <label className={ui.label+" max-sm:flex-[1_0_9.5rem]"}>開始日期<input className={ui.input} type="date" name="from" required defaultValue={period.from}/></label>
+                    <label className={ui.label+" max-sm:flex-[1_0_9.5rem]"}>結束日期<input className={ui.input} type="date" name="to" required defaultValue={period.to}/></label>
+                    <button className={ui.primary+" max-sm:w-full"} type="submit">套用</button>
+                </form>
+            </>}
+            {/* What the published topics cite leads. A custom range has no published counterpart, so its simulation is the page. */}
+            {period&&!period.custom&&media?<Held>
+                <PromptDailyComparison date={period.from} condition={condition} conditionLabel={conditionLabel(condition)} typeName={typeName}
+                    sourceCount={data.sourceCount} media={media} omittedMedia={omitted} sourceChecks={data.sourceChecks}>{simulation}</PromptDailyComparison>
+            </Held>:simulation}
         </div>
         <ReportMethod path={path} meta={meta} notes={[
             ...data.notes,

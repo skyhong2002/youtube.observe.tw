@@ -121,7 +121,7 @@ export function LiveDayControls({calendar,search,data,coverage,datedPath}:{
                     <input aria-label="指定單日日期" className={ui.input+" min-w-0 max-sm:w-0 max-sm:flex-1 max-sm:px-1.5"} type="date"
                         name="date" required min={earliest} max={today} defaultValue={to}/>
                     {mode==="day" && step(false)}
-                    <button className={ui.primary+" shrink-0"} type="submit">前往</button>
+                    <button className={ui.primary+" shrink-0"} type="submit">套用</button>
                 </form>
                 {mode==="day" && <div className="hidden group-has-[input[value=day]:checked]/live:block">{hint}</div>}
                 <div className="hidden min-w-0 group-has-[input[value=range]:checked]/live:block max-sm:w-full [&_form]:my-0">
@@ -131,7 +131,7 @@ export function LiveDayControls({calendar,search,data,coverage,datedPath}:{
                             <label className={ui.label}>開始日期（最多 90 日）<input className={ui.input} type="date" name="from" min={earliest} max={today} required defaultValue={from}/></label>
                             <label className={ui.label}>結束日期<input className={ui.input} type="date" name="to" min={earliest} max={today} defaultValue={to}/></label>
                         </div>
-                        <button className={ui.primary+" max-sm:px-2.5"}>查區間</button>
+                        <button className={ui.primary+" max-sm:px-2.5"}>套用</button>
                     </ReportFilterForm>
                 </div>
                 <form action={path} method="get" className="hidden items-end gap-2 group-has-[input[value=recent]:checked]/live:flex">

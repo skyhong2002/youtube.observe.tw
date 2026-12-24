@@ -55,7 +55,7 @@ export async function AiAspectsBoard({apiPath,path,search,title}:{apiPath:string
         <Heading title={`歷史評分 · ${aspectTitle(filters,names)}`} lead={`${count(data.total)} 個頻道`} meta={meta}/>
         <DataNotice meta={meta}/>
         <Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>
-        <Link className={ui.link+" mb-4 inline-block"} href="/ai/aspects">← 查看近期頻道報導比較</Link>
+        <Link className={ui.link+" mb-4 inline-block"} href="/ai/aspects">← 查看近期頻道觀點比較</Link>
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <SectionTabs label="條件" tabs={AI_ASPECT_CONDITIONS.map(([key,label])=>({href:aspectConditionHref(path,search,key),label,current:active===key}))}/>

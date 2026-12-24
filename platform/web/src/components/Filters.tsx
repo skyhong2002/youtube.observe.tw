@@ -90,9 +90,6 @@ export function ReportFilters({
         {hasExtras&&<details className="group min-w-0 max-w-full open:basis-full"><summary className={`${pill} inline-flex cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden`}>更多條件{extraCount>0 && <span className="rounded-full bg-brand-700 px-1.5 text-xs text-white">{extraCount}</span>}<span aria-hidden="true" className="text-xs group-open:rotate-180">▾</span></summary><div className="mt-2 flex flex-wrap items-end gap-3 rounded-lg [&_input[type=number]]:w-36 bg-zinc-50 p-3 dark:bg-zinc-950/60">{extras}</div></details>}
         <span className="flex">{buttons('inline-flex min-h-10 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 dark:bg-brand-600')}</span>
     </ReportFilterForm>;
-    // Keep taxonomy names and exact windows visible in their original controls.
-    const compactQuery=mode==='videos' && collection && !keywordVideos && !exactWindow &&
-        !['or','not','tagid'].some(present) && first(search.q)?.trim();
     // One list of everything applied, the search and default order included, in the same words wherever it is shown.
     const query=first(search.q)?.trim();
     const applied=[...(hasExtras&&query?[`搜尋「${query}」`]:[]),
@@ -100,8 +97,12 @@ export function ReportFilters({
         // The pickers beside this line name the chosen categories.
         ...(hasExtras?TAXONOMY:[]).flatMap(([key,label])=>{const ids=[search[key]].flat().join(',').split(',').filter(Boolean);return ids.length?[`${label==='排除'?'排除分類':label==='同時符合'?'同時符合分類':label} ${ids.length} 項`]:[];}),
         ...(hasExtras&&selectedLimit!=='50'?[`顯示 ${selectedLimit} 筆`]:[])];
+    // Once a list has a search or another condition, its form folds under them. Chosen categories and exact windows
+    // stay open: their names and times are readable only in the controls themselves.
+    const compact=mode==='videos' && collection && !keywordVideos && !exactWindow && !['or','not','tagid'].some(present) &&
+        (Boolean(query) || !channelVideos && conditions.length>0);
     return <>
-    {compactQuery ? <details key={formKey} className="group/applied my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
+    {compact ? <details key={formKey} className="group/applied my-2 rounded-xl border border-zinc-200 px-3 dark:border-zinc-700">
         <AppliedConditions>{applied.join(' · ')}</AppliedConditions>{form}
     </details> : form}
     {collection && <p className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400" role="status">
@@ -114,7 +115,7 @@ export function ReportFilters({
         {activeChannel && requestedChannel && Number(activeChannel)!==Number(requestedChannel) &&
             <span className="basis-full text-amber-900 dark:text-amber-200">以本頁頻道為準。網址另指定的頻道 #{requestedChannel} 未套用。</span>}
         {/* The closed search box above already lists them. */}
-        {!compactQuery && applied.length>0 && <span className="text-[13px] [overflow-wrap:anywhere]"><span className="font-semibold">已套用</span> {applied.join(' · ')}</span>}
+        {!compact && applied.length>0 && <span className="text-[13px] [overflow-wrap:anywhere]"><span className="font-semibold">已套用</span> {applied.join(' · ')}</span>}
     </p>}
     </>;
 }

@@ -3,9 +3,10 @@ import {AdoptedSources,DailyCitationScope} from "./DailyCitationScope";
 import type {ReactNode} from "react";
 import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import {channelDayHref} from "@/lib/ai-date-evidence";
-import {comparePrompt,failedStep,omissionReason,passedSteps,unknownCheck,type ComparedChannel,type FailedStep,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
+import {comparePrompt,failedStep,publishedSources,omissionReason,passedSteps,unknownCheck,type ComparedChannel,type FailedStep,type PublishedChannel,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
 import {api,type AiDaysData} from "@/lib/api";
 import {count} from "@/lib/format";
+import {dayHref} from "@/components/AiDailyBoard";
 import {reportStyle as ui} from "@/lib/report-styles";
 
 const muted="text-zinc-600 dark:text-zinc-400";
@@ -110,20 +111,45 @@ function Criteria({daily,condition,conditionLabel,typeName,sourceChecks}:{daily:
     </details>;
 }
 
+/** What the day's published topics cite, channel by channel. This is what the AI output rests on. */
+export function PublishedSources({daily,date}:{daily:AiDaysData;date:string}){
+    const channels=publishedSources(daily),unresolved=new Set(daily.rows.flatMap(topic=>topic.unresolvedReferences.map(r=>r.channelTitle))).size;
+    const row=(c:PublishedChannel)=><li className="grid gap-x-4 py-2.5 sm:grid-cols-[minmax(9rem,24%)_minmax(0,1fr)]" key={c.channelId}>
+        <Link prefetch={false} className={ui.link+" font-medium wrap-anywhere"} href={channelDayHref(String(c.channelId),date)}>{c.title}<span className="sr-only"> 當日分析</span></Link>
+        <ul className="min-w-0 space-y-1">{c.events.map(e=><li className="flex flex-wrap justify-between gap-x-4" key={e.key}>
+            <span className="min-w-0 wrap-anywhere">{e.event}</span>
+            <span className={"whitespace-nowrap "+muted}>{count(e.references)} 次影片引用{e.record&&` · 摘要 #${e.record}`}</span>
+        </li>)}</ul>
+    </li>;
+    const rest=channels.slice(VISIBLE);
+    return <section className={ui.panel+" text-sm leading-relaxed tabular-nums"} aria-labelledby="published-sources">
+        <h2 className="text-base font-semibold" id="published-sources">已發布議題採用的來源</h2>
+        <p className="mt-1">{daily.rows.length?<AdoptedSources daily={daily}/>:"這一天沒有已發布的議題。"}</p>
+        {daily.lineage?.state==="snapshot-unavailable"&&<p className={"mt-1 "+muted}>生成時的來源快照無法讀取。</p>}
+        {unresolved>0&&<p className={"mt-1 "+muted}>議題中另有 {count(unresolved)} 個媒體名稱對應不到頻道摘要，未列在下方。</p>}
+        {channels.length>0&&<ul className="mt-2 divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" aria-label="各頻道採用的事件">{channels.slice(0,VISIBLE).map(row)}</ul>}
+        {rest.length>0&&<details><summary className={"min-h-11 cursor-pointer py-2.5 "+ui.link}>其餘 {count(rest.length)} 個頻道</summary>
+            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800" aria-label="其餘頻道採用的事件">{rest.map(row)}</ul></details>}
+        <p className="mt-2"><Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center font-medium"} href={dayHref(date,daily.condition??"all")}>回每日議題核對來源影片 →</Link></p>
+        <details>
+            <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>讀取範圍與引用統計</summary>
+            <DailyCitationScope daily={daily} preview={null}/>
+        </details>
+    </section>;
+}
+
 export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
     const {date,condition,conditionLabel,typeName,media,sourceCount}=props,all=condition==="all";
-    const {channels,uncited,unresolved}=comparePrompt(daily,props);
+    const {channels,uncited}=comparePrompt(daily,props);
     const table={date,uncited,all,selection:props},rest=channels.slice(VISIBLE);
     // Said before the table only when a listed channel shows it.
     const below=all&&daily.lineage?.state!=="immutable-snapshot"&&channels.some(c=>c.daily&&c.daily.qualified!==true);
     return <section className={ui.panel} aria-labelledby="prompt-comparison">
-        <h2 className="text-base font-semibold" id="prompt-comparison">與同日議題逐頻道對照</h2>
-        <p className="mt-1 text-sm leading-relaxed tabular-nums"><AdoptedSources daily={daily}/>這頁是依目前資料另外重選來源的預覽，納入 {count(media.length)} 個頻道，不影響已發布的議題。</p>
+        <h3 className="text-base font-semibold" id="prompt-comparison">模擬與已發布議題的逐頻道對照</h3>
+        <p className="mt-1 text-sm leading-relaxed tabular-nums">{count(sourceCount)} 個頻道符合模擬的來源條件，納入 {count(media.length)} 個。已發布的議題不受影響。</p>
         <div className={"mt-2 space-y-1 text-sm leading-relaxed "+muted}>
             {below&&<p>2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。</p>}
-            {daily.lineage?.state==="snapshot-unavailable"&&<p>生成時的來源快照無法讀取。</p>}
             {uncited>0&&<p>另有 {count(uncited)} 個已讀頻道無法從議題引用辨識，未提供名單，無法逐一對照。</p>}
-            {unresolved>0&&<p>議題中另有 {count(unresolved)} 個媒體名稱對應不到頻道摘要，未列入對照。</p>}
         </div>
         {channels.length>0&&<div className="mt-2">
             <Channels rows={channels.slice(0,VISIBLE)} label="頻道對照" {...table}/>
@@ -132,16 +158,22 @@ export function PromptComparisonView({daily,...props}:Props&{daily:AiDaysData}){
                 <Channels rows={rest} label="其餘頻道對照" {...table}/>
             </details>}
         </div>}
-        <details className="text-sm leading-relaxed">
-            <summary className={"min-h-11 cursor-pointer py-2.5 font-medium "+ui.link}>讀取範圍與引用統計</summary>
-            <DailyCitationScope daily={daily} preview={<>{count(sourceCount)} 個符合來源條件，納入 {count(media.length)} 個頻道</>}/>
-        </details>
         <Criteria daily={daily} condition={condition} conditionLabel={conditionLabel} typeName={typeName} sourceChecks={props.sourceChecks}/>
     </section>;
 }
 
-/** Reads the same day's topics once, within a fixed budget. The page waits at most that long, then says the topics could not be read. */
-export async function PromptDailyComparison(props:Props){
+/** The simulated selection, folded behind the published one so its counts are not read as what the AI used. */
+export function PromptSimulation({open=false,children}:{open?:boolean;children:ReactNode}){
+    return <details open={open} className="rounded-xl border border-zinc-300 px-4 dark:border-zinc-700">
+        <summary className="min-h-12 cursor-pointer py-3"><span className="font-semibold">依目前資料模擬提示詞</span>
+            <span className={"block text-sm font-normal leading-relaxed "+muted}>技術檢視。來源按現在的資料重選，不是議題生成時的輸入。</span></summary>
+        <div className="space-y-4 border-t border-zinc-200 py-4 dark:border-zinc-800">{children}</div>
+    </details>;
+}
+
+/** Reads the same day's topics once, within a fixed budget, then puts what they cite before the simulation in `children`.
+ * The page waits at most that long, then says the topics could not be read. */
+export async function PromptDailyComparison({children,...props}:Props&{children?:ReactNode}){
     let timer:ReturnType<typeof setTimeout>|undefined;
     let daily:AiDaysData|null=null;
     try{
@@ -153,7 +185,10 @@ export async function PromptDailyComparison(props:Props){
     }catch{/* The preview stands on its own; only the comparison is missing. */}
     finally{clearTimeout(timer);}
     if(!daily||!Array.isArray(daily.rows)||daily.date!==props.date||daily.condition!==props.condition)
-        return <p role="status" className={"text-sm "+muted}>同日議題目前讀不到，無法逐頻道對照。提示詞預覽不受影響。</p>;
-    if(daily.source==="none")return <p className={"text-sm "+muted}>同日議題沒有可讀的頻道摘要，無法逐頻道對照。</p>;
-    return <PromptComparisonView {...props} daily={daily}/>;
+        return <><p role="status" className={"text-sm "+muted}>同日議題目前讀不到，無法列出已採用的來源。以下模擬不受影響。</p><PromptSimulation open>{children}</PromptSimulation></>;
+    if(daily.source==="none")return <><p className={"text-sm "+muted}>同日議題沒有可讀的頻道摘要，無法列出已採用的來源。</p><PromptSimulation open>{children}</PromptSimulation></>;
+    return <>
+        <PublishedSources daily={daily} date={props.date}/>
+        <PromptSimulation><PromptComparisonView {...props} daily={daily}/>{children}</PromptSimulation>
+    </>;
 }

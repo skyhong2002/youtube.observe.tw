@@ -11,7 +11,7 @@ export const menuShift=(buttonTop:number,menuBottom:number,viewportBottom:number
 /** A native disclosure that opens in the page flow: the report moves down, so neither the table header
  * that follows the page nor the site header can cover the panel, with or without scripts.
  * Below `lg` two of them share a row; `side` says which half this one is, and its panel spans both. */
-export function LiveDisclosure({summary,children,side,className=''}:{summary:ReactNode;children:ReactNode;side:'start'|'end';className?:string}) {
+export function LiveDisclosure({summary,children,side,className='',action}:{summary:ReactNode;/** What opening it does, spelled out where the row is wide enough. */action?:string;children:ReactNode;side:'start'|'end';className?:string}) {
     const panel=useRef<HTMLDivElement>(null);
     useEffect(()=>{
         const box=panel.current;
@@ -46,7 +46,8 @@ export function LiveDisclosure({summary,children,side,className=''}:{summary:Rea
         }}>
         <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 py-1 text-left group-open/panel:border-brand-700 dark:border-zinc-700 dark:bg-zinc-950 dark:group-open/panel:border-brand-500 [&::-webkit-details-marker]:hidden">
             {summary}
-            <span aria-hidden="true" className="ml-auto shrink-0 group-open/panel:rotate-180">▾</span>
+            {action&&<span className="ml-auto hidden shrink-0 text-brand-700 lg:inline dark:text-brand-300"><span className="group-open/panel:hidden">{action} ▾</span><span className="hidden group-open/panel:inline">收合條件 ▴</span></span>}
+            <span aria-hidden="true" className={'ml-auto shrink-0 group-open/panel:rotate-180'+(action?' lg:hidden':'')}>▾</span>
         </summary>
         <div ref={panel} className={'mt-1 w-[calc(200%+0.5rem)] rounded-xl border border-zinc-300 bg-white p-3 lg:w-full dark:border-zinc-700 dark:bg-zinc-950'+(side==='end'?' ml-[calc(-100%-0.5rem)] lg:ml-0':'')}>{children}</div>
     </details>;

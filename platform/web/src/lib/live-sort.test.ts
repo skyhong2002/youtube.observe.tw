@@ -169,7 +169,7 @@ test('live controls name the report and every filter while closed, and forms kee
   const stream=await renderToReadableStream(createElement(LiveControls,{search,path:'/live/current',asOf:'10/11 18:00',meta:{coverage:{}} as never}));
   await stream.allReady;
   const html=await new Response(stream).text();
-  assert.match(html,/aria-label="直播報表".*最新觀測排行.*<details[^>]*class="[^"]*live-controls.*已套用條件.*4 項/s);
+  assert.match(html,/aria-label="直播報表".*最新觀測排行.*<details[^>]*class="[^"]*live-controls.*已套用條件.*4 項.*修改條件/s);
   assert.equal(html.match(/<details[^>]*name="live-controls"/g)?.length,2);
   assert.doesNotMatch(html,/<details[^>]* open/);
   // Both panels open in the page flow: an overlay shares a layer with the table header that follows the page.

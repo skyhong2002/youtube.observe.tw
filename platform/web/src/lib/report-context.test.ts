@@ -120,7 +120,7 @@ test("prompt previews explain disabled generation and preserve escaped raw input
     const channel=renderToStaticMarkup(await PromptPreview(props("/channels/1/prompt")));
     assert.match(channel,/甲台 · 頻道提示詞預覽.*已納入 2 支影片.*最低事件數（3 則）/s);
     const daily=renderToStaticMarkup(await AiDayPromptBoard(props("/ai/days/prompt")));
-    assert.match(daily,/提示詞預覽<\/h2><p role="status"[^>]*>.*沒有符合條件的媒體事件.*至少須引用 2 支影片/s);
+    assert.match(daily,/模擬結果<\/h2><p role="status"[^>]*>.*沒有符合條件的媒體事件.*至少須引用 2 支影片/s);
     assert.match(daily,/<details>.*condition=all.*type=oneday.*limit=120.*blocked=no_source_events/s);
     for(const html of [daily,channel]){
         assert.match(html,/<details>.*完整提示詞.*&lt;script&gt;.*<details>.*輸出資料格式（JSON）.*object/s);
@@ -177,12 +177,12 @@ test("query bounds and chart axes include gaps, showing whether the final day wa
         {key:"today",type:"select",value:"0",label:"圖表納入結束日",options:[{label:"不納入（預設）",value:"0"}]}],
         tabRows:[{label:"期間",items:[{label:"一週",href:"/live/trends/daily?days=7&type=count_videos"}]},
             {label:"觀測度量",items:[{active:true,label:"直播影片數",href:"/live/trends/daily?type=count_videos"}]}]}},{from,to});
-    assert.match(await settledRender("/tags/3/trends"),/查詢日期 2026-01-01 至 2026-01-03 · 含首尾共 3 日.*圖表 2026-01-01 至 2026-01-03 · 3 個時點/s);
+    assert.match(await settledRender("/tags/3/trends"),/沒有七日趨勢值.*3 個時點/s);
     const live=await renderSettled(await ExpandedReport({...props("/live/trends/daily"),search:{from:"year",to,type:"count_videos"}}));
     assert.match(live,/<details class="group\/applied mb-4.*已套用.*<span class="whitespace-nowrap">2026-01-01<\/span> 至 <span class="whitespace-nowrap">2026-01-03<\/span>（共 3 日） · 年初至結束日.*直播影片數.*圖表不納入結束日.*<\/summary>.*name="type" value="count_videos".*name="from" value="year"/s);
     assert.match(live,/aria-label="期間快捷".*最近來源日.*href="\/live\/trends\/daily\?days=7&amp;type=count_videos".*一週/s);
     assert.doesNotMatch(live,/aria-label="期間"|name="days"/);
-    assert.match(live,/含首尾共 3 日.*圖表 2026-01-01 至 2026-01-02 · 2 個時點.*圖表未納入結束日/s);
+    assert.match(live,/（共 3 日）.*圖表不納入結束日.*圖表到 2026-01-02，未納入結束日 2026-01-03/s);
 });
 
 test("group periods exclude the boundary and separate the last rolling value from the end date",async t=>{
@@ -719,7 +719,7 @@ test("live calendar stays on the day report and drops only the old period and pa
     const search={...kept,date:"2026-10-01",days:"7",offset:"20"};
     const html=renderToStaticMarkup(await ExpandedReport({...props("/live/days/2026-10-09"),search}));
     const form=html.match(/<form aria-label="切換每日直播日期".*?<\/form>/s)![0];
-    assert.match(form,/action="\/live\/days" method="get".*上一日 2026-10-08.*type="date".*min="2022-11-19".*max="2026-10-11".*name="date" value="2026-10-09".*下一日 2026-10-10.*前往/s);
+    assert.match(form,/action="\/live\/days" method="get".*上一日 2026-10-08.*type="date".*min="2022-11-19".*max="2026-10-11".*name="date" value="2026-10-09".*下一日 2026-10-10.*套用/s);
     assert.doesNotMatch(form,/name="(?:from|to|days|offset)"|2026-10-01/);
     const links=Array.from(form.matchAll(/href="([^"]+)"/g),m=>new URL(m[1].replaceAll("&amp;","&"),"https://example.org"));
     assert.deepEqual(links.map(link=>link.pathname),["/live/days","/live/days"]);
@@ -852,6 +852,9 @@ test('applied conditions read as one list, whether the search form is open or cl
     assert.match(closed,/已套用<\/span><span[^>]*>搜尋「交通」 · 依發布時間由新到舊 · 2026-10-01 至 不限迄日（台北時間） · 觀看至少 1,000<\/span>/);
     assert.equal(closed.match(/已套用/g)?.length,1);
     assert.match(await render({q:'交通',or:'1',column:'viewCount'}),/已套用<\/span> 搜尋「交通」 · 依觀看數排序 · 任一分類 1 項<\/span>/);
+    // Without a search word, another condition folds the form in the same way; a bare list keeps it open.
+    assert.match(await render({min:'1000',column:'viewCount'}),/<details class="group\/applied.*已套用<\/span><span[^>]*>依觀看數排序 · 觀看至少 1,000<\/span>.*修改條件/s);
+    assert.doesNotMatch(await render({}),/group\/applied/);
     assert.match(await render({or:'1,2',not:'5',limit:'200'}),/已套用<\/span> 依發布時間由新到舊 · 任一分類 2 項 · 排除分類 1 項 · 顯示 200 筆<\/span>/);
 });
 
@@ -863,4 +866,34 @@ test('a relative live period states the dates it resolved to before how it was c
     // An explicit range is not repeated.
     responses(t,{'live/channels':{...live,filters:[field('from','2026-10-04'),field('to','2026-10-11')]}},{from:'2026-10-04',to:'2026-10-11'});
     assert.equal((await settledRender('/live/channels')).match(/已套用.*?<\/summary>/s)![0].match(/2026-10-04/g)?.length,1);
+});
+
+test('a report without a value says where its records are, or that none exist, instead of offering guesses',async t=>{
+    const empty=(storedDates?:{from:string|null;to:string|null})=>({...report,storedDates,total:2,filters:[],columns:[{key:'date',label:'日期'},{key:'total',label:'數值',kind:'number' as const}],
+        rows:[{date:'2026-10-09',observedDays:0},{date:'2026-10-10',observedDays:0}],
+        series:[{name:'甲',unit:'次',points:['2026-10-09','2026-10-10'].map(time=>({time,value:null}))}]});
+    const page=async(path:string,data:ReturnType<typeof empty>)=>{responses(t,{[path.slice(1)]:data},{from:'2026-10-09',to:'2026-10-10'});return settledRender(path);};
+    for(const path of ['/tags/1/trends','/tags/compare','/live/trends/daily','/mayor']){
+        const found=await page(path,empty({from:'2026-01-05',to:'2026-09-20'}));
+        assert.match(found,/已存紀錄從 2026-01-05 到 2026-09-20/,path);
+        assert.match(found,/from=2026-09-19&amp;to=2026-09-20[^>]*><span>改看最近有紀錄的期間<\/span><span>2026-09-19 至 2026-09-20/,path);
+        assert.doesNotMatch(found,/試查/,path);
+        const none=await page(path,empty({from:null,to:null}));
+        assert.match(none,/目前沒有任何已存紀錄，改查其他日期也不會有資料/,path);assert.doesNotMatch(none,/試查|改看最近有紀錄的期間|尚未核對其他期間|尚未查詢其他期間/,path);
+        // An unknown answer keeps the earlier wording.
+        assert.doesNotMatch(await page(path,empty()),/已存紀錄/,path);
+    }
+});
+
+test('an hourly report keeps each day beside its source status, and an unrecorded person page offers no dates',async t=>{
+    const section={key:'daily',title:'每日可用小時加總與來源',columns:[{key:'date',label:'日期'},{key:'views',label:'峰值'},{key:'source',label:'資料來源'}],rows:[{date:'2026-10-09',views:null,source:'尚無快取'}]};
+    responses(t,{'live/hours':{...report,sections:[section]}});
+    assert.match(await settledRender('/live/hours'),/日期<\/th>.*資料來源<\/th>.*峰值<\/th>/s);
+    const path='/mayor/cities/taipei/people/'+encodeURIComponent('甲');
+    const person={...report,total:1,rows:[{kind:'分類日觀測',views:null,videos:null,importance:null,change:null}],metrics:[{label:'本頁來源影片',value:0},{label:'已觀測單日量',value:null}],
+        filters:[{key:'date',label:'日期',type:'date',value:'2026-10-10'}],navigation:[{label:'前一日',href:path+'/days/2026-10-09'}]};
+    const fetches:string[]=[];
+    t.mock.method(globalThis,'fetch',async(url:string)=>{fetches.push(String(url));return Response.json({data:{...person,storedDates:{from:null,to:null}},meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[],requestedAt:'2026-10-11T05:00:00Z'}});});
+    const html=await settledRender(path);
+    assert.match(html,/4? ?個分類都缺少觀測值.*目前沒有任何已存紀錄/s);assert.doesNotMatch(html,/其他日期與縣市|試查/);assert.equal(fetches.length,1);
 });

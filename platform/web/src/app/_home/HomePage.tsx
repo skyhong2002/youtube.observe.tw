@@ -43,8 +43,12 @@ function KeywordCloud({view,pictures}:{view:KeywordView;pictures:ReturnType<type
 /** On phones the ranking follows the stories, so give the reason here too. */
 function KeywordCloudNote({view}:{view:KeywordView}){
  return <div className={styles.panelNote} role="status">
-  {view.summary&&<p className="font-medium text-zinc-900 dark:text-zinc-200"><KeywordPeriod summary={view.summary} window={view.window}/></p>}
-  {view.message?<p className={styles.cloudMessage} data-keyword-state={view.kind}>{view.message}</p>
+  {/* Without words, phones get one line, so the focus topics come up; the period and the reason open below it. */}
+  {view.message&&<details className="lg:hidden"><summary className="mx-auto w-fit cursor-pointer py-1.5">{view.label}暫無文字雲，查看原因</summary>
+   {view.summary&&<p className="font-medium text-zinc-900 dark:text-zinc-200"><KeywordPeriod summary={view.summary} window={view.window}/></p>}
+   <p className={styles.cloudMessage}>{view.message}</p></details>}
+  {view.summary&&<p className={"font-medium text-zinc-900 dark:text-zinc-200"+(view.message?" max-lg:hidden":"")}><KeywordPeriod summary={view.summary} window={view.window}/></p>}
+  {view.message?<p className={styles.cloudMessage+" max-lg:hidden"} data-keyword-state={view.kind}>{view.message}</p>
    :<p className={styles.cloudFallback}>這個版面放不下關鍵字，請查看熱門標籤排行。</p>}
  </div>;
 }

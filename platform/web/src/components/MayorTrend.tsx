@@ -6,7 +6,7 @@ import type {View} from '@/lib/mayor-view';
 import {reportStyle as ui} from '@/lib/report-styles';
 import {mayorDay} from './mayor-dates';
 import {selectedDay} from './mayor-selected-day';
-import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,nextPeakDay,percent,RAW_UNITS,readings,selectedPoints,trendAxis,trendCode,type TrendSeries} from './mayor-trend';
+import {baselineIndex,changeLimits,changeText,latestIndex,mayorTrendOption,nextPeakDay,percent,RAW_UNITS,readings,selectedPoints,sharedDays,trendAxis,trendCode,type TrendSeries} from './mayor-trend';
 
 const segment='inline-flex rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800';
 const segmentButton=(on:boolean)=>'rounded px-2.5 py-1 max-sm:min-h-10 '+(on?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100');
@@ -31,7 +31,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
  const rows=readings(series,view,selected,baseline),raw=view==='raw',fitted=trendAxis(series,view,false),axis=trendAxis(series,view,full);
  const ties=selectedPoints(series,view,selected).filter(p=>p.members.length>1).map(p=>p.members.map(trendCode).join('、')).join('；');
  const tieNote=ties&&<span className="inline-block font-medium text-zinc-900 dark:text-zinc-100"> <span aria-hidden="true">◆</span> 同值 {ties}</span>;
- const here=coverage[selected]!,there=baseline===null?undefined:coverage[baseline],limits=there?changeLimits(here,there):[];
+ const here=coverage[selected]!,there=baseline===null?undefined:coverage[baseline],limits=there?changeLimits(here,there):[],overlap=there?sharedDays(here.date,there.date):0;
  const ref=useRef<HTMLDivElement>(null),draw=useRef<()=>void>(undefined);
  const option=(width:number,hover:boolean)=>{
   const style=getComputedStyle(document.documentElement),token=(name:string)=>style.getPropertyValue(name).trim();
@@ -98,7 +98,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
      <noscript><p className="text-sm">趨勢圖與選日需要 JavaScript。逐日數值請看下方「觀測資料」表格。</p></noscript>
     </div></div>}
    <div role="group" aria-label={`${dates[selected]} 各人讀值，按人物可突顯線條`} className="min-w-0 lg:hidden" data-mayor-values>
-    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}{baseline!==null&&`，較 ${dates[baseline]!.slice(5)}${raw?'':' 變化為百分點'}`} {tieNote}</p>
+    <p className="mb-1 text-xs leading-5 text-zinc-600 tabular-nums dark:text-zinc-300">{dates[selected]} {raw?`${unit}（占比）`:`占比（${unit}）`}{baseline!==null&&`，較 ${dates[baseline]!.slice(5)}${overlap>0?`（重疊 ${overlap} 天）`:''}${raw?'':' 變化為百分點'}`} {tieNote}</p>
     <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{rows.map(row=>
      <button type="button" key={row.name} aria-pressed={focus===row.name} onClick={()=>setFocused(focus===row.name?null:row.name)}
       className={'min-h-11 min-w-0 rounded-md border px-1.5 py-0.5 text-left text-xs leading-5 tabular-nums '+(focus===row.name?'border-zinc-900 bg-zinc-100 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-800 dark:ring-zinc-100':'border-zinc-300 dark:border-zinc-700')}>
@@ -119,7 +119,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
     <table className="mayor-readings text-sm tabular-nums [&_td]:whitespace-nowrap [&_td]:px-1 @max-[22rem]:[&_td]:px-0.5 [&_td]:py-1 [&_th]:px-1 [&_th]:py-1">
      <caption className="pb-1 text-left text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]} 讀值與變化。</strong>{tieNote} 按人物可突顯線條，再按一次取消。A、B 等是圖上代號，不是候選人號次。橫條與圖表縱軸同尺度，0 至 {raw?compact(axis.max):`${axis.max}%`}。</caption>
      <thead><tr><th scope="col">人物</th><th scope="col" className="text-right">{raw?unit:'占比'}<br/>{raw?'占比':unit}</th>
-      <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}</th>
+      <th scope="col" className="text-right">{baseline===null?'前後變化':<>較 {dates[baseline]!.slice(5)}</>}{!raw&&<><br/>百分點</>}{overlap>0&&<span className="block font-normal text-amber-900 dark:text-amber-200">重疊 {overlap} 天</span>}</th>
       <th scope="col" className="text-right">本期最高<br/>點日期跳轉</th></tr></thead>
      <tbody>{rows.map(row=><tr key={row.name} data-focused={focus===row.name||undefined}>
       <th scope="row" className="min-w-20 whitespace-normal align-middle text-sm text-zinc-900 dark:text-zinc-100">

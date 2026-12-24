@@ -8,6 +8,7 @@ import {familyTabs} from "@/lib/report-navigation";
 import {safeReportHref, type ReportData} from "@/lib/report-contract";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {Trials} from "./Trials";
+import {StoredPeriod} from "./StoredPeriod";
 
 export const candidateReport = (path:string) =>
     /^\/mayor\/cities\/[^/]+\/people\/[^/]+(?:\/days\/\d{4}-\d{2}-\d{2})?$/.test(path);
@@ -139,6 +140,10 @@ function Siblings({items}:{items:Sibling[]}) {
     </div>;
 }
 
+/** The same report and conditions over other dates. */
+const periodHref=(path:string,search:Search)=>(from:string,to:string)=>
+    path+queryString({...search,date:undefined,days:undefined,today:undefined,offset:undefined,from,to});
+
 export async function reportGap(path:string, data:ReportData, search:Search, coverage:ReportMeta["coverage"], today?:string,
     named?:(report:ReportData)=>ReportData) {
     if (data.total===0 && !data.rows.length && dayReport(path) &&
@@ -169,7 +174,8 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         const names=trendSiblings[path.startsWith("/keywords/")?"keywords":"live"];
         const items=familyTabs(path,search,coverage).flatMap(tab=>
             Object.hasOwn(names,tab.label) ? [{...names[tab.label],href:tab.href}] : []);
-        const [other,siblings]=await Promise.all([otherLiveTrend(api,path,search,data,today,named),checkedSiblings(api,items)]);
+        // Nothing stored at all: another period could only repeat the miss, so none is read or offered.
+        const [other,siblings]=await Promise.all([data.storedDates && !data.storedDates.from?undefined:otherLiveTrend(api,path,search,data,today,named),checkedSiblings(api,items)]);
         const points=data.series![0].points, from=points[0].time, to=points.at(-1)!.time;
         return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums [overflow-wrap:anywhere]"}>
             <div>
@@ -178,7 +184,8 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                     本期 {data.series!.length} 組 × {points.length} 天，有值 0 筆。缺值不代表零，也不代表當時沒有直播。
                 </p>
             </div>
-            {other && <RangeLink item={other} label="直播趨勢"/>}
+            <StoredPeriod dates={data.storedDates} from={from} to={to} checked={Boolean(other?.evidence)} href={periodHref(path,search)}/>
+            {other && !(data.storedDates && !other.evidence) && <RangeLink item={other} label="直播趨勢"/>}
             <Siblings items={siblings}/>
         </section>;
     }
@@ -193,12 +200,13 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                     {scope?"所選分類":"目前範圍"}在這段日期沒有「{data.series![0].unit}」的每日快取，與選了哪些詞彙無關。缺值不代表零。
                 </p>
             </div>
-            <RangeLink item={dates} label="詞彙比較"/>
+            <StoredPeriod dates={data.storedDates} from={points[0].time} to={points.at(-1)!.time} checked={Boolean(dates.evidence)} href={periodHref(path,search)}/>
+            {(dates.evidence || !data.storedDates) && <RangeLink item={dates} label="詞彙比較"/>}
             {scope && <div className="space-y-1">
                 <p className="text-zinc-600 dark:text-zinc-300"><strong className="mr-2 font-medium">不限分類</strong>{scope.note}</p>
                 <RangeAction item={scope} label="不限分類的比較" secondary={Boolean(dates.evidence)}/>
             </div>}
-            {!dates.evidence && !scope?.evidence && <><p>可在上方改查其他日期。</p><Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),dailyTopics]}/></>}
+            {!dates.evidence && !scope?.evidence && <>{!data.storedDates && <p>可在上方改查其他日期。</p>}<Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),dailyTopics]}/></>}
         </section>;
     }
     if (/^\/keywords\/[^/]+\/groups\/trends$/.test(path) && noTrend && data.series![0].points.length) {
@@ -217,8 +225,9 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
             <div>
                 <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有七日趨勢值</h2>
                 <p className="mt-1 text-zinc-600 dark:text-zinc-300">{data.rows.length>0 && data.rows.every(row=>row.observedDays===0)
-                    ? `${points.length} 個時點都缺少每日紀錄。` : `${points.length} 個時點的所選度量都沒有可用值，其他欄位見下方明細。`}尚未核對其他期間，缺值不代表零。</p>
+                    ? `${points.length} 個時點都缺少每日紀錄。` : `${points.length} 個時點的所選度量都沒有可用值，其他欄位見下方明細。`}{!data.storedDates && "尚未核對其他期間，"}缺值不代表零。</p>
             </div>
+            <StoredPeriod dates={data.storedDates} from={points[0].time} to={points.at(-1)!.time} href={periodHref(path,search)}/>
             <Elsewhere items={[...tabSibling(path,search,coverage,"影片","分類影片"),...tabSibling(path,search,coverage,"逐日","分類逐日排行")]}/>
         </section>;
     }
@@ -250,7 +259,9 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
     if (!metrics?.length || !metrics.some(m => m.label === "本頁來源影片" && m.value === 0) ||
         metrics.some(m => m.label !== "本頁來源影片" && m.value !== null)) return null;
     const date = data.filters?.find(filter => filter.key === "date")?.value || "所選日期";
-    const other=await otherCandidate(api,path,search,data);
+    // Nothing stored for the four categories: no date can have a value, so none is tried.
+    const nothing=data.storedDates?.from===null;
+    const other=nothing ? undefined : await otherCandidate(api,path,search,data);
     const from = mayorDay(date,-6);
     const noWeek = coverage.rollingObservedBuckets === 0;
     const type = data.filters?.find(filter => filter.key === "type");
@@ -264,17 +275,18 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
                 {noWeek && from && "近 7 天也沒有分類紀錄。"}
                 本頁來源影片 0 部，缺值不代表沒有人提及。
             </p>
-            {!other?.evidence && <p className="font-medium">{other?.miss ?? "尚未確認其他日期有此人的觀測資料。"}</p>}
+            {nothing ? <StoredPeriod dates={data.storedDates} from={date} to={date} href={()=>path}/> :
+                !other?.evidence && <p className="font-medium">{other?.miss ?? "尚未確認其他日期有此人的觀測資料。"}</p>}
             <details className="text-zinc-600 dark:text-zinc-300">
                 <summary className="w-fit cursor-pointer py-2 font-medium">查詢範圍與結果</summary>
                 <ul className="list-disc space-y-1 pl-5">
                     {noWeek && from && <li>已核對 {from} 至 {date}，近 7 天的分類紀錄為 0 / 28 筆。</li>}
                     {other ? other.note.split(/(?<=。)(?=已核對|部分回傳|\d{4}-)/).map(note=><li key={note}>{note}</li>)
-                        : <li>尚未查詢其他日期，可試查上週同日或縣市的七日趨勢。</li>}
+                        : !nothing && <li>尚未查詢其他日期，可試查上週同日或縣市的七日趨勢。</li>}
                 </ul>
             </details>
             {(other?.evidence || retry) && <RangeAction item={other!} label={other!.city?"縣市趨勢":"人物觀測"}/>}
         </div>
-        <CandidateDates path={path} data={data} search={search} recovery={other} gap/>
+        {!nothing && <CandidateDates path={path} data={data} search={search} recovery={other} gap/>}
     </section>;
 }

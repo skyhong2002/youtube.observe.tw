@@ -54,6 +54,22 @@ export function channelCheck(channelId:number,checks:PromptSourceChecks|undefine
     return {channelId,title:null,included:false,passed:[],failed:"period",records:{period:0,dataType:0,producer:0,active:0,dataTypes:[]},conditionTags:null,events:null};
 }
 
+export interface PublishedChannel {channelId:number;title:string;references:number;events:{key:string;event:string;record:number|null;references:number}[]}
+/** The events the day's topics cite, by channel, most citations first. An event shared by two topics is listed once. */
+export function publishedSources(daily:Pick<AiDaysData,"rows">):PublishedChannel[]{
+    const channels=new Map<number,PublishedChannel>();
+    for(const e of daily.rows.flatMap(topic=>topic.evidence)){
+        if(e.channelId<=0)continue;
+        const channel=channels.get(e.channelId)??{channelId:e.channelId,title:e.channelTitle,references:0,events:[]};
+        channels.set(e.channelId,channel);
+        const key=JSON.stringify([e.source.id,e.source.itemIndex??null,e.event]);
+        if(channel.events.some(item=>item.key===key))continue;
+        const references=e.videoIds.length+(e.withheldVideoReferenceCount??0)+(e.invalidReferenceCount??0);
+        channel.events.push({key,event:e.event,record:e.source.id>0?e.source.id:null,references});channel.references+=references;
+    }
+    return [...channels.values()].sort((a,b)=>b.references-a.references||a.channelId-b.channelId);
+}
+
 /** Match both selections by channel ID, never by title. Uses only what the two responses state. */
 export function comparePrompt(daily:AiDaysData,selection:PromptSelection):PromptComparison{
     const {condition,sourceCount,media,omittedMedia}=selection;

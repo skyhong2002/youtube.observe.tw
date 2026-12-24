@@ -217,7 +217,7 @@ export function mayorTrendOption({series,dates,coverage,view,unit,full,selected,
  });
  return {
   animation:false,
-  aria:{enabled:true,label:{description:`候選人${view==='raw'?unit:'媒體聲量占比'}趨勢，${dates[0]}～${dates[dates.length-1]}`}},
+  aria:{enabled:true,label:{description:`候選人${unit}${view==='raw'?'':'占比'}趨勢，${dates[0]}～${dates[dates.length-1]}`}},
   textStyle:{fontFamily,color:muted,fontSize:12},
   grid,
   tooltip:{trigger:'axis',showContent:hover,renderMode:'richText',confine:true,backgroundColor:panel,borderColor:line,textStyle:{color:fg,fontSize:12},axisPointer:{type:'line',lineStyle:{color:muted,type:'solid',width:1}},

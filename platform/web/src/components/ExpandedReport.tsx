@@ -242,21 +242,23 @@ function identifyMissingTags(data: ReportData, path:string) {
     return {data, missing, usedAlias};
 }
 
+/** A day's source status explains its empty cells, so it follows the date instead of ending outside a phone's screen. */
+function sourceBesideDate(data:ReportData): ReportData {
+    return !data.sections?.some(s=>s.columns[0]?.key==="date" && s.columns.at(-1)?.key==="source") ? data : {...data,
+        sections:data.sections.map(s=>s.columns[0]?.key==="date" && s.columns.at(-1)?.key==="source"
+            ? {...s,columns:[s.columns[0],s.columns.at(-1)!,...s.columns.slice(1,-1)]} : s)};
+}
+
 function TrendDates({data,coverage,live}:{data:ReportData;coverage:ReportMeta["coverage"];live:boolean}) {
     const points=data.series?.[0]?.points;
     const {from,to}=coverage;
     if (!points?.length || typeof from!=="string" || typeof to!=="string") return null;
-    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
-    if (!Number.isInteger(days) || days<1) return null;
     const last=points.at(-1)!.time;
-    const endExcluded=live && last<to;
-    return <div className="my-3 border-l-2 border-brand-600 pl-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-        <p>查詢日期 {from} 至 {to} · 含首尾共 {days} 日</p>
-        <p>圖表 {points[0].time} 至 {last} · {points.length} 個時點</p>
-        <p className="leading-relaxed">{live
-            ? endExcluded ? "摘要含結束日，圖表未納入結束日。" : "摘要與圖表均含結束日。"
-            : "起訖兩天都繪圖，每個時點涵蓋當日與前 6 天。"}缺值保留時點。</p>
-    </div>;
+    // The condition row above already gives the dates queried; only what the chart does differently is said here.
+    return <p className="my-3 text-sm leading-relaxed tabular-nums text-zinc-600 dark:text-zinc-400">
+        {live ? last<to ? `圖表到 ${last}，未納入結束日 ${to}。摘要含結束日。` : "摘要與圖表都含結束日。"
+            : `共 ${points.length} 個時點，每點涵蓋當日與前 6 天。`}缺值保留時點。
+    </p>;
 }
 
 function sectionEmpty(path:string, key:string|undefined, coverage:ReportMeta["coverage"], description:string) {
@@ -439,7 +441,8 @@ export async function ExpandedReport({
     }
     const {data: raw, meta} = result.response;
     const comparison = /^\/(groups\/[^/]+\/live|keywords\/[^/]+\/live\/trends)$/.test(path);
-    const {data,missing,usedAlias} = identifyMissingTags(comparison ? liveComparison(raw) : withObservationLinks(raw, path), path);
+    const {data:named,missing,usedAlias} = identifyMissingTags(comparison ? liveComparison(raw) : withObservationLinks(raw, path), path);
+    const data = sourceBesideDate(named);
     const dailyTrend = path === "/live/trends/daily";
     const tagTrend = /^\/tags(?:\/\d+)?\/trends$/.test(path);
     const liveTags = path === "/live/tags";
@@ -479,7 +482,9 @@ export async function ExpandedReport({
     // The daily summary can hold a value on the end date the chart leaves out; only a report without any is a gap.
     const gap = liveTrend(path) && !foldRows ? null : await reportGap(path,data,search,meta.coverage,
         taipeiCalendarDate(meta.requestedAt),report=>identifyMissingTags(report,path).data);
-    const cityRange = mayorCity && data.series?.length && !hasObservations
+    // Without a stored record there is no earlier period to read either.
+    const nothingStored = data.storedDates?.from === null;
+    const cityRange = mayorCity && data.series?.length && !hasObservations && !nothingStored
         ? await otherCity(api,mayorCity,search,data) : undefined;
     const tabs = familyTabs(path, search, meta.coverage);
     // Only point at controls this page actually shows.
@@ -563,7 +568,7 @@ export async function ExpandedReport({
                 {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
                 {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} range={meta.coverage} />}
             </>}
-            {(dailyTrend || tagTrend) && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
+            {(dailyTrend || tagTrend) && !gap && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
             {missing && <p className={ui.note}>
                 部分分類在來源資料中只有編號。{usedAlias && "可核對的名稱採用本站群組設定，表格保留原編號。"}
                 <a href={path+queryString(search)} className={ui.link+" ml-1 underline underline-offset-2"}>重新讀取分類</a>
@@ -572,7 +577,7 @@ export async function ExpandedReport({
                 title="這段期間沒有可排行的直播詞彙"
                 description={`排行詞彙共 0 個。${sourceDays?.length ? `查詢 ${sourceDays.length} 日，來源已觀測 ${observedDays} 日。展開下方明細可查看每天的來源狀態。` : "可調整日期或分類再查詢。"}`}
             />}
-            {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
+            {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} stored={data.storedDates} />}><MayorShareLive part="chart" stored={data.storedDates} checked={cityRange} city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
             {dailyRanking ? metrics : gap ?? (measuredFirst ? null : metrics)}
             {candidate && !gap && <CandidateDates path={path} data={data} search={search}/>}
             {data.words?.length ? (
@@ -581,7 +586,7 @@ export async function ExpandedReport({
                     <ReportWordCloud words={data.words} />
                 </>
             ) : null}
-            {cityRange && !cityRange.evidence ? <section className="my-4 text-sm leading-relaxed"><Elsewhere items={mayorElsewhere}/></section> : null}
+            {mayorCity && !hasObservations && (nothingStored || cityRange && !cityRange.evidence) ? <section className="my-4 text-sm leading-relaxed"><Elsewhere items={mayorElsewhere}/></section> : null}
             {mayorCity && data.series?.length ? <MayorShare part="candidates" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} /> : null}
             {emptyTrend ? <details className="my-4 text-sm"><summary className="w-fit cursor-pointer py-3 font-medium">各組逐日數值與計算說明</summary><div className="space-y-3">{trendBody}</div></details> : trendBody}
             {measuredFirst && !gap && metrics}

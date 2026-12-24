@@ -65,6 +65,6 @@ test('the title the AI read is shown only when recorded, and called changed only
     assert.match(cards('當時的標題'),/當時標題取自 AI 分析時讀取的紀錄/);
     assert.match(cards('可核對影片'),/與 AI 分析當時的標題相同/);
     assert.doesNotMatch(cards('可核對影片'),/已變更/);
-    assert.doesNotMatch(cards(),/已變更|分析當時/);
-    assert.match(cards(),/標題可能與事件整理時不同/);
+    assert.match(cards(),/AI 分析當時標題：未保存/);assert.doesNotMatch(cards(),/已變更|當時的標題相同/);
+    assert.match(cards(),/標題可能與 AI 分析時不同/);
 });

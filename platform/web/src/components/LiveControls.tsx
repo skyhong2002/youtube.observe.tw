@@ -50,7 +50,7 @@ export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search
         {/* `items-start` keeps the closed half its own height beside an open panel. */}
         <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
             {listed ? <CurrentLiveMenu key={'menu'+formKey} tabs={tabs} observed={{stamp:meta.updatedAt,requestedAt:meta.requestedAt}}/> : <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>}
-            <LiveDisclosure key={formKey} side="end" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
+            <LiveDisclosure key={formKey} side="end" action="修改條件" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
                 <span className="block text-xs text-zinc-600 lg:hidden dark:text-zinc-400">已套用條件</span>
                 <span className="hidden shrink-0 font-semibold lg:inline">已套用</span>
                 <span className="block truncate font-semibold text-zinc-900 lg:hidden dark:text-zinc-100">{conditions.short}</span>

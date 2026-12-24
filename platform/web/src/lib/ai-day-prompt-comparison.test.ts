@@ -6,14 +6,14 @@ import {renderToStaticMarkup} from "react-dom/server";
 import type {AiDaysData} from "./api";
 import type {PromptMedia} from "./ai-day-prompt-preview";
 import type {PromptSourceCheck,PromptSourceChecks} from "../../../api/src/contracts";
-import {channelCheck,comparePrompt,failedStep,omissionReason} from "./ai-day-prompt-comparison";
+import {channelCheck,comparePrompt,failedStep,omissionReason,publishedSources} from "./ai-day-prompt-comparison";
 
 const hook=registerHooks({
     resolve(specifier,context,next){
         return next(specifier,specifier==="server-only"?{...context,conditions:[...context.conditions,"react-server"]}:context);
     },
 });
-const {PromptComparisonView,PromptDailyComparison}:typeof import("../components/ai/PromptDailyComparison")=createRequire(import.meta.url)("../components/ai/PromptDailyComparison");
+const {PromptComparisonView,PromptDailyComparison,PublishedSources}:typeof import("../components/ai/PromptDailyComparison")=createRequire(import.meta.url)("../components/ai/PromptDailyComparison");
 hook.deregister();
 
 type Evidence=AiDaysData["rows"][number]["evidence"][number];
@@ -46,6 +46,7 @@ const checked=(channels:PromptSourceCheck[],extra:Partial<PromptSourceChecks>={}
     status:"complete",truncated:false,required:{dataType:"oneday",producer:"CLI",condition:"all",sourceLimit:1000,minimumVideos:2},channels,...extra,
 });
 const words=(html:string)=>html.replace(/<[^>]+>/g,"");
+const published=(daily:AiDaysData)=>renderToStaticMarkup(createElement(PublishedSources,{daily,date:"2026-10-11"}));
 
 test("the reported day: two stored channels, one over the threshold, none selected by the preview",()=>{
     const {channels,uncited}=comparePrompt(reported,none);
@@ -54,7 +55,7 @@ test("the reported day: two stored channels, one over the threshold, none select
         [[1,2,true,"unselected"],[2,1,false,"unselected"]]);
     // The local fixture: neither summary was produced by the system, so both stop at the same condition.
     const html=view({sourceChecks:checked([rejected(1,"producer",["period","data_type"]),rejected(2,"producer",["period","data_type"])])});
-    assert.match(words(html.split("<table")[0]!),/^與同日議題逐頻道對照本議題採用 2 個頻道、2 支影片。這頁是依目前資料另外重選來源的預覽，納入 0 個頻道，不影響已發布的議題。2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。$/);
+    assert.match(words(html.split("<table")[0]!),/^模擬與已發布議題的逐頻道對照0 個頻道符合模擬的來源條件，納入 0 個。已發布的議題不受影響。2 支影片的門檻只用於統計和提示詞選材，同日議題仍可引用未達門檻的事件。$/);
     const cells=[...html.matchAll(/data-label="本次預覽">(.*?)<\/td>/g)].map(m=>words(m[1]!));
     const plain="未納入 · 摘要來源不是本站自動產生（1 筆單日摘要都不是）";
     const reason=plain+"查證條件與原始代碼條件：產生者（producer，欄位 user_token）要求：系統（CLI）產生實際：1 筆單日摘要都不是系統產生已通過：摘要日期、摘要類型。後續條件未檢查。";
@@ -67,7 +68,11 @@ test("the reported day: two stored channels, one over the threshold, none select
     assert.match(html,/合成頻道1.*2 次影片引用，達 2 支門檻.*摘要 #101.*合成頻道2.*未達 2 支門檻/s);
     assert.doesNotMatch(html,/來源選取時未列入|未提供.*個別原因|無法判定/);
     // Every earlier count stays, one step further in.
-    assert.match(words(html.split("<table")[1]!),/已讀 2 個頻道.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*收錄影片名單內頻道當日共 4 支.*提示詞預覽0 個符合來源條件，納入 0 個頻道/s);
+    const used=words(published(reported));
+    assert.match(used,/^已發布議題採用的來源本議題採用 2 個頻道、2 支影片。合成頻道1 當日分析.*2 次影片引用 · 摘要 #101合成頻道2 當日分析.*1 次影片引用 · 摘要 #102.*回每日議題核對來源影片/s);
+    assert.match(used,/已讀 2 個頻道.*達門檻事件1 個頻道、1 則事件，共 2 次影片引用.*議題實際引用1 個議題，共 3 次影片引用.*收錄影片名單內頻道當日共 4 支/s);
+    // Nothing from the simulation is mixed into what was published.
+    assert.doesNotMatch(used,/模擬|預覽|未納入/);
     assert.match(html,/href="\/channels\/1\/ai\/days\?date=2026-10-11"/);
 });
 
@@ -125,7 +130,9 @@ test("known planner reasons, record identity and shared channels are matched by 
     assert.deepEqual(channels.map(c=>[c.channelId,c.title,c.prompt.state]),[[2,"新名稱","omitted"],[3,"頻道 3","omitted"],[1,"合成頻道1","included"]]);
     assert.deepEqual([channels[2]!.daily?.events,channels[2]!.daily?.references],[1,2]);
     const html=view({...selection,daily:data});
-    assert.match(html,/2 個議題共採用.*合成頻道1.*1 則事件、2 次影片引用.*議題實際引用.*2 個議題.*共 5 次影片引用.*逐頻道對照時.*只計一次/s);
+    assert.match(html,/合成頻道1.*1 則事件、2 次影片引用.*逐頻道對照時.*只計一次/s);
+    assert.match(words(published(data)),/2 個議題共採用.*合成頻道1.*2 次影片引用.*合成頻道2.*議題實際引用2 個議題.*共 5 次影片引用/s);
+    assert.deepEqual(publishedSources(data).map(c=>[c.channelId,c.references,c.events.length]),[[1,2,1],[2,1,1]]);
     assert.match(html,/新名稱.*沒有事件同時符合格式與影片引用門檻.*未記錄是哪一項不符.*摘要 #900，與同日議題不同筆/s);
     assert.match(html,/頻道 3.*不在已讀頻道中.*頻道沒有名稱/s);
     assert.match(html,/合成頻道1.*已納入.*摘要 #101，同一筆/s);
@@ -140,13 +147,14 @@ test("known planner reasons, record identity and shared channels are matched by 
 test("a source cap and unnamed channels are stated as unknown, never as a selection failure",()=>{
     const {channels}=comparePrompt(reported,{...none,sourceCount:5,media:[included(1)]});
     assert.equal(channels.find(c=>c.channelId===2)?.prompt.state,"unlisted");
-    const html=view({sourceCount:5,media:[included(1),included(9)],daily:{...daily([topic([cite(1,2),cite(2,1)])],[4,2,4]),
-        rows:[{...topic([cite(1,2),cite(2,1)]),unresolvedReferences:[{channelTitle:"未知台",event:"甲"},{channelTitle:"未知台",event:"乙"}]}]}});
+    const partial={...daily([topic([cite(1,2),cite(2,1)])],[4,2,4]),
+        rows:[{...topic([cite(1,2),cite(2,1)]),unresolvedReferences:[{channelTitle:"未知台",event:"甲"},{channelTitle:"未知台",event:"乙"}]}]};
+    const html=view({sourceCount:5,media:[included(1),included(9)],daily:partial});
     assert.match(html,/原因無法判定.*也可能超出頻道上限/s);
     assert.doesNotMatch(html,/條件：/);
     assert.match(html,/合成頻道9.*未見議題引用，無法確認是否已讀/s);
-    assert.match(html,/另有 2 個已讀頻道無法從議題引用辨識.*另有 1 個媒體名稱對應不到/s);
-    assert.match(html,/議題實際引用.*可追溯部分.*共 3 次影片引用/s);
+    assert.match(html,/另有 2 個已讀頻道無法從議題引用辨識/s);
+    assert.match(published(partial),/另有 1 個媒體名稱對應不到.*議題實際引用.*可追溯部分.*共 3 次影片引用/s);
 });
 
 test("conditions, regrouped sources and long lists keep their own scope",()=>{
@@ -163,7 +171,7 @@ test("conditions, regrouped sources and long lists keep their own scope",()=>{
     const snapshot=view({daily:{...reported,lineage:{state:"immutable-snapshot",runId:"r"}}});
     assert.match(snapshot,/取自生成當時的快照/);
     // Its own input was already limited to events over the threshold.
-    assert.match(snapshot,/只採用引用至少 2 支影片的事件/);
+    assert.match(published({...reported,lineage:{state:"immutable-snapshot",runId:"r"}}),/只採用引用至少 2 支影片的事件/);
     assert.doesNotMatch(snapshot,/仍可引用未達門檻|也可引用只列 1 支/);
     // The query's own field values open with the full conditions.
     assert.match(view({sourceChecks:checked([])}),/完整條件與計數方式.*data_type=oneday、user_token=CLI/s);
@@ -177,14 +185,14 @@ const load=async()=>renderToStaticMarkup(await PromptDailyComparison(props));
 
 test("the comparison needs one read of the same day and condition and says when it has none",async t=>{
     const fetch=respond(t,()=>body(reported));
-    assert.match(await load(),/與同日議題逐頻道對照/);
+    assert.match(await load(),/已發布議題採用的來源.*<details class=.*依目前資料模擬提示詞.*不是議題生成時的輸入.*模擬與已發布議題的逐頻道對照/s);
     assert.equal(fetch.mock.callCount(),1);
     const url=new URL(String((fetch.mock.calls[0]!.arguments as unknown[])[0]));
     assert.deepEqual([url.pathname.split("/api/v1/")[1],url.searchParams.get("date"),url.searchParams.get("condition")],["ai/days","2026-10-11","all"]);
     fetch.mock.mockImplementation(async()=>body({...reported,date:"2026-10-10"}));
-    assert.match(await load(),/目前讀不到，無法逐頻道對照/);
+    assert.match(await load(),/目前讀不到，無法列出已採用的來源.*<details open=""/s);
     fetch.mock.mockImplementation(async()=>new Response(null,{status:503}));
-    assert.match(await load(),/目前讀不到，無法逐頻道對照/);
+    assert.match(await load(),/目前讀不到，無法列出已採用的來源.*<details open=""/s);
     fetch.mock.mockImplementation(async()=>body({...reported,source:"none",rows:[]}));
     assert.match(await load(),/沒有可讀的頻道摘要/);
 });
