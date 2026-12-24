@@ -1,8 +1,11 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { shortDateTime } from "@/lib/format";
+import { useObservationAge, type ObservationTime } from "./ObservationAge";
 /** Live observations re-read every 60 seconds while the tab is visible; a quiet inline control beside the summary. */
-export function RefreshControl() {
+export function RefreshControl({observed}:{observed?:ObservationTime} = {}) {
+    const age = useObservationAge(observed ?? {stamp:null,requestedAt:""});
     const router = useRouter();
     const [automatic, setAutomatic] = useState(true);
     const [pending, startTransition] = useTransition();
@@ -15,7 +18,9 @@ export function RefreshControl() {
         return () => clearInterval(interval);
     }, [automatic, router]);
     return (
-        <span className="live-refresh ml-auto inline-flex shrink-0 items-center gap-2 text-xs text-zinc-600 sm:gap-3 dark:text-zinc-400">
+        <span className="live-refresh ml-auto inline-flex min-w-0 flex-wrap items-center justify-end gap-x-2 text-xs text-zinc-600 sm:gap-3 dark:text-zinc-400">
+            {/* requestedAt is when the API was asked, so it only moves when a check really returned. */}
+            {observed && age && <span className="tabular-nums">上次檢查 {shortDateTime(observed.requestedAt)}，沒有更新的觀測</span>}
             <label className="inline-flex min-h-10 cursor-pointer items-center gap-1.5" title="切到其他分頁時暫停，回來後繼續">
                 <input type="checkbox" className="accent-brand-700" checked={automatic} onChange={(event) => setAutomatic(event.currentTarget.checked)} />
                 <span>每 60 秒檢查<span className="max-sm:sr-only">新資料</span></span>

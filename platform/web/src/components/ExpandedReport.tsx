@@ -511,6 +511,28 @@ export async function ExpandedReport({
     const sourceDays = data.sections?.find(s=>s.key==="daily-source-totals")?.rows;
     const observedDays = typeof meta.coverage.observedDays==="number" ? meta.coverage.observedDays
         : sourceDays?.filter(row=>row.state==="已觀測").length;
+    // The gap card already states the period, the groups and what was checked.
+    const emptyTrend = Boolean(gap) && !hasObservations && (comparison || termTrend || dailyTrend || groupTrend || tagTrend);
+    const trendBody = <>
+            {comparison && <LiveComparisonGuide data={data} />}
+            {termTrend && data.series?.[0]?.points.length ? <p className={ui.note}>
+                {data.series[0].points[0].time} 至 {data.series[0].points.at(-1)?.time} · 共 {data.series[0].points.length} 個時點，每點加總當日與前 6 天的數值。
+            </p> : null}
+            {/* Mayor pages show every candidate in the one share chart above, so no per-person raw charts. */}
+            {/* A term comparison and the daily live categories draw every series on one shared axis
+                (the legend toggles lines). Other reports with several series (one per group or
+                category, on their own scales) sit two to a row as shorter charts. */}
+            {!mayorCity && path === "/tags/compare" && hasObservations && data.series && compareOnOneAxis(data.series) ? (
+                <section>
+                    <SectionHeading title="趨勢比較" />
+                    <div className={ui.panel}><SeriesCompareChart series={data.series} label={data.title || title} /></div>
+                </section>
+            ) : !mayorCity && path === "/live/trends/daily" && hasObservations && data.series && encodeOnOneAxis(data.series) ? (
+                <section>
+                    <SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} shareHeading="每日趨勢" />
+                </section>
+            ) : mayorCity ? null : <ReportCharts data={data} path={path} search={search} emptyHint={emptyHint}/>}
+    </>;
     return (
         <>
             <Heading
@@ -556,24 +578,7 @@ export async function ExpandedReport({
             ) : null}
             {cityRange && !cityRange.evidence ? <section className="my-4 text-sm leading-relaxed"><Elsewhere items={mayorElsewhere}/></section> : null}
             {mayorCity && data.series?.length ? <MayorShare part="candidates" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} /> : null}
-            {comparison && <LiveComparisonGuide data={data} />}
-            {termTrend && data.series?.[0]?.points.length ? <p className={ui.note}>
-                {data.series[0].points[0].time} 至 {data.series[0].points.at(-1)?.time} · 共 {data.series[0].points.length} 個時點，每點加總當日與前 6 天的數值。
-            </p> : null}
-            {/* Mayor pages show every candidate in the one share chart above, so no per-person raw charts. */}
-            {/* A term comparison and the daily live categories draw every series on one shared axis
-                (the legend toggles lines). Other reports with several series (one per group or
-                category, on their own scales) sit two to a row as shorter charts. */}
-            {!mayorCity && path === "/tags/compare" && hasObservations && data.series && compareOnOneAxis(data.series) ? (
-                <section>
-                    <SectionHeading title="趨勢比較" />
-                    <div className={ui.panel}><SeriesCompareChart series={data.series} label={data.title || title} /></div>
-                </section>
-            ) : !mayorCity && path === "/live/trends/daily" && hasObservations && data.series && encodeOnOneAxis(data.series) ? (
-                <section>
-                    <SeriesCompareChart series={data.series} label={data.title || title} max={COMPARE_MAX_ENCODED} shareHeading="每日趨勢" />
-                </section>
-            ) : mayorCity ? null : <ReportCharts data={data} path={path} search={search} emptyHint={emptyHint}/>}
+            {emptyTrend ? <details className="my-4 text-sm"><summary className="w-fit cursor-pointer py-3 font-medium">各組逐日數值與計算說明</summary><div className="space-y-3">{trendBody}</div></details> : trendBody}
             {/* Narrow sections (term/weight lists) keep to a readable width, sit side by side on wide
                 screens and show their first rows; the rest stay in the same table behind a native toggle. */}
             {cloudGap && <CloudEmpty path={path} search={search} data={data} coverage={meta.coverage}/>}

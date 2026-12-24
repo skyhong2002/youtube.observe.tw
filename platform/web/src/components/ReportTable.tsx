@@ -141,7 +141,7 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
      {rows.map((row,index)=><tr data-date-gap={!daily&&typeof row.date==="string"&&gaps?.empty.has(row.date)||undefined} className={tableStyle.row+(mobileCards?' '+cards.row+' max-sm:[&:not(:has(input:checked))>td[data-extra]]:hidden':'')} key={index}>
       {columns.map((column,i)=><td data-date-gap={gapColumn(column.key)} data-shared-status={shared(column.key)} data-label={mobileCards&&column.unit?column.label+'（'+column.unit+'）':column.label} data-extra={extra.has(column)||undefined} key={column.key} className={cellClass(column,i)+mobileCell(column,i)}>
        {i===lead?<div className={tableStyle.leadBox}><Cell value={row[column.key]} column={column} lead/></div>
-        :<Cell value={row[column.key]} column={column} phoneClip={phoneClip} people={people} daily={daily} differenceDays={differenceDays} reversals={reversals}/>}
+        :<Cell value={row[column.key]} column={column} otherTags={column.key==='tags'&&typeof row.otherTags==='number'?row.otherTags:0} phoneClip={phoneClip} people={people} daily={daily} differenceDays={differenceDays} reversals={reversals}/>}
       </td>)}
       {extra.size>0&&<td className="order-5 col-span-full border-0 p-0 sm:hidden">
        <label className="flex min-h-10 cursor-pointer items-center gap-2 border-t border-(--line) text-sm text-brand-700 dark:text-brand-300">
@@ -163,11 +163,13 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
   {table}
  </ReportDateFilter>;
 }
-function Cell({value,column,lead=false,phoneClip=false,people=false,daily=false,differenceDays,reversals}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean;differenceDays?:number;reversals?:ReadonlyMap<string,string>}){
+function Cell({value,column,otherTags=0,lead=false,phoneClip=false,people=false,daily=false,differenceDays,reversals}:{value:ReportValue|ReportCell|undefined;column:ReportColumn;otherTags?:number;lead?:boolean;phoneClip?:boolean;people?:boolean;daily?:boolean;differenceDays?:number;reversals?:ReadonlyMap<string,string>}){
  const cell=value!==null&&typeof value==='object'?value:{value:value??null};
  // Native disclosure remains keyboard-operable without hydrating every row.
  if(column.key==='tags'&&column.label==='頻道分類'&&typeof cell.value==='string'){
   const tags=cell.value.split(' · ').map(tag=>tag.trim()).filter(Boolean);
+  // The live lists name a few categories only; an empty one must not read as a channel without any.
+  if(!tags.length&&otherTags>0)return <span className="text-zinc-600 dark:text-zinc-400">其他 {count(otherTags)} 項</span>;
   if(tags.length>1)return <details className="group/categories w-40 whitespace-normal"><summary className="flex cursor-pointer items-center gap-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2" aria-label={`頻道分類：${tags[0]}，另 ${tags.length-1} 項`}><span className="min-w-0 truncate" title={tags[0]}>{tags[0]}</span><span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400"><span className="group-open/categories:hidden">+{tags.length-1}</span><span className="hidden group-open/categories:inline">收合</span></span></summary><ul className="mt-1 space-y-1 break-words text-xs">{tags.slice(1).map((tag,i)=><li key={i}>{tag}</li>)}</ul></details>;
  }
  const sources=cellSources(cell);

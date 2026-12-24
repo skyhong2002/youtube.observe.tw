@@ -138,15 +138,16 @@ function DesktopSamples({row}:{row:LiveRow}) {
     if(!row.trend.length)return <>—</>;
     const start=row.trend[0]!,end=row.trend.at(-1)!,gap=sampleGap(row),single=row.trend.length===1;
     const through=gap&&changeText(start.value,row.currentViewers);
-    // Short enough for the table to fit a 1366px screen; the date joins only when the last count is from another day.
+    // The date joins only when the last count is from another day.
     const lastClock=row.updatedAt&&(taipeiCalendarDate(row.updatedAt)===taipeiCalendarDate(end.time)?clockTime(row.updatedAt):shortDateTime(row.updatedAt));
     return <>
         <span className="inline-flex items-center justify-end gap-1.5" title={`台北時間 ${clockTime(start.time)}–${clockTime(end.time)} 共 ${row.trend.length} 筆取樣：${count(start.value)} → ${count(end.value)} 人${gap?`；末筆比最後觀測早 ${lagText(gap)}、${differenceText(gap)}`:''}`}><Trend row={row} className="h-4 w-8"/>
             <span className="text-base font-medium tabular-nums">{sampleChange(row)??(single?'僅 1 筆':'無法計算')}</span></span>
         <details className="group/samples">
             <summary className={'flex min-h-6 cursor-pointer list-none items-center justify-end gap-1 leading-4 tabular-nums [&::-webkit-details-marker]:hidden '+quiet}>
-                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">{through?`至 ${lastClock} ${through}`:'不含最後觀測'}</span>}<span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人</span></span><span className="sr-only">{through&&`（首筆到最後觀測 ${through}）`}，查看與最後觀測的差距</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
-            <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{row.trend.length} 筆取樣</span>
+                <span><span className="block">{clockTime(start.time)}{!single&&'–'+clockTime(end.time)}</span>{gap&&<span className="block">不含最後觀測</span>}</span><span className="sr-only">，查看取樣人數{through&&'與算到最後觀測的比例'}</span><span aria-hidden="true" className="group-open/samples:rotate-180">▾</span></summary>
+            <small className={'block leading-4 tabular-nums '+quiet}><span className="block">{count(start.value)}{!single&&' → '+count(end.value)} 人 · {row.trend.length} 筆</span>
+                {through&&<span className="block">算到 {lastClock} 為 {through}</span>}
                 {gap&&<><span className="block">末筆較最後觀測早 {lagText(gap)}</span><span className="block">{differenceText(gap)}</span></>}</small>
         </details>
     </>;
@@ -171,13 +172,13 @@ function DesktopCells({row,rank,asOf}:{row:LiveRow;rank:number;asOf:string}) {
         <td>{row.tags.length ? <span className={'line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] '+quiet} title={row.tags.map(tag=>tag.name).join('、')}><Tags row={row} className="hover:underline"/></span> : <small className={quiet}><Tags row={row} className="hover:underline"/></small>}</td>
         <td><small><time dateTime={start??undefined} title={dateTime(start)}>{shortDateTime(start)}</time>{!row.startedAt&&row.publishedAt&&<span className={'block '+quiet}>發布時間</span>}</small></td>
         <td className="number"><small className={quiet}>{count(row.allTimePeak)}</small>
-            {summaryPeakLower(row)&&<small className={'block leading-4 '+quiet} title="摘要另行更新，比較同一天請用觀測日峰值"><span className="block">低於日峰值</span><span className="block">另次更新</span></small>}</td>
+            {summaryPeakLower(row)&&<span className="sr-only">，另次更新，低於日峰值</span>}</td>
     </>;
 }
 
 /** Latest live observations. The count to cite, its time and the same-day peak lead every row; on phones,
  * samples, the separately refreshed summary peak and sources open on demand, or surface when they are the sort. */
-export function LiveCurrent({rows,offset=0,total,complete,asOf,empty}:{rows:LiveRow[];offset?:number;total:number|null;complete?:string;asOf:string;empty?:ReactNode}) {
+export function LiveCurrent({rows,offset=0,total,complete,asOf,updatedAt=null,empty}:{rows:LiveRow[];offset?:number;total:number|null;complete?:string;asOf:string;/** Newest observation listed. */updatedAt?:string|null;empty?:ReactNode}) {
     return <>
         <div className="mb-1 flex flex-wrap items-center gap-x-2 sm:mb-3">
             <details className="group/sum min-w-0 text-[13px] text-zinc-700 open:basis-full sm:text-sm dark:text-zinc-300">
@@ -194,7 +195,7 @@ export function LiveCurrent({rows,offset=0,total,complete,asOf,empty}:{rows:Live
                     <Fact label="摘要峰值">來自另一份直播摘要，更新時間不同，可能較低。</Fact>
                 </dl>
             </details>
-            <RefreshControl/>
+            <RefreshControl observed={rows.length?{stamp:updatedAt,requestedAt:asOf}:undefined}/>
         </div>
         <noscript><p className="mb-2 text-[13px]">未啟用 JavaScript：依最後觀測在線由高到低排列，無法換排序或自動檢查。<a className="underline" href="">重新載入</a></p></noscript>
         {rows.length ? <LiveSortable columns={COLUMNS} complete={complete} rowClassName={table.row} tableClassName={`${table.nowrap} w-full [&_td]:py-1.5 [&_td]:align-middle`} rows={rows.map((row,index)=>{

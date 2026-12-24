@@ -13,8 +13,8 @@ export function observationAge(value: string | null, now: number) {
     return hours < 24 ? hours + ' 小時前' : Math.floor(hours / 24) + ' 天前';
 }
 
-type ObservationTime = {stamp: string | null; requestedAt: string};
-function useObservationAge({stamp,requestedAt}:ObservationTime) {
+export type ObservationTime = {stamp: string | null; requestedAt: string};
+export function useObservationAge({stamp,requestedAt}:ObservationTime) {
     const [clock, setClock] = useState<number | null>(null);
     useEffect(() => {
         const tick = () => setClock(Date.now());

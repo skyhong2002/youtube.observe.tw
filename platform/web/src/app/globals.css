@@ -893,3 +893,8 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
   .mayor-readings tbody th { grid-column: 1 / -1; padding-bottom: 0; }
   .mayor-readings td { font-size: .8125rem; }
 }
+
+/* The election chart keeps its place under the site header while the six readings scroll past it. */
+@media (width < 64rem) and (min-height: 700px) {
+  .mayor-chart { position: sticky; top: 3.75rem; z-index: 5; background: var(--panel); }
+}

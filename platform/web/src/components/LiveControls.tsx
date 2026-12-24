@@ -4,7 +4,7 @@ import {first} from '@/lib/format';
 import type {ReportMeta,Search} from '@/lib/api';
 import {FilterPicker} from './FilterPicker';
 import {LiveDisclosure} from './LiveDisclosure';
-import {LiveReportMenu} from './LiveReportMenu';
+import {CurrentLiveMenu,LiveReportMenu} from './LiveReportMenu';
 import {ReportFilterForm} from './ReportFilterForm';
 
 const TAXONOMY=[['or','任一分類'],['tagid','同時符合'],['not','排除']] as const;
@@ -36,7 +36,7 @@ export function liveConditions(search:Search,asOf?:string) {
 }
 
 /** Report switcher and filters of /live/current in one row. Both name their current state while closed. */
-export function LiveControls({search,path,meta,asOf}:{search:Search;path:string;meta:ReportMeta;asOf?:string}) {
+export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search;path:string;meta:ReportMeta;asOf?:string;/** Rows are shown, so their age decides what the report is called. */listed?:boolean}) {
     const tabs=familyTabs(path,search,meta.coverage).map(tab=>({...tab,current:currentTab(tab.href,path)}));
     const {channels}=liveViewTabs(search);
     const conditions=liveConditions(search,asOf);
@@ -49,7 +49,7 @@ export function LiveControls({search,path,meta,asOf}:{search:Search;path:string;
     return <div className="mb-1 sm:mb-3">
         {/* `items-start` keeps the closed half its own height beside an open panel. */}
         <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-1">
-            <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>
+            {listed ? <CurrentLiveMenu key={'menu'+formKey} tabs={tabs} observed={{stamp:meta.updatedAt,requestedAt:meta.requestedAt}}/> : <LiveReportMenu inline key={'menu'+formKey} tabs={tabs}/>}
             <LiveDisclosure key={formKey} side="end" className="live-controls [&_form]:mb-0 [&_form]:mt-3" summary={<span className="min-w-0 lg:flex lg:items-baseline lg:gap-3">
                 <span className="block text-xs text-zinc-600 lg:shrink-0 lg:text-sm lg:font-semibold lg:text-brand-700 dark:text-zinc-400 lg:dark:text-brand-300">篩選條件</span>
                 <span className="block truncate font-semibold text-zinc-900 lg:hidden dark:text-zinc-100">{conditions.short}</span>

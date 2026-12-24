@@ -275,3 +275,12 @@ test("a category trend tells missing days apart from a metric without usable val
     assert.doesNotMatch(partial,/缺少每日紀錄/);
     assert.match(partial,/<h2[^>]*>觀測資料<\/h2>.*?<table/s);
 });
+
+test("an empty trend is one card: its method and per-group zeros fold behind one line, measured ones stay open",async t=>{
+    let known:Record<string,number>={};
+    serve(t,(path,q)=>path.endsWith("/live/trends")?{data:live(q.get("from")??"2026-10-01",q.get("to")??"2026-10-11",known)}:503);
+    const folded=await page(keywordLive);
+    assert.match(folded,/沒有直播趨勢值.*<details[^>]*><summary[^>]*>各組逐日數值與計算說明<\/summary>.*所列 2 組/s);
+    known={"2026-10-11":3};
+    assert.doesNotMatch(await page(keywordLive),/各組逐日數值與計算說明/);
+});

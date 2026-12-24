@@ -443,6 +443,7 @@
     clip-path: inset(50%);
   }
   .mastheadCloud:has([data-keyword-window-pane]:empty) { gap: 4px; margin-bottom: 8px; }
-  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudLink { font-size: 12px; }
+  /* 完整排行 below leads to the same page. */
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudLink { display: none; }
   .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { flex-basis: auto; text-align: center; font-weight: 600; }
 }

@@ -186,10 +186,10 @@ test('live phone cards expose their original rank, and desktop attribution and m
  const trend=render(liveList({rows:[{...live,trend:[{time:'2026-10-20T21:00:00Z',value:5},{time:'2026-10-20T23:12:00Z',value:9}]}]}));
  assert.match(trend,/<polyline points=/);
  assert.match(trend,/title="台北時間 05:00–07:12 共 2 筆取樣：5 → 9 人"/);
- assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12<.*2 筆取樣/s);
+ assert.match(trend,/>\+80\.0%<.*<details.*05:00–07:12<.*5 → 9 人 · 2 筆/s);
  // The separate summary peak keeps its column and says in place when it trails the day's peak.
  const lower=(allTimePeak:number|null)=>{const out=render(liveList({rows:[{...live,allTimePeak}]}));return out.slice(out.indexOf('<div class="table-frame'));};
- assert.match(lower(12),/>12<\/small><small[^>]*>.*低於日峰值.*另次更新.*<\/small><\/td>/);
+ assert.match(lower(12),/>12<\/small><span class="sr-only">.*另次更新，低於日峰值<\/span><\/td>/);
  for(const value of [null,20,30])assert.doesNotMatch(lower(value),/低於日峰值/);
  bodyRows(html).forEach(row=>assertVideoIdentityRow(row,liveVideoName,liveThumb));
 });
@@ -308,4 +308,12 @@ test('video sort headers keep research filters and restart the page with the sel
   for(const k of ['q','min','limit'] as const)assert.equal(q.get(k),search[k]);
   assert.ok(!q.has('offset')&&!q.has('cursor'));
  }
+});
+
+test('a live report never shows an unlisted category as missing',()=>{
+ const columns=[{key:'video',label:'影片'},{key:'channel',label:'頻道'},{key:'tags',label:'頻道分類'},{key:'peak',label:'峰值',kind:'number' as const}];
+ const table=(row:Record<string,unknown>)=>renderToStaticMarkup(createElement(ReportTable,{columns,rows:[{video:'甲',channel:'乙',peak:3,...row}] as never,label:'直播'}));
+ assert.match(table({tags:'',otherTags:2}),/>其他 2 項</);
+ assert.doesNotMatch(table({tags:'',otherTags:0}),/其他/);
+ assert.match(table({tags:'新聞',otherTags:2}),/新聞/);assert.doesNotMatch(table({tags:'新聞',otherTags:2}),/其他 2 項/);
 });

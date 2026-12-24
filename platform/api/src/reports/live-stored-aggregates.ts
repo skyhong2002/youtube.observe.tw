@@ -1,7 +1,7 @@
 import {sql} from 'drizzle-orm';
 import type {Reader,Row} from '../db/client.js';
 import {ReportReadBound} from './cache-weights.js';
-import {observedCount,visibleLiveTags,liveChannelTitleSql,LIVE_READ_LIMITS} from './live-observations.js';
+import {observedCount,visibleLiveTags,liveChannelTitleSql,LIVE_READ_LIMITS,otherLiveTags} from './live-observations.js';
 import {aggregateControls,aggregatePeriod,shiftLiveDate} from './live-aggregate-period.js';
 import {BadQuery,search,tagFilter,type Query} from './query.js';
 import {integer,latest,text,tags} from './normalize.js';
@@ -41,7 +41,7 @@ export function registerStoredLiveAggregates(register:Register,reader:Reader,clo
  register('/live/channels',async(_p,q)=>{
   const period=await aggregatePeriod(reader,q,clock,'channels'),[logs,tagNames]=await Promise.all([storedLogs(reader,q,period.from,period.to,true),names()]);
   const groups=logs.map(r=>{const sum=observedCount(r.sum_current),count=observedCount(r.count_rows),peak=observedCount(r.max_current),id=integer(r.u_id);if(sum===null||count===null||peak===null||id===null)throw new ReportReadBound('Live aggregate is not an exact safe integer.');return {id,row:r,sum,count,peak};});
-  const rows=groups.sort((x,y)=>y.sum-x.sum||x.id-y.id).map((g,i)=>({rank:i+1,channel:link(text(g.row.channel_title)||String(g.id),`/channels/${g.id}`),tags:visibleLiveTags(g.row.tags,tagNames).map(t=>t.name).join(' · '),total:g.sum,observations:g.count,peak:g.peak,peakDate:text(g.row.the_date).slice(0,10),peakVideo:link(text(g.row.title)||text(g.row.videoId),`/videos/${encodeURIComponent(text(g.row.videoId))}`)}));
+  const rows=groups.sort((x,y)=>y.sum-x.sum||x.id-y.id).map((g,i)=>({rank:i+1,channel:link(text(g.row.channel_title)||String(g.id),`/channels/${g.id}`),tags:visibleLiveTags(g.row.tags,tagNames).map(t=>t.name).join(' · '),otherTags:otherLiveTags(g.row.tags),total:g.sum,observations:g.count,peak:g.peak,peakDate:text(g.row.the_date).slice(0,10),peakVideo:link(text(g.row.title)||text(g.row.videoId),`/videos/${encodeURIComponent(text(g.row.videoId))}`)}));
   return {...table('直播頻道觀測排行',[{key:'rank',label:'排名',kind:'number'},{key:'channel',label:'頻道'},{key:'tags',label:'頻道分類'},{key:'total',label:'來源列峰值加總',kind:'number'},{key:'observations',label:'正值觀測列數',kind:'number'},{key:'peak',label:'單列最高峰值',kind:'number'},{key:'peakDate',label:'最高峰值日期',kind:'date'},{key:'peakVideo',label:'最高峰值影片'}],rows,q,{...aggregateControls(q,period,'channels'),updatedAt:latest(...logs.flatMap(r=>[r.mtime,r.ctime])),notes:[storedNote,'同峰值選最新日期／來源列；頻道總值同分依頻道ID排序。影片標題在顯示快取缺少時使用同ID原始影片標題，再使用影片ID。','預設以最新來源日誌日為終點，往前7日並含終點，共8個日期。日期錯誤與過大範圍不自動交換或截斷。']}),evidenceCoverage:{source:'stored-log-row-peaks',aggregateRows:logs.length,aggregateRowCap:LIVE_READ_LIMITS.rows,from:period.from,to:period.to}};
  });
  register('/live/trends/daily',async(_p,input)=>{

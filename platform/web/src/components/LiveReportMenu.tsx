@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {useRef,useSyncExternalStore} from 'react';
 import {reportLinkPrefetch} from '@/lib/report-contract';
 import {LiveDisclosure} from './LiveDisclosure';
+import {useObservationAge,type ObservationTime} from './ObservationAge';
 
 type Tab = {href:string; label:string; current?:boolean};
 
@@ -40,6 +41,11 @@ function subscribe(resize:()=>void) {
 
 /** Wide layouts expose every report. The compact disclosure remains usable without scripts.
  * `inline` shares one row with the filters: the caller supplies the row and its spacing. */
+/** Once the listed observations are an hour old, the current report is no longer called the latest. */
+export function CurrentLiveMenu({tabs,observed}: {tabs:Tab[];observed:ObservationTime}) {
+    const age=useObservationAge(observed);
+    return <LiveReportMenu inline tabs={age?tabs.map(tab=>tab.current?{...tab,label:'最後一次觀測'}:tab):tabs}/>;
+}
 export function LiveReportMenu({tabs,inline=false}: {tabs:Tab[];inline?:boolean}) {
     const wide=useSyncExternalStore(subscribe,()=>desktop().matches,()=>false);
     const summary=useRef<HTMLElement>(null);

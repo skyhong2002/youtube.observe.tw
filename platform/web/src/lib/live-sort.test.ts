@@ -62,6 +62,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {AppRouterContext} from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import {menuShift} from '../components/LiveDisclosure';
 import {LiveCurrent,peakDate,sampleGap} from '../components/LiveCurrent';
+import {CurrentLiveMenu} from '../components/LiveReportMenu';
 import type {LiveRow} from './api';
 
 const live:LiveRow={id:'test',title:'交通現場',currentViewers:300,todayPeak:400,allTimePeak:310,
@@ -134,7 +135,7 @@ test('a sample log that trails the last observation states the gap and never rep
  assert.equal(sampleGap({...live,updatedAt:'2026-10-11T09:58:00Z'}),null);
  const html=current([live]),table=html.slice(html.indexOf('<table'));
  assert.match(phone(html),/另一份取樣日誌，末筆比最後觀測早 1 分、多 50 人；首筆到最後觀測為 −25\.0%。/);
- assert.match(table,/>300<\/strong>.*−12\.5%.*17:55–17:59.*至 18:00 −25\.0%.*400 → 350 人.*末筆較最後觀測早 1 分<.*>多 50 人</s);
+ assert.match(table,/>300<\/strong>.*−12\.5%.*17:55–17:59.*不含最後觀測.*<\/summary>.*400 → 350 人 · 2 筆.*算到 18:00 為 −25\.0%.*末筆較最後觀測早 1 分<.*>多 50 人</s);
  assert.match(phone(current([{...live,currentViewers:1350,updatedAt:'2026-10-11T12:04:00Z'}])),/早 2 小時 5 分、少 1,000 人/);
  assert.match(phone(current([{...live,currentViewers:350,updatedAt:'2026-10-11T10:59:00Z'}])),/早 1 小時、人數相同/);
  assert.doesNotMatch(current([{...live,updatedAt:'2026-10-11T09:59:00Z'}]),/較最後早|末筆比最後觀測早/);
@@ -209,7 +210,7 @@ test('an empty scoped page offers the checked count of all channels and keeps th
 test('live totals identify a partial list and lower summary peaks retain both measurements',()=>{
  const html=current([live],{total:52});
  assert.match(html,/列出 1 場.*最後在線、當日取樣與每日紀錄.*來自另一份直播摘要/s);
- assert.match(html,/>400<\/b><small.*>310<\/small><small[^>]*>.*低於日峰值/s);
+ assert.match(html,/>400<\/b><small.*>310<\/small><span class="sr-only">.*低於日峰值/s);
  assert.match(phone(html),/低於觀測日峰值/);
  for(const allTimePeak of [400,500,null])assert.doesNotMatch(current([{...live,allTimePeak}]),/低於觀測日峰值/);
 });
@@ -219,5 +220,16 @@ test('categories outside the live short list are said to exist, and a change fro
  assert.match(html,/頻道分類<\/dt><dd[^>]*><a [^>]*href="\/channels\/\d+"[^>]*>其他 2 項/);
  assert.doesNotMatch(current([{...live,tags:[],otherTags:0}]),/>其他 \d+ 項/);
  const rise=current([{...live,trend:[{time:'2026-10-11T09:55:00Z',value:0},{time:'2026-10-11T09:59:00Z',value:9}]}]);
- assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/至 18:00 |Infinity|NaN/);
+ assert.match(rise,/無法計算.*不含最後觀測/s);assert.doesNotMatch(rise,/算到 18:00|Infinity|NaN/);
+});
+
+test('an expired list is called the last observation and says when it was last checked; a fresh one is not',()=>{
+ const tabs=[{href:'/live/current',label:'最新觀測排行',current:true},{href:'/live/upcoming',label:'直播預告'}];
+ const menu=(requestedAt:string)=>renderToStaticMarkup(createElement(CurrentLiveMenu,{tabs,observed:{stamp:'2026-10-11T10:00:00Z',requestedAt}}));
+ assert.match(menu('2026-10-11T10:05:00Z'),/最新觀測排行/);assert.doesNotMatch(menu('2026-10-11T10:05:00Z'),/最後一次觀測/);
+ assert.match(menu('2026-10-14T10:05:00Z'),/最後一次觀測/);assert.doesNotMatch(menu('2026-10-14T10:05:00Z'),/最新觀測排行/);
+ const refresh=(requestedAt:string)=>current([live],{updatedAt:'2026-10-11T10:00:00Z',asOf:requestedAt});
+ assert.match(refresh('2026-10-14T10:05:00Z'),/上次檢查 10\/14 18:05，沒有更新的觀測/);
+ assert.doesNotMatch(refresh('2026-10-11T10:05:00Z'),/上次檢查/);
+ assert.doesNotMatch(current([],{asOf:'2026-10-14T10:05:00Z'}),/上次檢查/);
 });

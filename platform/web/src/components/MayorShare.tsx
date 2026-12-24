@@ -143,6 +143,8 @@ type CardsProps={people:TrendSeries[];dates:string[];coverage:BucketCoverage[];v
 /** The cards follow the chart's selected date. Each card also states its date and line code, since on
  * a phone it is read alone, far from both the chart and the line above the cards. */
 function MayorCards({people,dates,coverage,view,unit,trendLabel,trendHref,personHref}:CardsProps){
+ // The chart's own phone readings already give both values for this date; the cards then keep the two links.
+ const repeated=' max-lg:hidden';
  const {index,newest,linked,standing}=cardDay(dates,people,view,useSelectedDay()),date=dates[index],covered=coverage[index];
  const full=covered?.status==='complete'||covered?.status==='provisional',comparable=people.some(p=>finite(p.share[index]?.value));
  return <section className="space-y-3" aria-label="候選人媒體聲量占比">
@@ -153,13 +155,13 @@ function MayorCards({people,dates,coverage,view,unit,trendLabel,trendHref,person
    {index!==newest&&<span className="block">本期最新為 {dates[newest]}{linked&&'，可在上方趨勢圖改選日期'}。</span>}
   </p>
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{people.map((p,i)=>
-   <article key={p.name} className={ui.panel+' space-y-3'}>
+   <article key={p.name} className={ui.panel+' space-y-3'+(linked?' max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:justify-between max-lg:gap-2 max-lg:space-y-0 max-lg:py-2.5':'')}>
     <div>
      <div className="flex items-start gap-2"><CodeBadge code={trendCode(i)} color={p.color}/><span className="sr-only">圖上代號 {trendCode(i)}</span>
       <Link className="min-w-0 font-semibold [overflow-wrap:anywhere] hover:underline" href={personHref(p.name)}>{p.name}</Link></div>
-     <p className="mt-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-300">資料日 {date}（{standing}）</p>
+     <p className={'mt-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-300'+(linked?repeated:'')}>資料日 {date}（{standing}）</p>
     </div>
-    <div className="grid grid-cols-2 gap-2"><div className="min-w-0"><strong className="block text-lg tabular-nums">{share(p.share[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">媒體聲量占比{covered&&coverageTag(covered)}</small></div>
+    <div className={'grid grid-cols-2 gap-2'+(linked?repeated:'')}><div className="min-w-0"><strong className="block text-lg tabular-nums">{share(p.share[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">媒體聲量占比{covered&&coverageTag(covered)}</small></div>
      <div className="min-w-0"><strong className="block text-lg tabular-nums [overflow-wrap:anywhere]">{count(p.raw[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">截至當日 7 天{unit}</small></div></div>
     <div className="flex flex-wrap gap-2 text-sm"><Link className={cardAction} href={personHref(p.name,date)}>每日儀表板</Link>
      <Link className={cardAction} href={trendHref(p.name)}>{trendLabel}</Link></div>
