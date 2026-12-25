@@ -183,6 +183,11 @@ test('live controls name the report and every filter while closed, and forms kee
   for(const classes of panels)assert.doesNotMatch(classes,/(?:^|\s)(?:absolute|fixed|z-)/);
   for(const [name,value] of [['q','交通'],['tagid','5'],['not','1,2'],['channelIds','7']])assert.match(html,new RegExp(`name="${name}"[^>]*value="${value}"`),name);
   assert.match(html,/<option value="24" selected="">/);
+  // Both copies submit exactly the same fields, and no id is shared between them.
+  const forms=[...html.matchAll(/<form[^>]*action="\/live\/current".*?<\/form>/gs)].map(m=>[...m[0].matchAll(/<(?:input|select)[^>]*name="([^"]+)"[^>]*>/g)].map(f=>[f[1],f[0].match(/ value="([^"]*)"/)?.[1]??'']));
+  assert.equal(forms.length,2);assert.deepEqual(forms[0],forms[1]);
+  assert.deepEqual(new Set(forms[1]!.map(([name])=>name)),new Set(['channelIds','q','tagid','not','hours']));
+  const ids=[...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
   assert.match(html,/action="\/live\/current" method="get"/);
  }finally{globalThis.fetch=original;}
 });

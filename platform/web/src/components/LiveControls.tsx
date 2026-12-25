@@ -3,7 +3,7 @@ import {familyTabs,currentTab,liveScopeLead,liveViewTabs} from '@/lib/report-nav
 import {first} from '@/lib/format';
 import type {ReportMeta,Search} from '@/lib/api';
 import {FilterPicker} from './FilterPicker';
-import {LiveDisclosure} from './LiveDisclosure';
+import {LiveDisclosure,LiveFilterPanel} from './LiveDisclosure';
 import {CurrentLiveMenu,LiveReportMenu} from './LiveReportMenu';
 import {ReportFilterForm} from './ReportFilterForm';
 
@@ -43,7 +43,8 @@ export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search
     const lead=liveScopeLead(search);
     const hours=first(search.hours)||'';
     const starts=HOURS.some(([value])=>value===hours)?HOURS:[...HOURS,[hours,hours+' 小時內']];
-    const formKey=JSON.stringify([path,search]);
+    // Listing more rows changes only `limit`: it must not reset what the reader has typed but not applied.
+    const formKey=JSON.stringify([path,{...search,limit:undefined}]);
     const mode=present(search.tagid)?'tagid':'or';
     const pill='min-h-11 rounded-full border border-zinc-300 bg-white px-3.5 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300';
     // Rendered once for each layout, of which only one is displayed; each copy keeps its own field state.
@@ -92,10 +93,10 @@ export function LiveControls({search,path,meta,asOf,listed=false}:{search:Search
                 {panel()}
             </LiveDisclosure>
             {/* A wide screen has room for the search and categories themselves, so none of them waits behind a press. */}
-            <div key={'wide'+formKey} className="live-filters hidden rounded-xl border border-zinc-300 px-3 py-2 text-sm lg:block dark:border-zinc-700 [&_form]:mb-0 [&_form]:mt-2">
+            <LiveFilterPanel key={'wide'+formKey} className="live-filters hidden rounded-xl border border-zinc-300 px-3 py-2 text-sm lg:block dark:border-zinc-700 [&_form]:mb-0 [&_form]:mt-2">
                 {panel()}
                 {(conditions.detailed || lead) && <p className="mt-2 leading-normal [overflow-wrap:anywhere]"><span className="font-semibold">已套用</span> {conditions.full}{lead && '（'+lead+'）'}</p>}
-            </div>
+            </LiveFilterPanel>
         </div>
         {conditions.detailed && <p className="mt-1.5 text-[13px] leading-normal text-zinc-700 [overflow-wrap:anywhere] lg:hidden dark:text-zinc-300">{conditions.full}</p>}
     </div>;

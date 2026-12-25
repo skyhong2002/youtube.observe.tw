@@ -221,6 +221,8 @@ test('wide screens link the other cities of the same region directly, keeping th
  const near=(city:string)=>html(city).match(/<nav aria-label="同區縣市"[^>]*max-sm:hidden peer-open:hidden[^>]*>(.*?)<\/nav>/s)![1]!;
  assert.deepEqual([...near('hualien').matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(m=>[m[1],m[2]]),[['/mayor/cities/taitung?type=tags_video&amp;days=60&amp;view=share','台東縣']]);
  assert.equal(near('taipei').match(/<a /g)?.length,6);assert.doesNotMatch(near('taipei'),/台北市|台中市/);
+ const ranged=renderToStaticMarkup(createElement(MayorSwitcher,{city:'taitung',view:'raw',search:{from:'2026-09-01',to:'2026-09-30',today:'2'}}));
+ assert.match(ranged,/aria-label="同區縣市".*href="\/mayor\/cities\/hualien\?from=2026-09-01&amp;to=2026-09-30&amp;today=2"/s);assert.doesNotMatch(ranged,/view=/);
  // The full list of 22 stays one press away.
  assert.equal(html('taipei').match(/<details[^>]*>.*?<\/details>/s)![0].match(/<a /g)?.length,22);
 });

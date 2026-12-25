@@ -782,7 +782,7 @@ body:has(main [data-method-page]) [data-footer-method] { display: none; }
 }
 
 /* One compact row on the live board when the controls fit. */
-.live-controls input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
+:is(.live-controls, .live-filters) input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
 @media (max-width: 639px) {
   .live-controls input[type=search] { max-width: none; }
 }

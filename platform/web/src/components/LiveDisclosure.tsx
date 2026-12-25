@@ -8,10 +8,8 @@ const GAP=8;
 export const menuShift=(buttonTop:number,menuBottom:number,viewportBottom:number,headerBottom:number)=>
     Math.max(0,Math.min(menuBottom+GAP-viewportBottom,buttonTop-headerBottom-GAP));
 
-/** A native disclosure that opens in the page flow: the report moves down, so neither the table header
- * that follows the page nor the site header can cover the panel, with or without scripts.
- * Below `lg` two of them share a row; `side` says which half this one is, and its panel spans both. */
-export function LiveDisclosure({summary,children,side,className=''}:{summary:ReactNode;children:ReactNode;side:'start'|'end';className?:string}) {
+/** Keeps a picker opened inside the returned box, whose menu floats and grows, within the viewport. */
+function useRevealedMenu(){
     const panel=useRef<HTMLDivElement>(null);
     useEffect(()=>{
         const box=panel.current;
@@ -29,6 +27,19 @@ export function LiveDisclosure({summary,children,side,className=''}:{summary:Rea
         observer.observe(box,{childList:true,subtree:true});
         return ()=>observer.disconnect();
     },[]);
+    return panel;
+}
+
+/** The same live filters where the screen is wide enough to leave them open. */
+export function LiveFilterPanel({children,className}:{children:ReactNode;className:string}) {
+    return <div ref={useRevealedMenu()} className={className}>{children}</div>;
+}
+
+/** A native disclosure that opens in the page flow: the report moves down, so neither the table header
+ * that follows the page nor the site header can cover the panel, with or without scripts.
+ * Below `lg` two of them share a row; `side` says which half this one is, and its panel spans both. */
+export function LiveDisclosure({summary,children,side,className=''}:{summary:ReactNode;children:ReactNode;side:'start'|'end';className?:string}) {
+    const panel=useRevealedMenu();
     // Nothing closes on an outside press: the report would move up under the pointer before the click lands.
     return <details name="live-controls" className={'group/panel min-w-0 text-sm '+className}
         onToggle={event=>{
