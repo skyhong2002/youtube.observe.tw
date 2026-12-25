@@ -215,3 +215,12 @@ test('the longest city period offers a previous period and labels the shorter co
  assert.match(people,/tags\/compare\?[^"]*from=2026-07-13&amp;to=2026-10-10".*末 90 天關鍵字趨勢/s);
  assert.doesNotMatch(people,/days=366/);
 });
+
+test('wide screens link the other cities of the same region directly, keeping the period, metric and share mode',()=>{
+ const html=(city:string)=>renderToStaticMarkup(createElement(MayorSwitcher,{city,view:'share',search:{type:'tags_video',days:'60'}}));
+ const near=(city:string)=>html(city).match(/<nav aria-label="同區縣市"[^>]*max-sm:hidden peer-open:hidden[^>]*>(.*?)<\/nav>/s)![1]!;
+ assert.deepEqual([...near('hualien').matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(m=>[m[1],m[2]]),[['/mayor/cities/taitung?type=tags_video&amp;days=60&amp;view=share','台東縣']]);
+ assert.equal(near('taipei').match(/<a /g)?.length,6);assert.doesNotMatch(near('taipei'),/台北市|台中市/);
+ // The full list of 22 stays one press away.
+ assert.equal(html('taipei').match(/<details[^>]*>.*?<\/details>/s)![0].match(/<a /g)?.length,22);
+});

@@ -190,7 +190,9 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
  const type=one('type'),days=one('days'),explicit=Boolean(one('from')||one('to')||one('today'));
  const base='inline-flex min-h-9 items-center rounded-md px-2.5 text-sm',idle=base+' text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',active=base+' bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-200';
  const chip=(on:boolean,label:string,to:string)=><Link key={to+label} href={to} aria-current={on?'page':undefined} className={on?active:idle}>{label}</Link>;
- const cityNav=(className:string)=><nav aria-label="縣市" className={'grid gap-2 sm:grid-cols-2 lg:grid-cols-5 '+className}>{REGIONS.map(([label,keys])=><div key={label} className="px-1 py-1"><p className="mb-1 px-1 text-xs font-semibold text-zinc-500">{label}</p><div className="flex flex-wrap gap-1">{keys.filter(key=>cities[key]).map(key=>chip(key===city,cities[key].label,href(key,{type,days,from:one('from'),to:one('to'),today:one('today')})))}</div></div>)}</nav>;
+ const cityHref=(key:string)=>href(key,{type,days,from:one('from'),to:one('to'),today:one('today')});
+ const region=REGIONS.find(([,keys])=>keys.includes(city)),neighbours=region?.[1].filter(key=>key!==city&&cities[key])??[];
+ const cityNav=(className:string)=><nav aria-label="縣市" className={'grid gap-2 sm:grid-cols-2 lg:grid-cols-5 '+className}>{REGIONS.map(([label,keys])=><div key={label} className="px-1 py-1"><p className="mb-1 px-1 text-xs font-semibold text-zinc-500">{label}</p><div className="flex flex-wrap gap-1">{keys.filter(key=>cities[key]).map(key=>chip(key===city,cities[key].label,cityHref(key)))}</div></div>)}</nav>;
  return <div className="space-y-3">
   {from&&from===to&&<nav aria-label="切換縣市觀測日期" className="flex flex-wrap items-center gap-2 text-sm">
    {[-1,1].map(delta=>{
@@ -201,10 +203,15 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
     </Link>;
    })}
   </nav>}
-  <details className="group"><summary className={ui.button+' cursor-pointer list-none gap-1.5'}>
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+  <details className="group peer min-w-0 open:w-full"><summary className={ui.button+' cursor-pointer list-none gap-1.5'}>
    縣市：{cities[city]?.label??city}<span className="text-xs text-zinc-600 dark:text-zinc-300">切換縣市</span>
    <span aria-hidden="true" className="text-zinc-500 group-open:rotate-180">▾</span>
   </summary>{cityNav('mt-2')}</details>
+  {/* The other cities of the same region need no press on wider screens. Opening the full list replaces this row. */}
+  {neighbours.length>0&&<nav aria-label="同區縣市" className="flex flex-wrap items-center gap-1 max-sm:hidden peer-open:hidden"><span className="mr-1 text-xs text-zinc-600 dark:text-zinc-300">{region![0]}其他縣市</span>
+   {neighbours.map(key=><Link key={key} href={cityHref(key)} prefetch={false} className={idle}>{cities[key]!.label}</Link>)}</nav>}
+  </div>
   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
    <nav aria-label="日期範圍" className="flex flex-wrap gap-1">{PERIODS.map(([value,label])=>chip(!explicit&&Number(days||30)===value,label,href(city,{type,days:String(value)})))}</nav>
    <nav aria-label="指標" className="flex flex-wrap items-center gap-1 border-zinc-300 sm:border-l sm:pl-4 dark:border-zinc-700">{METRICS.map(([value,label])=>chip((type||'tags_views')===value,label,href(city,{type:value,days,from:one('from'),to:one('to'),today:one('today')})))}
