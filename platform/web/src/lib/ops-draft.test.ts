@@ -44,7 +44,7 @@ test('S11: saving locks all category choices only for that channel, including on
  drafts.keep(1,draft);
  drafts.keep(2,{base:[],wanted:new Set([20])});
  const editor=(channelId:number)=>renderToStaticMarkup(createElement(TagEditor,{
-  channel:{channelId,channelTitle:'測試',youtubeChannelId:'test',status:'active',tags:[],subscribers:null,videos:null,weekVideos:0,latestVideoAt:null,statsAt:null,addedAt:null},
+  channel:{channelId,channelTitle:'測試',youtubeChannelId:'test',archived:false,tags:[],subscribers:null,videos:null,statsAt:null,addedAt:null},
   tags,drafts,saving,accepted,onSaving:noop,onQueued:noop,onDetachedError:noop
  }));
  const options=(id:number)=>editor(id).match(/<button [^>]*aria-pressed="(?:true|false)"[^>]*>/g)??[];

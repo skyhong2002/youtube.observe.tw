@@ -6,6 +6,7 @@ import {registerAuth} from '../src/auth/index.js';
 import {AuthStoreFailure} from '../src/auth/store.js';
 import {accountActivity,channelStatus,editorialKind,registerManage,type ActivityStore} from '../src/manage/routes.js';
 import type {Reader,Row} from '../src/db/client.js';
+import {withChannelUploads} from '../../shared/manage-contracts.js';
 import {authEnv,memoryAuthStore} from './auth-fixture.js';
 const now=new Date('2026-10-17T04:00:00Z'),dialect=new MySqlDialect();
 const cookie=(headers:Record<string,any>,name:string)=>{const values=headers['set-cookie'];return(Array.isArray(values)?values:[values]).find((v:string)=>v?.startsWith(name+'='))?.split(';')[0] as string;};
@@ -42,13 +43,19 @@ it('admin overview routes are session-admin only and list archived channels with
  });
  const store:ActivityStore={activity:async()=>[{userId:1,follows:1,saves:0,apiKeys:0,feed:false,sessions:1,editorial:{event:0,nomination:0,decision:0},keywordReviews:0,roleChanges:0,lastActiveAt:null}],close:async()=>{}};
  const s=await setup(reader,store);try{
-  for(const url of ['/auth/admin/user-activity','/auth/admin/channels','/auth/admin/content?source=UCabcdefghijklmnopqrstuv']){
+  for(const url of ['/auth/admin/user-activity','/auth/admin/channels','/auth/admin/channels?view=directory','/auth/admin/channels?view=uploads','/auth/admin/content?source=UCabcdefghijklmnopqrstuv']){
    expect((await s.app.inject(url)).statusCode).toBe(401);
    expect((await s.app.inject({url,headers:{cookie:s.reader}})).json()).toEqual({error:{code:'ADMIN_REQUIRED'}});
    expect((await s.app.inject({url,headers:{cookie:s.admin,authorization:'Bearer x'}})).statusCode).toBe(401);
   }
   const activity=await s.app.inject({url:'/auth/admin/user-activity',headers:{cookie:s.admin}});expect(activity.headers['cache-control']).toBe('private, no-store');expect(activity.json()).toMatchObject({activity:[{userId:1,follows:1}],generatedAt:now.toISOString()});
   const list=(await s.app.inject({url:'/auth/admin/channels',headers:{cookie:s.admin}})).json();
+  const directory=await s.app.inject({url:'/auth/admin/channels?view=directory',headers:{cookie:s.admin}});
+  const uploads=await s.app.inject({url:'/auth/admin/channels?view=uploads',headers:{cookie:s.admin}});
+  for(const result of [directory,uploads])expect(result.headers['cache-control']).toBe('private, no-store');
+  expect(directory.json().channels).toMatchObject([{channelId:7,archived:false},{channelId:8,archived:true}]);
+  expect(directory.json().channels[0]).not.toHaveProperty('weekVideos');
+  expect(withChannelUploads(directory.json(),uploads.json())).toEqual(list);
   // The editor offers every live category, including one nobody uses yet, but not a retired one.
   expect(list.tags).toEqual([{id:3,name:'泛藍'},{id:12,name:'電視台'},{id:99,name:'沒用到'}]);
   expect(list.channels).toMatchObject([
@@ -56,6 +63,30 @@ it('admin overview routes are session-admin only and list archived channels with
    {channelId:8,channelTitle:'乙台',status:'archived',tags:[],subscribers:null,weekVideos:0,statsAt:null},
   ]);
   expect(reader.queries.find(q=>q.includes('COUNT(*) AS n FROM urt_video'))).toContain('publishedAt>=?');
+ }finally{await s.app.close();}
+});
+it('keeps the bookmarklet directory usable when video history times out',async()=>{
+ const source=fakeReader({'FROM urt_channel c':[{u_id:7,title:'甲台',tags:'[3]'}],'FROM urt_tag':[{tag_id:3,tag_name:'直播'}]});
+ let scans=0;
+ const reader:Reader={close:source.close,async rows(query){
+  if(dialect.sqlToQuery(query).sql.includes('FROM urt_video')){
+   scans++;
+   throw Object.assign(new Error('secret sql'),{code:'ER_STATEMENT_TIMEOUT'});
+  }
+  return source.rows(query);
+ }};
+ const s=await setup(reader,null);
+ try{
+  const get=(view:string)=>s.app.inject({url:'/auth/admin/channels?view='+view,headers:{cookie:s.admin}});
+  expect((await get('unknown')).statusCode).toBe(400);
+  expect((await get('directory&view=uploads')).statusCode).toBe(400);
+  expect((await get('directory')).json()).toMatchObject({channels:[{channelId:7,tags:[3]}],tags:[{id:3,name:'直播'}]});
+  expect(scans).toBe(0);
+  const failed=await get('uploads');
+  expect(failed.statusCode).toBe(503);
+  expect(failed.json()).toEqual({error:{code:'ACCOUNT_UNAVAILABLE'}});
+  expect(scans).toBeGreaterThan(0);
+  expect((await get('directory')).statusCode).toBe(200);
  }finally{await s.app.close();}
 });
 it('a missing activity store or failing source reads answer 503 without detail',async()=>{
@@ -68,7 +99,7 @@ it('a missing activity store or failing source reads answer 503 without detail',
 it('a failing login store answers 503, not 500',async()=>{
  const s=await setup(fakeReader({}),null);try{
   s.data.store.sessionUser=async()=>{throw new AuthStoreFailure();};
-  for(const url of ['/auth/admin/user-activity','/auth/admin/channels','/auth/admin/content?source=UCabcdefghijklmnopqrstuv']){const r=await s.app.inject({url,headers:{cookie:s.admin}});expect(r.statusCode).toBe(503);expect(r.json()).toEqual({error:{code:'ACCOUNT_UNAVAILABLE'}});}
+  for(const url of ['/auth/admin/user-activity','/auth/admin/channels','/auth/admin/channels?view=directory','/auth/admin/channels?view=uploads','/auth/admin/content?source=UCabcdefghijklmnopqrstuv']){const r=await s.app.inject({url,headers:{cookie:s.admin}});expect(r.statusCode).toBe(503);expect(r.json()).toEqual({error:{code:'ACCOUNT_UNAVAILABLE'}});}
  }finally{await s.app.close();}
 });
 

@@ -1,6 +1,19 @@
 import {CHANNEL_ADMIN_ERRORS,applyTagDelta,sourceVideoId,type ChannelAdminAccepted,type ChannelAdminPayload,type ChannelAdminRequest,type ChannelAdminRequestList} from '../../../shared/channel-admin';
-import {commandId} from './account-client';
+import {AccountError,commandId} from './account-client';
 import {readerFetch} from './reader';
+
+/** Retry one interrupted read. Never replay a queued change or a denied request. */
+export async function readChannelAdmin<T>(path:string,signal:AbortSignal):Promise<T>{
+ const bounded=path.startsWith('/auth/admin/channels?')&&typeof AbortSignal.any==='function';
+ const read=()=>readerFetch<T>(path,{signal:bounded?AbortSignal.any([signal,AbortSignal.timeout(15000)]):signal});
+ try{return await read();}
+ catch(error){
+  if(signal.aborted||!(error instanceof AccountError)||!error.retryable||error.code!=='ACCOUNT_UNAVAILABLE')throw error;
+  await new Promise<void>(resolve=>setTimeout(resolve,400));
+  signal.throwIfAborted();
+  return read();
+ }
+}
 
 export const fetchChannelRequests=(signal?:AbortSignal)=>readerFetch<ChannelAdminRequestList>('/auth/admin/channel-requests',signal?{signal}:{});
 /** Queue one edit. The id makes a double click or a retry after a lost answer a replay, never a second change. */

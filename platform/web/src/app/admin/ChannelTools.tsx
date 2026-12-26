@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {type ChannelAdminRequest} from '../../../../shared/channel-admin';
-import type {ManagedChannel,ManagedChannelList} from '../../../../shared/manage-contracts';
+import type {DirectoryChannel,ChannelDirectory} from '../../../../shared/manage-contracts';
 import {accountMessage} from '@/lib/account-client';
 import {bookmarkletSource} from '@/lib/channel-bookmarklet';
 import {fetchChannelRequests,requestOutcome,requestSummary,submitChannelRequest,tagChange,rebaseTagDraft} from '@/lib/channel-admin-client';
@@ -22,7 +22,7 @@ type Tag=ChannelTagOption;
 const flip=(set:ReadonlySet<number>,id:number)=>{const next=new Set(set);if(next.has(id))next.delete(id);else next.add(id);return next;};
 
 /** Change one channel's categories. Only the difference is sent, so two administrators editing at once do not overwrite each other. */
-export function TagEditor({channel,tags,accepted,drafts,saving,onSaving,onClose,onQueued,onDetachedError}:{channel:ManagedChannel;tags:Tag[];accepted:ReadonlySet<number>;drafts:TagDrafts;saving:ReadonlySet<number>;onSaving:(id:number,busy:boolean)=>void;onClose?:()=>void;onQueued:(channelId?:number)=>void;onDetachedError:(channel:ManagedChannel,message:string)=>void}){
+export function TagEditor({channel,tags,accepted,drafts,saving,onSaving,onClose,onQueued,onDetachedError}:{channel:DirectoryChannel;tags:Tag[];accepted:ReadonlySet<number>;drafts:TagDrafts;saving:ReadonlySet<number>;onSaving:(id:number,busy:boolean)=>void;onClose?:()=>void;onQueued:(channelId?:number)=>void;onDetachedError:(channel:DirectoryChannel,message:string)=>void}){
  const [draft,setDraft]=useState(()=>drafts.open(channel.channelId,channel.tags)),[error,setError]=useState('');
  const busy=saving.has(channel.channelId),sent=accepted.has(channel.channelId);
  const mounted=useRef(false);
@@ -98,7 +98,7 @@ export function refreshedChannels(required:ReadonlyMap<number,number>,displayed:
  return new Set([...required].filter(([,version])=>version<=displayed).map(([id])=>id));
 }
 
-export default function ChannelTools({data,version,editing,onEdit,onApplied}:{data:ManagedChannelList;version:number;editing:number|null;onEdit:(channelId:number|null)=>void;onApplied:()=>number}){
+export default function ChannelTools({data,version,editing,onEdit,onApplied}:{data:ChannelDirectory;version:number;editing:number|null;onEdit:(channelId:number|null)=>void;onApplied:()=>number}){
  const [requests,setRequests]=useState<ChannelAdminRequest[]|null>(null),[error,setError]=useState(''),[drafts]=useState(createTagDrafts),[unsent,setUnsent]=useState<{channelId:number;title:string;message:string}|null>(null);
  useEffect(()=>{if(editing===null)return;focusTagEditor();setUnsent(u=>u?.channelId===editing?null:u);},[editing]);
  const loadSequence=useRef(0),queuedRefresh=useRef(false),waiting=useRef<Set<number>>(new Set()),applied=useRef(onApplied),timer=useRef<ReturnType<typeof setTimeout>|null>(null),alive=useRef(true);
@@ -147,7 +147,7 @@ export default function ChannelTools({data,version,editing,onEdit,onApplied}:{da
   }
   queuedRefresh.current=true;void load();
  };
- const detached=(failed:ManagedChannel,message:string)=>{if(alive.current)setUnsent({channelId:failed.channelId,title:failed.channelTitle,message});};
+ const detached=(failed:DirectoryChannel,message:string)=>{if(alive.current)setUnsent({channelId:failed.channelId,title:failed.channelTitle,message});};
  // The same channel can be reopened in either editor before its request finishes.
  const [saving,setSaving]=useState<ReadonlySet<number>>(()=>new Set());
  const onSaving=(id:number,busy:boolean)=>setSaving(current=>{const next=new Set(current);if(busy)next.add(id);else next.delete(id);return next;});
