@@ -8,11 +8,11 @@ import {boundedLimiter,RateLimitError} from '../rate-limit.js';
 import {lookupContent,parseContentQuery} from './content.js';
 import {quotaConfig,youtubeQuota,type QuotaConfig} from './youtube-quota.js';
 import {youtubePreviewResolver} from './youtube-preview.js';
-import {createReader,DataQueryFailed,DataSourceUnavailable,type Reader,type Row} from '../db/client.js';
+import {createReader,DataQueryFailed,DataSourceUnavailable,type Reader} from '../db/client.js';
 import {enrichPublicMedia} from '../reports/media.js';
 import {integer,tagIds,taipeiSql,text,timestamp} from '../reports/normalize.js';
-import type {AccountActivity,AccountActivityList,EditorialActivityKind,ManagedChannel,ManagedChannelList,ManagedChannelStatus} from '../../../shared/manage-contracts.js';
-const DAY=86400000,QUIET_DAYS=30,STALE_DAYS=3,CHANNELS_MAX=20000;
+import {withChannelUploads,type AccountActivity,type AccountActivityList,type EditorialActivityKind,type ChannelDirectory,type DirectoryChannel,type ChannelUploads,type ManagedChannelList} from '../../../shared/manage-contracts.js';
+const DAY=86400000,CHANNELS_MAX=20000;
 /** State-schema DATETIME(3) values are UTC wall time; legacy urt_* values are Taipei and go through timestamp(). */
 const utc=(value:unknown)=>{const s=text(value);if(!s)return null;const at=new Date(s.includes('T')?s:s.replace(' ','T')+'Z');return Number.isFinite(+at)?at.toISOString():null;};
 const later=(a:string|null,b:string|null)=>!a?b:!b?a:a>b?a:b;
@@ -57,31 +57,41 @@ export function mysqlActivityStore(databaseUrl:string):ActivityStore{
   return accountActivity({follows,saves,apiKeys,feeds,sessions,roles,editorial,keywordReviews});
  }};
 }
-export function channelStatus(row:{archived:boolean;latestVideoAt:string|null;statsAt:string|null},now:Date):ManagedChannelStatus{
- if(row.archived)return 'archived';if(!row.latestVideoAt)return 'empty';
- if(!row.statsAt||+now-Date.parse(row.statsAt)>STALE_DAYS*DAY)return 'stale';
- return +now-Date.parse(row.latestVideoAt)>QUIET_DAYS*DAY?'quiet':'active';
-}
-/** Every tracked channel, archived included, with collection health; the public directory hides archived ones. */
-export async function managedChannels(reader:Reader,now:Date):Promise<ManagedChannelList>{
- const since=taipeiSql(new Date(+now-7*DAY));
- const [rows,latest,recent,names]=await Promise.all([
+export {channelStatus} from '../../../shared/manage-contracts.js';
+/** Every tracked channel, archived included, without scanning video history on the bookmarklet path. */
+async function channelDirectory(reader:Reader,now:Date):Promise<ChannelDirectory>{
+ const [rows,names]=await Promise.all([
   reader.rows(sql`SELECT c.u_id,c.youtube_id,LEFT(c.title,256) AS title,c.flag_del,c.ctime,c.stime,c.subscriberCount,c.videoCount,n.tags FROM urt_channel c LEFT JOIN urt_count n ON n.u_id=c.u_id ORDER BY c.u_id LIMIT ${CHANNELS_MAX+1}`),
-  reader.rows(sql`SELECT u_id,MAX(publishedAt) AS latest FROM urt_video GROUP BY u_id`),
-  reader.rows(sql`SELECT u_id,COUNT(*) AS n FROM urt_video WHERE publishedAt>=${since} GROUP BY u_id`),
   reader.rows(sql`SELECT tag_id,LEFT(tag_name,64) AS tag_name,del_flag FROM urt_tag ORDER BY tag_id LIMIT 1000`),
  ]);
  if(rows.length>CHANNELS_MAX)throw new DataQueryFailed('MANAGE_CHANNEL_BOUND');
- const byChannel=(list:Row[],key:string)=>new Map(list.map(r=>[integer(r.u_id)??0,r[key]]));
- const latestAt=byChannel(latest,'latest'),week=byChannel(recent,'n'),used=new Set<number>();
- const channels=rows.flatMap((r):ManagedChannel[]=>{
+ const used=new Set<number>();
+ const channels=rows.flatMap((r):DirectoryChannel[]=>{
   const id=integer(r.u_id);if(id===null||id<1)return [];
-  const tags=tagIds(r.tags),latestVideoAt=timestamp(latestAt.get(id)),statsAt=timestamp(r.stime);for(const tag of tags)used.add(tag);
-  return [{channelId:id,channelTitle:text(r.title)||String(id),youtubeChannelId:text(r.youtube_id),status:channelStatus({archived:integer(r.flag_del)!==null&&integer(r.flag_del)!>=1,latestVideoAt,statsAt},now),tags,subscribers:integer(r.subscriberCount),videos:integer(r.videoCount),weekVideos:integer(week.get(id))??0,latestVideoAt,statsAt,addedAt:timestamp(r.ctime)}];
+  const tags=tagIds(r.tags);for(const tag of tags)used.add(tag);
+  return [{channelId:id,channelTitle:text(r.title)||String(id),youtubeChannelId:text(r.youtube_id),archived:(integer(r.flag_del)??0)>=1,tags,subscribers:integer(r.subscriberCount),videos:integer(r.videoCount),statsAt:timestamp(r.stime),addedAt:timestamp(r.ctime)}];
  });
  // Every live category is listed so the editor can offer one nobody uses yet; a retired one only while a channel still carries it.
  const tags=names.flatMap(r=>{const id=integer(r.tag_id),retired=(integer(r.del_flag)??0)>=1;return id!==null&&(used.has(id)||!retired)?[{id,name:text(r.tag_name)||String(id)}]:[];});
- return enrichPublicMedia(reader,{channels,tags,generatedAt:now.toISOString(),quietDays:QUIET_DAYS,staleDays:STALE_DAYS});
+ return enrichPublicMedia(reader,{channels,tags,generatedAt:now.toISOString()});
+}
+async function channelUploads(reader:Reader,now:Date):Promise<ChannelUploads>{
+ const since=taipeiSql(new Date(+now-7*DAY));
+ const [latest,recent]=await Promise.all([
+  reader.rows(sql`SELECT u_id,MAX(publishedAt) AS latest FROM urt_video GROUP BY u_id`,{statementMs:10000}),
+  reader.rows(sql`SELECT u_id,COUNT(*) AS n FROM urt_video WHERE publishedAt>=${since} GROUP BY u_id`,{statementMs:10000}),
+ ]);
+ const week=new Map(recent.map(row=>[integer(row.u_id),integer(row.n)??0]));
+ const uploads=latest.flatMap(row=>{
+  const channelId=integer(row.u_id);
+  return channelId===null||channelId<1?[]:[{channelId,latestVideoAt:timestamp(row.latest),weekVideos:week.get(channelId)??0}];
+ });
+ return {uploads,generatedAt:now.toISOString()};
+}
+/** Preserve the complete response for clients that do not request a section. */
+export async function managedChannels(reader:Reader,now:Date):Promise<ManagedChannelList>{
+ const [directory,uploads]=await Promise.all([channelDirectory(reader,now),channelUploads(reader,now)]);
+ return withChannelUploads(directory,uploads);
 }
 const unavailableCodes=new Set(['ECONNREFUSED','ECONNRESET','ETIMEDOUT','PROTOCOL_CONNECTION_LOST','ER_ACCESS_DENIED_ERROR','ER_DBACCESS_DENIED_ERROR','ER_TABLEACCESS_DENIED_ERROR','ER_STATEMENT_TIMEOUT','ER_NO_SUCH_TABLE','ER_CON_COUNT_ERROR']);
 /** Session-admin overview reads behind /auth/admin; Fastify owns /auth in production, so the UI proxy never serves them. */
@@ -101,6 +111,14 @@ export async function registerManage(app:FastifyInstance,auth:AuthRuntime,option
    if(!allowContent(auth.actor(user),+clock()))throw new RateLimitError();
    return lookupContent(reader,query,clock(),resolveYoutube);
   });
-  routes.get('/auth/admin/channels',async(req,reply)=>{if(!await auth.requireAdmin(req,reply))return reply;return managedChannels(reader,clock());});
+  routes.get<{Querystring:{view?:unknown}}>('/auth/admin/channels',async(req,reply)=>{
+   if(!await auth.requireAdmin(req,reply))return reply;
+   switch(req.query.view){
+    case 'directory':return channelDirectory(reader,clock());
+    case 'uploads':return channelUploads(reader,clock());
+    case undefined:return managedChannels(reader,clock());
+    default:return reply.code(400).send({error:{code:'INVALID_REQUEST'}});
+   }
+  });
  });
 }

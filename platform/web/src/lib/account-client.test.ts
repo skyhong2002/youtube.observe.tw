@@ -55,3 +55,17 @@ test('youtube quota status is an allowed admin path without query strings',async
  for(const path of ['/auth/admin/youtube-quota?x=1','/auth/admin/youtube-quota/keys'])await assert.rejects(accountFetch(path,session,{},fetcher),{code:'INVALID_REQUEST'});
  assert.equal(calls,1);
 });
+
+test('the channel directory and upload statistics allow only exact GET views',async()=>{
+ let calls=0;
+ const fetcher:typeof fetch=async()=>{calls++;return Response.json({});};
+ for(const view of ['directory','uploads']){
+  const path='/auth/admin/channels?view='+view;
+  await accountFetch(path,session,{},fetcher);
+  await assert.rejects(accountFetch(path,session,{method:'POST'},fetcher),{code:'INVALID_REQUEST'});
+ }
+ for(const query of ['view=other','view=uploads&x=1','view=directory#x']){
+  await assert.rejects(accountFetch('/auth/admin/channels?'+query,session,{},fetcher),{code:'INVALID_REQUEST'});
+ }
+ assert.equal(calls,2);
+});

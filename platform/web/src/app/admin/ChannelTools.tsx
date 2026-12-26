@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {type ChannelAdminRequest} from '../../../../shared/channel-admin';
-import type {ManagedChannel,ManagedChannelList} from '../../../../shared/manage-contracts';
+import type {DirectoryChannel,ChannelDirectory} from '../../../../shared/manage-contracts';
 import {accountMessage} from '@/lib/account-client';
 import {bookmarkletSource} from '@/lib/channel-bookmarklet';
 import {fetchChannelRequests,requestOutcome,requestSummary,submitChannelRequest,tagChange,rebaseTagDraft} from '@/lib/channel-admin-client';
@@ -18,7 +18,7 @@ type Tag=ChannelTagOption;
 const flip=(set:ReadonlySet<number>,id:number)=>{const next=new Set(set);if(next.has(id))next.delete(id);else next.add(id);return next;};
 
 /** Change one channel's categories. Only the difference is sent, so two administrators editing at once do not overwrite each other. */
-function TagEditor({channel,tags,onClose,onQueued}:{channel:ManagedChannel;tags:Tag[];onClose:()=>void;onQueued:()=>void}){
+function TagEditor({channel,tags,onClose,onQueued}:{channel:DirectoryChannel;tags:Tag[];onClose:()=>void;onQueued:()=>void}){
  const [draft,setDraft]=useState(()=>({base:channel.tags,wanted:new Set(channel.tags)})),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const wanted=draft.wanted;
  const channelTags=channel.tags.join(',');
@@ -72,7 +72,7 @@ function History({requests,error,names}:{requests:ChannelAdminRequest[]|null;err
  </ul>;
 }
 
-export default function ChannelTools({data,editing,onEdit,onApplied}:{data:ManagedChannelList;editing:number|null;onEdit:(channelId:number|null)=>void;onApplied:()=>void}){
+export default function ChannelTools({data,editing,onEdit,onApplied}:{data:ChannelDirectory;editing:number|null;onEdit:(channelId:number|null)=>void;onApplied:()=>void}){
  const [requests,setRequests]=useState<ChannelAdminRequest[]|null>(null),[error,setError]=useState('');
  const editor=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(editing!==null)editor.current?.scrollIntoView({behavior:'smooth',block:'center'});},[editing]);

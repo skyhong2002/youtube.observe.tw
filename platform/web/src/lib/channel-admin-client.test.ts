@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {ChannelAdminRequest} from '../../../shared/channel-admin';
-import {requestOutcome,requestSummary,tagChange,tagString} from './channel-admin-client';
+import {readChannelAdmin,requestOutcome,requestSummary,tagChange,tagString} from './channel-admin-client';
 
 const names={tag:(id:number)=>({1:'社論',5:'泛藍'} as Record<number,string>)[id]??`#${id}`,channel:(uId:number)=>uId===3?'甲台':`頻道 #${uId}`};
 const base={id:1,requestId:'3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b',actor:'user:1',errorCode:null,result:null,createdAt:'2026-10-26T19:00:00.000Z',appliedAt:null};
@@ -65,4 +65,42 @@ test('restoration history describes the explicit operation and provider refusal'
  assert.equal(requestSummary(r,names),'恢復直播追蹤 https://youtu.be/KMMHw8rllic');
  assert.match(requestOutcome({...r,status:'done'}),/已恢復直播追蹤/);
  assert.match(requestOutcome({...r,status:'failed',errorCode:'VIDEO_NOT_ACTIVE'}),/無法恢復追蹤/);
+});
+
+test('bookmarklet reads recover once from a transient failure without reloading or writing',async t=>{
+ const path='/auth/admin/channels?view=directory';
+ const calls=t.mock.method(globalThis,'fetch',async(input:string,init:RequestInit)=>{
+  assert.equal(input,path);
+  assert.equal(init.method,'GET');
+  assert.equal(init.cache,'no-store');
+  if(calls.mock.callCount()===0)return Response.json({error:{code:'ACCOUNT_UNAVAILABLE'}},{status:503});
+  return Response.json({channels:[],tags:[]});
+ });
+ assert.deepEqual(await readChannelAdmin(path,new AbortController().signal),{channels:[],tags:[]});
+ assert.equal(calls.mock.callCount(),2);
+});
+
+test('content reads stop after one network retry and honor cancellation, denials and backoff',async t=>{
+ const path='/auth/admin/content?source=bvSi5G9pbz8';
+ const calls=t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('network');});
+ await assert.rejects(readChannelAdmin(path,new AbortController().signal),{code:'ACCOUNT_UNAVAILABLE'});
+ assert.equal(calls.mock.callCount(),2);
+ for(const status of [400,403,429,503]){
+  calls.mock.mockImplementation(async()=>new Response(null,{status,headers:status===503?{'Retry-After':'60'}:{}}));
+  calls.mock.resetCalls();
+  await assert.rejects(readChannelAdmin(path,new AbortController().signal));
+  assert.equal(calls.mock.callCount(),1);
+ }
+ const controller=new AbortController();
+ calls.mock.mockImplementation(async()=>{controller.abort();throw new TypeError('cancelled');});
+ calls.mock.resetCalls();
+ await assert.rejects(readChannelAdmin(path,controller.signal));
+ assert.equal(calls.mock.callCount(),1);
+});
+
+test('content lookup keeps its cancellation signal across sequential source and provider reads',async t=>{
+ const controller=new AbortController();
+ const calls=t.mock.method(globalThis,'fetch',async()=>Response.json({matches:[]}));
+ await readChannelAdmin('/auth/admin/content?source=bvSi5G9pbz8',controller.signal);
+ assert.equal(calls.mock.calls[0].arguments[1]?.signal,controller.signal);
 });
