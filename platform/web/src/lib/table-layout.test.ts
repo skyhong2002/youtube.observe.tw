@@ -102,7 +102,7 @@ const assertVideoIdentityRow=(row:string,name=videoName,thumb=thumb48)=>{
  assert.match(row,thumb);
  assert.match(row,new RegExp(anchor({class:name})));
  // Only the live desktop title and taxonomy clamp (to two lines); phones never clamp a distinguishing suffix.
- assert.doesNotMatch(row.replaceAll('line-clamp-2 w-58','').replaceAll('line-clamp-2 w-34',''),/line-clamp|table-stack|data-thumbnail-state="loaded"/);
+ assert.doesNotMatch(row.replaceAll('line-clamp-2 w-58','').replaceAll('line-clamp-2 w-24',''),/line-clamp|table-stack|data-thumbnail-state="loaded"/);
  if(name!==liveVideoName)assert.equal(row.match(/max-sm:whitespace-normal/g)?.length,1);
 };
 
@@ -172,9 +172,9 @@ test('live phone cards expose their original rank, and desktop attribution and m
  assert.match(html,new RegExp(`${anchor({class:liveVideoName,title:`來源頻道 · ${longTitle}`,href:'/videos/AbCdEfGh123'})}${longTitle}</a>`));
  // The visible channel name lives only in the channel column, always beside its avatar.
  assert.equal(html.match(/>來源頻道</g)?.length,1);
- assert.match(html,new RegExp(`<td>${anchor({class:'flex min-h-6 min-w-0 items-center gap-1.5 hover:underline',title:'來源頻道',href:'/channels/8'})}<span class="inline-flex shrink-0[^>]*>[\\s\\S]*?<span class="${clip.replace('max-w-xs','max-w-36')}">來源頻道</span></a></td>`));
+ assert.match(html,new RegExp(`<td>${anchor({class:'flex min-h-6 min-w-0 items-center gap-1.5 hover:underline',title:'來源頻道',href:'/channels/8'})}<span class="inline-flex shrink-0[^>]*>[\\s\\S]*?<span class="${clip.replace('max-w-xs','max-w-32')}">來源頻道</span></a></td>`));
  // Taxonomy takes up to two lines rather than one clipped line.
- assert.match(html,new RegExp(`<td><span class="${escape('line-clamp-2 w-34 whitespace-normal leading-5 [overflow-wrap:anywhere] text-xs text-zinc-600 dark:text-zinc-400')}" title="新聞">${anchor({href:'/live/current?tagid=3'})}新聞</a></span></td>`));
+ assert.match(html,new RegExp(`<td><span class="${escape('line-clamp-2 w-24 whitespace-normal leading-5 [overflow-wrap:anywhere] text-xs text-zinc-600 dark:text-zinc-400')}" title="新聞">${anchor({href:'/live/current?tagid=3'})}新聞</a></span></td>`));
  assert.match(html,/<b class="text-base font-medium">20<\/b><small class="[^"]+">10\/21 當日 · 部分取樣<\/small>/);
  // The desktop table fits the content column: the YouTube link stays on the phone cards and the video page.
  assert.doesNotMatch(html,/youtube\.com\/watch|min-width:1280px/);

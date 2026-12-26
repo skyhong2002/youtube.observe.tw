@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {AdoptedSources,DailyCitationScope} from "./DailyCitationScope";
 import type {ReactNode} from "react";
-import {RECOVERY_BUDGET_MS} from "@/components/people/observation-recovery";
 import {channelDayHref} from "@/lib/ai-date-evidence";
 import {comparePrompt,failedStep,publishedSources,omissionReason,passedSteps,unknownCheck,type ComparedChannel,type FailedStep,type PublishedChannel,type PromptSelection} from "@/lib/ai-day-prompt-comparison";
 import {api,type AiDaysData} from "@/lib/api";
@@ -12,6 +11,8 @@ import {reportStyle as ui} from "@/lib/report-styles";
 const muted="text-zinc-600 dark:text-zinc-400";
 /** Rows shown before the rest fold away; differences are sorted first. */
 const VISIBLE=8;
+/** The published topics lead this page, and a full day of them takes the API one to two seconds: longer than the budget for side checks. */
+const PUBLISHED_BUDGET_MS=6000;
 interface Props extends PromptSelection {date:string;typeName:string;conditionLabel:string}
 
 function DailyCell({channel:{daily},uncited,all}:{channel:ComparedChannel;uncited:number;all:boolean}){
@@ -179,7 +180,7 @@ export async function PromptDailyComparison({children,...props}:Props&{children?
     try{
         const result=await Promise.race([
             api<AiDaysData>("ai/days",{date:props.date,condition:props.condition},{optional:true}),
-            new Promise<null>(resolve=>{timer=setTimeout(resolve,RECOVERY_BUDGET_MS,null);}),
+            new Promise<null>(resolve=>{timer=setTimeout(resolve,PUBLISHED_BUDGET_MS,null);}),
         ]);
         if(result?.ok)daily=result.response.data;
     }catch{/* The preview stands on its own; only the comparison is missing. */}

@@ -196,3 +196,13 @@ test("the comparison needs one read of the same day and condition and says when 
     fetch.mock.mockImplementation(async()=>body({...reported,source:"none",rows:[]}));
     assert.match(await load(),/沒有可讀的頻道摘要/);
 });
+
+test("the published topics may take longer than a side check, yet never hold the page without limit",async t=>{
+    t.mock.timers.enable({apis:["setTimeout"]});
+    let finish:(value:Response)=>void=()=>{};
+    t.mock.method(globalThis,"fetch",()=>new Promise<Response>(resolve=>{finish=resolve;}));
+    const slow=load();t.mock.timers.tick(5000);finish(body(reported));
+    assert.match(await slow,/已發布議題採用的來源/);
+    const stuck=load();t.mock.timers.tick(6000);
+    assert.match(await stuck,/目前讀不到，無法列出已採用的來源/);
+});
