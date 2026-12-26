@@ -35,7 +35,7 @@ export function timeChartOption({points,label,unit,coverage,compact,window,theme
   legend:{show:!compact,type:'scroll',left:0,right:0,top:0,data:[label],textStyle:{color:muted,fontSize:12}},
   grid:{left:48,right:24,top:compact?30:55,bottom:long?(compact?56:78):36},
   tooltip:{trigger:'axis',renderMode:'richText',confine:true,backgroundColor:panel,borderColor:line,textStyle:{color,fontSize:12},...coverageTooltip},
-  xAxis:{type:'category',data:points.map(p=>chartTimeLabel(p.time)),axisLabel:{hideOverlap:true,color:muted},axisLine:{lineStyle:{color:line}}},
+  xAxis:{type:'category',data:points.map(p=>chartTimeLabel(p.time)),axisLabel:{hideOverlap:true,showMaxLabel:true,color:muted},axisLine:{lineStyle:{color:line}}},
   yAxis:{type:'value',name:unit,axisLabel:{color:muted},splitLine:{lineStyle:{color:line}}},
   dataZoom:[
    {type:'inside',...range,zoomOnMouseWheel:false,moveOnMouseWheel:false,zoomOnMouseMove:false},

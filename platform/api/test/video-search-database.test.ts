@@ -8,7 +8,7 @@ const url=process.env.TEST_DATABASE_URL?assertTestDatabaseUrl(process.env.TEST_D
 describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()=>{
  const uid=randomInt(510000000,520000000),prefix=randomUUID().replaceAll('-','').slice(0,8),term='search-'+randomUUID(),app=buildApp({databaseUrl:url,dataset:'fixture',clock:()=>new Date('2034-07-12T04:00:00Z')});let db:Connection;
  beforeAll(async()=>{db=await mysql.createConnection({uri:url!,dateStrings:true});await db.execute("INSERT INTO urt_count(u_id,ctime,tags) VALUES(?,'2034-07-12','[1][999]')",[uid]);
-  const values=Array.from({length:1010},(_,i)=>[uid,prefix+(i===0?'Aa01':i===1?'aa01':String(i).padStart(4,'0')),i===0?'description-only':term, i===0?term+' %_=':'plain description',i%2?'2034-07-12 09:00:00':'2034-07-11 09:00:00',i%3===0?null:i%31,i%7,i%5]);
+  const values=Array.from({length:1010},(_,i)=>[uid,prefix+(i===0?'Aa01':i===1?'aa01':String(i).padStart(4,'0')),i===0?'description-only':term, i===0?'前'.repeat(300)+term+' %_='+'後'.repeat(300):'plain description',i%2?'2034-07-12 09:00:00':'2034-07-11 09:00:00',i%3===0?null:i%31,i%7,i%5]);
   await db.query("INSERT INTO urt_video(u_id,videoId,title,description,publishedAt,viewCount,likeCount,commentCount,ctime,id,channelId,channelTitle,thumbnails,playlistId,position) VALUES "+values.map(()=>"(?,?,?,?,?,?,?,?,'2034-07-12','fixture','fixture','fixture','','fixture',0)").join(','),values.flat());
  });
  afterAll(async()=>{await app.close();if(db){await db.execute('DELETE FROM urt_video WHERE u_id=?',[uid]);await db.execute('DELETE FROM urt_count WHERE u_id=?',[uid]);await db.end();}});
@@ -19,6 +19,9 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
  it('preserves default 50, title or description membership, binary IDs, offsets beyond total and zero matches',async()=>{
   expect((await get({})).rows).toHaveLength(50);const data=await get({limit:'1000',offset:'10'}),[expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY publishedAt DESC,pk DESC LIMIT 1000 OFFSET 10',[uid]);expect(data.rows.map((row:any)=>row.id)).toEqual(expected.map(row=>row.videoId));expect(await get({offset:'100000'})).toMatchObject({rows:[],total:null,totalStatus:'not-computed',hasNext:false});expect(await get({q:term+'absent'})).toMatchObject({rows:[],total:null,totalStatus:'not-computed',hasNext:false});
   const literal=await get({q:'%_=',channelIds:String(uid)});expect(literal).toMatchObject({total:null,hasNext:false});expect(literal.rows).toHaveLength(1);expect(literal.rows[0].id).toBe(prefix+'Aa01');
+  expect(literal.rows[0].description).toContain('%_=');
+  expect(literal.rows[0].description.length).toBeLessThanOrEqual(160);
+  expect((await get({q:'',channelIds:String(uid),limit:'1'})).rows[0].description).toBe('');
   const all=await get({limit:'1000',offset:'10',column:'likeCount'});expect(all.rows.map((row:any)=>row.id)).toEqual((await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY likeCount DESC,pk DESC LIMIT 1000 OFFSET 10',[uid]))[0].map(row=>row.videoId));
  });
  it('retains channel/date/hours/min and intersecting taxonomy filters before exact count/pagination',async()=>{

@@ -1,4 +1,5 @@
 import FollowButton from './reader/FollowButton';
+import {reportCards as cards} from './ReportCardLayout';
 import TableScroller from './TableScroller';
 import {table} from '@/lib/table-styles';
 import {reportStyle as ui} from '@/lib/report-styles';
@@ -29,7 +30,7 @@ import { metaNotes } from "./ReportMethod";
 /** Shared by /keywords (ranking) and /vocabulary (complete original pool). */
 export const keywordTabs = [
     { href: "/keywords", label: "熱門標籤排行" },
-    { href: "/vocabulary", label: "原始詞彙池" },
+    { href: "/vocabulary", label: "共同標籤詞彙（原始詞彙池）" },
     { href: "/tags", label: "頻道分類" },
 ];
 export async function VocabularyReport({
@@ -95,7 +96,7 @@ export async function VocabularyReport({
             </form>
             {data.rows.length ? (
                 <TableScroller label="共同詞彙表格，可左右捲動">
-                    <table className={"w-full text-left text-sm " + table.nowrap}>
+                    <table className={"w-full text-left text-sm " + table.nowrap + " " + cards.table}>
                         <thead className="bg-(--table-head-bg) text-xs text-zinc-600 dark:text-zinc-400">
                             <tr>
                                 <th className={table.leadHead}>內容詞彙</th>
@@ -105,22 +106,28 @@ export async function VocabularyReport({
                                 <th className={table.cell}>跨平台探索</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        <tbody className={cards.body+" sm:divide-y sm:divide-zinc-100 sm:dark:divide-zinc-800"}>
                             {data.rows.map((term) => (
-                                <tr className={table.row} key={term.key}>
-                                    <td className={table.lead}>
-                                        <div className={table.leadBox}>
-                                            <strong className={table.leadText + " block sm:max-w-xs"} title={term.term}>{term.term}</strong>
+                                <tr className={table.row+" "+cards.row+" max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-start"} key={term.key}>
+                                    <td className={table.lead+" "+cards.cell}>
+                                        <div className={table.leadBox+" max-sm:max-w-none!"}>
+                                            <strong className="block text-base whitespace-normal sm:text-sm [overflow-wrap:anywhere] sm:max-w-xs sm:truncate" title={term.term}>{term.term}</strong>
                                         </div>
                                     </td>
-                                    <td className={table.num}>
+                                    <td data-label="新聞文章數" className={table.num+" "+cards.cell+" "+cards.label+" max-sm:text-right!"}>
                                         {count(term.articleCount)}
                                     </td>
-                                    <td className={table.cell + (term.displayExclusion ? " text-amber-800 dark:text-amber-300" : " text-zinc-600 dark:text-zinc-400")}>
-                                        {term.rankingEligibility?<><span className="block">過去24小時：{displayExclusionLabel(term.rankingEligibility.today)}</span><span className="block">近七日：{displayExclusionLabel(term.rankingEligibility.week)}</span></>:displayExclusionLabel(term.displayExclusion)}
+                                    <td className={[table.cell,cards.cell,cards.wide].join(" ") + " whitespace-normal leading-5 [overflow-wrap:anywhere]" + (term.displayExclusion ? " text-amber-800 dark:text-amber-300" : " text-zinc-600 dark:text-zinc-400")}>
+                                        <div data-label="排行顯示" className={"sm:w-64 "+cards.label}>
+                                            {term.rankingEligibility ? <>
+                                                <span className="block">過去24小時：{displayExclusionLabel(term.rankingEligibility.today)}</span>
+                                                <span className="mt-1 block">近七日：{displayExclusionLabel(term.rankingEligibility.week)}</span>
+                                            </> : displayExclusionLabel(term.displayExclusion)}
+                                        </div>
                                     </td>
-                                    <td className={table.cell}>
-                                        <div className="flex items-center gap-1.5">
+                                    <td data-label="觀測媒體" className={[table.cell,cards.cell,cards.label,cards.wide].join(" ")}>
+                                        <div className="flex items-center gap-1.5 max-sm:flex-wrap">
+                                            {!term.media.length && "—"}
                                             {term.media
                                                 .slice(0, 6)
                                                 .map((name) => (
@@ -139,8 +146,8 @@ export async function VocabularyReport({
                                             )}
                                         </div>
                                     </td>
-                                    <td className={table.cell}>
-                                        <div className="flex items-center gap-3"><FollowButton kind="tag" target={term.term}/>
+                                    <td className={[table.cell,cards.cell,cards.wide].join(" ")}>
+                                        <div className="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-y-0 max-sm:border-t max-sm:border-(--line) max-sm:[&_a]:inline-flex max-sm:[&_a]:min-h-10 max-sm:[&_a]:items-center"><FollowButton kind="tag" target={term.term}/>
                                             <Link
                                                 className={ui.link}
                                                 href={`/keywords/${encodeURIComponent(term.term)}/videos`}

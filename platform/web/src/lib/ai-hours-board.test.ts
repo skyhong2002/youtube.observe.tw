@@ -22,7 +22,7 @@ test('topics are grouped into Laravel hour tables in Taipei time, each joined to
 test('titles, dates and terms follow the Laravel hourly report',()=>{
  assert.equal(aiHoursTitle('2026-10-18','all'),'2026-10-18 當日分時事件整理');
  assert.equal(aiHoursTitle('2026-10-18','green'),'泛綠媒體在 2026-10-18 每小時主要報導');
- assert.equal(aiHoursTitle(null,'blue'),'當日分時事件整理');
+ assert.equal(aiHoursTitle(null,'blue'),'分時事件整理');
  assert.equal(shiftDate('2026-03-01',-1),'2026-02-28');
  assert.equal(taipeiToday(new Date('2026-10-17T16:30:00Z')),'2026-10-18');
  assert.deepEqual(taipeiHour('nope'),{date:'',hour:''});

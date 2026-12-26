@@ -1,10 +1,13 @@
+import {defaultWindow} from "@/components/people/default-window";
+import {EmptyVideoResults} from '@/components/EmptyVideoResults';
 import Link from 'next/link';
+import {shortDateTime} from '@/lib/format';
+import {LiveHeading,ObservationAge} from '@/components/ObservationAge';
 import {readKeywordMetadata} from './keyword-metadata-server';
-import {filterOptionsMatch,type FilterOptions} from '../../../shared/filter-options';
 import {ChannelProfile} from '@/components/ChannelProfile';
 import {VideoSearchReadHint} from '@/components/VideoSearchReadHint';
 import {KeywordProfile} from '@/components/KeywordProfile';
-import {familyTabs,liveScopeLead,liveViewTabs} from '@/lib/report-navigation';
+import {familyTabs} from '@/lib/report-navigation';
 import {liveCoverageNotes} from '@/components/LiveCoverageNotice';
 import { COMMENTS_PUBLISHED } from '@/lib/comments-launch';
 import { TagFilters } from '@/components/TagFilters';
@@ -42,7 +45,7 @@ import {
 } from "./api";
 import { KeywordRankingView } from "@/components/KeywordRanking";
 import { keywordTabs } from "@/components/VocabularyReport";
-import { first, compact, count } from "./format";
+import { first, count } from "./format";
 import {reportFilterPath,type ReportRoute} from "./routes";
 import {
     Heading,
@@ -55,7 +58,6 @@ import {
 import {
     ChannelTable,
     VideoTable,
-    LiveTable,
     TagCards,
 } from "@/components/DataViews";
 import { ReportFilters } from "@/components/Filters";
@@ -64,18 +66,20 @@ import { rankingPictures } from '@/components/people/people-pictures';
 import { ChannelInsightsBoard } from '@/components/people/ChannelInsightsBoard';
 import { ChannelComparisonBoard } from '@/components/people/ChannelComparisonBoard';
 import type { ChannelInsights } from '../../../shared/people';
-import { ExpandedReport } from "@/components/ExpandedReport";
+import { ExpandedReport, categoryLabel } from "@/components/ExpandedReport";
 import { VocabularyReport } from "@/components/VocabularyReport";
-import { RefreshControl } from "@/components/RefreshControl";
+import { LiveControls } from '@/components/LiveControls';
+import { LiveCurrent } from '@/components/LiveCurrent';
+import { LiveEmpty } from '@/components/EmptyRecovery';
 import { ScrollMore } from "@/components/ScrollMore";
 import { ReportMethod } from "@/components/ReportMethod";
 import { ChannelContext } from "@/components/ChannelContext";
 import { queryString } from "@/lib/query-string";
 // The live API serves at most 200 rows per page (reports/query.ts).
 const LIVE_SCROLL_STEP = 50, LIVE_SCROLL_MAX = 200;
-function Failure({ status, title }: { status: number; title: string }) {
+function Failure({ status, title, path, search }: { status: number; title: string; path?: string; search?: Search }) {
     if (status === 404) notFound();
-    return <Unavailable status={status} title={title} />;
+    return <Unavailable path={path} search={search} status={status} title={title} />;
 }
 export async function ReportPage(props: {
     route: ReportRoute;
@@ -101,19 +105,21 @@ async function ReportBody({
     // Retain old exact citations and daily aliases. Only the bare AI overview switches to the rolling report.
     const channelOverview = path.match(/^\/channels\/(\d+)\/ai$/);
     if (route.kind === 'channel-insights' || (channelOverview && !['pk','date','days','type','history'].some(key => search[key] !== undefined))) {
-        const result = await api<ChannelInsights>(channelOverview ? `channels/${channelOverview[1]}/insights` : route.apiPath, search);
+        const insightsPath=channelOverview ? `channels/${channelOverview[1]}/insights` : route.apiPath;
+        const result = await api<ChannelInsights>(insightsPath, search);
         if (!result.ok && result.status === 422) return <>
             <Heading title={route.title} method={false}/>
             <p>這段期間的資料量過大，請縮短觀測期間。</p>
             <Link className="inline-block py-3 underline" prefetch={false} href={path+"?days=1"}>查看最近一天 →</Link>
         </>;
-        if (!result.ok) return <Failure status={result.status} title={route.title}/>;
-        const {data,meta} = result.response;
+        if (!result.ok) return <Failure path={path} search={search} status={result.status} title={route.title}/>;
+        const {data} = result.response;
         if (!data?.coverage || !data.tones || ![data.timeline,data.ranking,data.trend,data.angles,data.camps,data.categories].every(Array.isArray)) {
             rejectMalformedPayload();
-            return <Failure status={502} title={route.title}/>;
+            return <Failure path={path} search={search} status={502} title={route.title}/>;
         }
-        return <ChannelInsightsBoard pictures={data.ranking.length ? await rankingPictures() : undefined} data={data} meta={meta} search={search}/>;
+        const view=await defaultWindow(api,insightsPath,search,result.response);
+        return <ChannelInsightsBoard pictures={view.data.ranking.length ? await rankingPictures() : undefined} {...view}/>;
     }
     // Old dated overview links select the same daily data. Reuse its card
     // presentation, tabs and pagination without issuing a second API request.
@@ -134,7 +140,7 @@ async function ReportBody({
         // Same public `home` read as the homepage, so both share one revalidated cache entry.
         const result = await api<HomeData>("home");
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         const { data, meta } = result.response;
         return <KeywordRankingView exploration={data.exploration ?? {}} meta={meta}
             initial={first(search.window) === "today" ? "today" : "week"}
@@ -142,20 +148,23 @@ async function ReportBody({
             tabs={<Tabs active={path} items={keywordTabs} />} />;
     }
     if (["channels", "tag-channels"].includes(route.kind)) {
-        const result = await api<import("@/lib/api").ChannelCollection>(route.apiPath, search);
+        const [result, category] = await Promise.all([
+            api<import("@/lib/api").ChannelCollection>(route.apiPath, search),
+            categoryLabel(route.kind === "tag-channels" ? route.id : undefined),
+        ]);
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         const { data, meta } = result.response;
         return (
             <>
                 <Heading
-                    title={route.title}
+                    title={category ? `${category} · 分類頻道` : route.title}
                     meta={meta}
                 />
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <ReportFilters mode="channels" search={search} path={path} channelRanking={data.ranking} />
-                <ChannelTable rows={data.rows} offset={data.offset} ranking={data.ranking} responsive/>
+                <ReportFilters mode="channels" search={search} path={path} channelRanking={data.ranking} collection={data} />
+                {(data.rows.length > 0 || data.offset === 0) && <ChannelTable rows={data.rows} offset={data.offset} ranking={data.ranking} responsive/>}
                 <Pagination collection={data} search={search} path={path} />
                 <ReportMethod path={path} description={route.description} meta={meta} notes={data.ranking.min!==null?[`目前門檻：${data.ranking.minMetric==='views'?'累計觀看':'訂閱人數'}至少 ${count(data.ranking.min)}。`]:[]}/>
             </>
@@ -167,31 +176,31 @@ async function ReportBody({
         )
     ) {
         const categoryId=route.kind==='tag-videos'?route.id:undefined;
-        const [result,metadata,categoryMetadata] = await Promise.all([
+        const [result,metadata,category] = await Promise.all([
             api<VideoCollection>(route.apiPath, search),
             route.kind==='keyword-videos'&&route.id?readKeywordMetadata(route.id):Promise.resolve(undefined),
-            categoryId?api<FilterOptions>('filter-options/tags',{ids:categoryId},{optional:true}):Promise.resolve(undefined),
+            categoryLabel(categoryId),
         ]);
-        const categoryName=categoryId&&categoryMetadata?.ok&&filterOptionsMatch(categoryMetadata.response.data,{kind:'tags',ids:[categoryId],limit:20})?categoryMetadata.response.data.rows.find(row=>row.id===categoryId)?.label:null;
         if (!result.ok)
-            return <><Failure status={result.status} title={route.title} />{result.status===503&&first(search.q)?.trim()&&<><VideoSearchReadHint/><ReportFilters mode="videos" search={search} path={path}/></>}</>;
+            return <><Failure path={path} search={search} status={result.status} title={route.title} />{result.status===503&&first(search.q)?.trim()&&<><VideoSearchReadHint/><ReportFilters mode="videos" search={search} path={path}/></>}</>;
         const { data, meta } = result.response;
-        if(route.kind==='keyword-videos'&&route.id)return <KeywordProfile metadata={metadata} keyword={route.id} description={route.description} data={data} meta={meta}
+        if(route.kind==='keyword-videos'&&route.id)return <KeywordProfile search={search} metadata={metadata} keyword={route.id} description={route.description} data={data} meta={meta}
             period={{from:first(search.from)??null,to:first(search.to)??null,days:first(search.days)??null,since:first(search.since)??null,until:first(search.until)??null}}
             notice={<DataNotice meta={meta}/>}
             tabs={<Tabs items={familyTabs(path,search,meta.coverage)} active={path}/>}
-            filters={<ReportFilters mode="videos" search={search} path={path}/>}
+            filters={<ReportFilters collection={data} mode="videos" search={search} path={path}/>}
             pagination={<Pagination collection={data} search={search} path={path}/>}/>;
         return (
             <>
                 <Heading
-                    title={categoryId?`${categoryName||`分類 #${categoryId}`}的影片`:route.title}
+                    title={category ? `${category} · 分類影片` : route.title}
                     meta={meta}
                 />
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <ReportFilters mode="videos" search={search} path={path} />
-                <VideoTable rows={data.rows} responsive/>
+                <ReportFilters mode="videos" search={search} path={path} collection={data} />
+                {data.rows.length > 0 ? <VideoTable rows={data.rows} query={first(search.q)} sort={{path,search}} responsive/>
+                    : data.offset === 0 && <EmptyVideoResults path={path} search={search} apiPath={route.apiPath}/>}
                 <Pagination collection={data} search={search} path={path} />
                 <ReportMethod path={path} description={route.description} meta={meta}/>
             </>
@@ -201,12 +210,12 @@ async function ReportBody({
         const result = await api<UpcomingLiveData>(route.apiPath);
         return result.ok
             ? <UpcomingLive data={result.response.data} meta={result.response.meta} />
-            : <><LiveStreamNavigation current="upcoming" /><Failure status={result.status} title={route.title} /></>;
+            : <><LiveStreamNavigation current="upcoming" /><Failure path={path} search={search} status={result.status} title={route.title} /></>;
     }
     if (route.kind === "live") {
         const result = await api<Collection<LiveRow>>(route.apiPath, search);
         if (!result.ok)
-            return <><LiveStreamNavigation current="current" /><Failure status={result.status} title={route.title} /></>;
+            return <><LiveStreamNavigation current="current" /><Failure path={path} search={search} status={result.status} title={route.title} /></>;
         const { data, meta } = result.response;
         // The live list grows by scrolling up to the API's page cap; offset pages remain for longer lists and old links.
         const liveScrollNext = data.offset === 0 && data.total !== null && data.rows.length < data.total && data.limit < LIVE_SCROLL_MAX
@@ -217,26 +226,13 @@ async function ReportBody({
         return (
             <>
                 <Heading
-                    title={route.title}
-                    lead={liveScopeLead(search)}
+                    title={data.rows.length ? <LiveHeading stamp={meta.updatedAt} requestedAt={meta.requestedAt} title={route.title}/> : route.title}
                     meta={meta}
                 />
-                <LiveStreamNavigation current="current" />
                 <DataNotice meta={meta} />
-                <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <Tabs items={liveViewTabs(search)} active={path} label="直播排行範圍" />
-                <ReportFilters mode="live" search={search} path={path} />
-                {/* One quiet line instead of metric cards: the count, the listed viewers and the refresh control. */}
-                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-                    <p className="m-0 text-sm text-zinc-600 dark:text-zinc-400">
-                        <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{count(data.total)}</strong> 場直播
-                        <span aria-hidden="true" className="mx-2 text-zinc-300 dark:text-zinc-700">·</span>
-                        已列出的同時在線加總 <strong className="text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{compact(data.rows.reduce((sum, row) => sum + row.currentViewers, 0))}</strong> 人
-                        <span className="ml-1 text-xs text-zinc-500 dark:text-zinc-400">（同一觀眾可能重複計入）</span>
-                    </p>
-                    <RefreshControl />
-                </div>
-                <LiveTable rows={data.rows} offset={data.offset} complete={liveComplete || undefined} />
+                {data.rows.length > 0 && <ObservationAge brief stamp={meta.updatedAt} requestedAt={meta.requestedAt} />}
+                <LiveControls search={search} path={path} meta={meta} asOf={shortDateTime(meta.requestedAt)} listed={data.rows.length>0} />
+                <LiveCurrent rows={data.rows} offset={data.offset} total={data.total} complete={liveComplete || undefined} asOf={meta.requestedAt} updatedAt={meta.updatedAt} empty={<LiveEmpty path={path} apiPath={route.apiPath} search={search}/>} />
                 <ScrollMore next={liveScrollNext} shown={data.rows.length} total={data.offset === 0 ? data.total : null} unit="場直播" />
                 {(data.offset > 0 || data.limit >= LIVE_SCROLL_MAX) && <Pagination collection={data} search={search} path={path} />}
                 <ReportMethod path={path} description={route.description} meta={meta} notes={liveCoverageNotes(meta.coverage)}/>
@@ -251,18 +247,18 @@ async function ReportBody({
         };
         const result = await api<AiDaysData>(route.apiPath, search);
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         const { data, meta } = result.response;
         return (
             <>
                 <Heading
                     title={aiDailyTitle(data.date,data.condition)}
-                    lead={`${count(data.rows.length)} 個議題 · ${count(data.channels)} 個頻道`}
+                    lead={`${count(data.rows.length)} 個議題 · 彙整名單共 ${count(data.channels)} 個頻道`}
                     meta={meta}
                 />
                 <DataNotice meta={meta} />
                 <Tabs items={familyTabs(path,search,meta.coverage)} active={path} />
-                <AiDailyBoard data={data} dated={Boolean(route.id)} />
+                <AiDailyBoard data={data} dated={Boolean(route.id || search.date || search.pk)} type={typeof search.type==="string" && !search.pk ? search.type : undefined} />
                 <ReportMethod path={path} description={route.description} meta={meta} notes={AI_DAILY_NETWORK_NOTES}/>
             </>
         );
@@ -273,7 +269,7 @@ async function ReportBody({
     if (route.kind === "channel") {
         const result = await api<ChannelData>(route.apiPath, search);
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         const { data, meta } = result.response;
         return <ChannelProfile data={data} meta={meta} path={path} search={search}/>;
     }
@@ -283,13 +279,13 @@ async function ReportBody({
             search,
         );
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         return <VideoOverview data={result.response.data} meta={result.response.meta} path={path} description={route.description} />;
     }
     if (route.kind === "tags") {
         const result = await api<Collection<TagRow>>(route.apiPath, search);
         if (!result.ok)
-            return <Failure status={result.status} title={route.title} />;
+            return <Failure path={path} search={search} status={result.status} title={route.title} />;
         const { data, meta } = result.response;
         return (
             <>

@@ -12,6 +12,8 @@ import {Heading,DataNotice,Tabs,Unavailable,SectionHeading} from "@/components/R
 import {ReportMethod} from "@/components/ReportMethod";
 import {eventAnalysisNotes} from "@/components/EventAnalysis";
 import {ChannelSourceLabel,unresolvedSource} from "@/components/ChannelSource";
+import {EventSources,Published} from "@/components/ai/EventSources";
+import {AnalysisTitle} from "@/components/ai/AnalysisTitle";
 import {TopicRelatedVideos} from "@/components/ai/TopicRelatedVideos";
 import {DescriptionText,citedChannels} from "@/components/ai/DescriptionText";
 
@@ -21,13 +23,18 @@ const hot="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-xs text-brand
 const empty="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-400";
 const h3="text-sm font-semibold text-zinc-900 dark:text-zinc-100";
 
-function Byline({citation,children}:{citation:EventCitation;children?:React.ReactNode}){
-    const v=citationVideo(citation),source=citation.sourceChannel??(citation.media?unresolvedSource(citation.media):null);
+type Stored=Map<string,AiEventData["videos"][number]>;
+/** Titles in each analysis' own immutable input, by analysis and video. */
+type Originals=Map<number,Map<string,string>>;
+function Byline({citation,stored,original,children}:{citation:EventCitation;stored:Stored;original?:Map<string,string>;children?:React.ReactNode}){
+    const v=citationVideo(citation),video=v.href&&citation.id?stored.get(citation.id):undefined,source=citation.sourceChannel??(citation.media?unresolvedSource(citation.media):null);
     return <span className="inline-flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-600 dark:text-zinc-400">
         {source&&<ChannelSourceLabel source={source}/>}
         {children}
         {v.label&&<><span aria-hidden="true">·</span>{v.href
-            ?<a className={ui.link+" tabular-nums"} href={v.href} target="_blank" rel="noopener noreferrer">{v.label}<span className="sr-only">（另開視窗）</span> ↗</a>
+            ?<><a className={ui.link+" min-w-0 wrap-anywhere"} href={v.href} target="_blank" rel="noopener noreferrer">{video?.title||v.label}<span className="sr-only">（另開視窗）</span> ↗</a>
+                <span aria-hidden="true">·</span><span className="tabular-nums">{video?<>{!video.title&&"標題未收錄 · "}<Published at={video.publishedAt}/></>:"標題與發布時間未收錄"}</span>
+                <AnalysisTitle className="basis-full" current={video?.title||null} original={citation.id?original?.get(citation.id):undefined}/></>
             :<span className="tabular-nums">{v.label}{v.state&&`（${v.state}）`}</span>}</>}
     </span>;
 }
@@ -41,7 +48,7 @@ function History({days,href}:{days:HistoryDay[];href?:string}){
             :<span className={ui.tag} key={e.title}>{e.title}</span>)}</div>
     </li>)}</ol>;
 }
-function Summary({s}:{s:AiEventData["presentation"]["summaries"][number]}){
+function Summary({s,stored,original}:{s:AiEventData["presentation"]["summaries"][number];stored:Stored;original?:Map<string,string>}){
     return <article className={ui.panel+" space-y-3"}>
         <h3 className="text-lg font-semibold leading-snug">{s.title}</h3>
         {s.description&&<p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{s.description}</p>}
@@ -53,16 +60,16 @@ function Summary({s}:{s:AiEventData["presentation"]["summaries"][number]}){
             {s.media.map(m=><span className={ui.tag} key={`m-${m}`}>{m}</span>)}
         </div>}
         {s.facts.length>0&&<section className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/60"><h4 className={h3}>事實</h4>
-            <ul className="mt-2 space-y-2.5 text-sm leading-relaxed">{s.facts.map((f,i)=><li key={i}><p>{f.headline}</p><Byline citation={f.citation}/></li>)}</ul>
+            <ul className="mt-2 space-y-2.5 text-sm leading-relaxed">{s.facts.map((f,i)=><li key={i}><p>{f.headline}</p><Byline citation={f.citation} stored={stored} original={original}/></li>)}</ul>
         </section>}
         {s.opinions.length>0&&<section className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/60"><h4 className={h3}>觀點</h4>
             <ul className="mt-2 space-y-2.5 text-sm leading-relaxed">{s.opinions.map((o,i)=><li key={i}><p>{o.content}</p>
-                <Byline citation={o.citation}>{(o.stance||o.intensity)&&<><span aria-hidden="true">·</span><span>角度：{o.stance||"—"}</span><span aria-hidden="true">·</span><span>強度：{o.intensity||"—"}</span></>}</Byline>
+                <Byline citation={o.citation} stored={stored} original={original}>{(o.stance||o.intensity)&&<><span aria-hidden="true">·</span><span>角度：{o.stance||"—"}</span><span aria-hidden="true">·</span><span>強度：{o.intensity||"—"}</span></>}</Byline>
             </li>)}</ul>
         </section>}
     </article>;
 }
-function People({people,date}:{date:string|null;people:NonNullable<AiEventData["presentation"]["people"]>}){
+function People({people,date,stored,original}:{date:string|null;stored:Stored;original?:Map<string,string>;people:NonNullable<AiEventData["presentation"]["people"]>}){
     const groups=peopleGroups(people);
     return <section className="space-y-3" aria-label="人物觀點">
         <div className="mb-3 mt-6 flex flex-wrap items-baseline gap-x-3"><h2 className="text-base font-semibold">人物觀點</h2>{people.mainSubject&&<span className="text-sm text-zinc-600 dark:text-zinc-400">主體角色：{people.mainSubject}</span>}</div>
@@ -71,7 +78,7 @@ function People({people,date}:{date:string|null;people:NonNullable<AiEventData["
                 <h4 className="font-semibold">{personLabel(r.person)?<Link href={`/people/${encodeURIComponent(r.person)}${date?"?date="+date:""}`} className={ui.link} prefetch={false}>{r.person}</Link>:r.person}</h4>
                 {[r.role,r.stance,r.strength].some(Boolean)&&<p className="text-xs text-zinc-600 dark:text-zinc-400">{[r.role,r.stance,r.strength].filter(Boolean).join(" · ")}</p>}
                 {r.description&&<p className="leading-relaxed"><DescriptionText text={r.description} channelOf={citedChannels(r.citations)}/></p>}
-                {first&&<Byline citation={first}>{r.citations.length>1&&<span className="tabular-nums">另 {count(r.citations.length-1)} 則</span>}</Byline>}
+                {first&&<Byline citation={first} stored={stored} original={original}>{r.citations.length>1&&<span className="tabular-nums">另 {count(r.citations.length-1)} 則</span>}</Byline>}
             </article>;})}</div>
         </section>):<p className={empty}>人物觀點分析沒有列出人物。</p>}
     </section>;
@@ -84,25 +91,30 @@ export async function AiEventBoard({apiPath,title,description,path,search}:{apiP
     const history=data.title?await api<ReportData>(`ai/days/${data.dailyId}/events/history`,{event:data.title,limit:"200"},{optional:true}):null;
     const days=history?.ok?historyDays(history.response.data.rows):[],hasAi=p.summaries.length>0||!!p.people||!!p.media;
     const dayHref=data.date?`/ai/days/${data.date}`:"/ai/days";
+    const stored:Stored=new Map(data.videos.map(v=>[v.id,v]));
+    const originals:Originals=new Map(data.analyses.map(a=>[a.id,new Map((a.lineage?.sourceVideos??[]).map(v=>[v.id,v.title]))]));
     const historyFailed=!!history&&!history.ok&&history.status!==404;
     return <>
         <Heading title={aiEventTitle(data.title||title,data.date)} meta={meta}
             lead={<Link className="hover:underline" href={dayHref}>{data.date?`${data.date} `:""}每日彙整 #{data.dailyId}</Link>}/>
         <DataNotice meta={meta}/>
         <Tabs items={tabs} active={tabs[0]?.href||path}/>
+        {/* The channels and videos behind the topic come first; every analysis below rests on them. */}
+        {(data.title||data.topics.length>0)&&<EventSources data={data} wallHref={tabs[3]?.href}/>}
         {/* Nothing to draw: one empty state with the ways out, instead of a status note and two empty sections. */}
-        {!hasAi&&days.length<2&&!historyFailed?<div className={empty+" space-y-3"} role="status">
-            <p>這個議題還沒有 AI 事件分析，也沒有前一日的跨日對應。</p>
-            <p className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+        {!hasAi&&days.length<2&&!historyFailed?<div className={ui.note+" mt-6"} role="status">
+            <p>已有每日彙整，尚無獨立的 AI 事件分析，也沒有前一日的跨日對應。</p>
+            <p className="flex flex-wrap gap-x-4 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">
                 <Link className={ui.link} href={dayHref} prefetch={reportLinkPrefetch(dayHref)}>← 回到{data.date?` ${data.date} `:""}每日議題</Link>
-                {tabs.slice(1).filter(t=>!t.href.includes("/people")).map(t=><Link className={ui.link} key={t.href} href={t.href} prefetch={reportLinkPrefetch(t.href)}>{t.label}</Link>)}
+                {/* The source wall has its own tab and one link in the source section above. */}
+                {tabs[1]&&<Link className={ui.link} href={tabs[1].href} prefetch={reportLinkPrefetch(tabs[1].href)}>{tabs[1].label}</Link>}
             </p>
         </div>:<div className="space-y-4">
             <section aria-label="逐日事件線"><SectionHeading title="逐日事件線"/>{historyFailed?<p className={empty}>逐日事件線暫時無法讀取。</p>:<History days={days} href={tabs[1]?.href}/>}</section>
             <section className="space-y-4" aria-label="事件分析"><SectionHeading title="事件分析"/>
-                {p.summaries.length?p.summaries.map((s,i)=><Summary s={s} key={`${s.analysisId}-${i}`}/>):<p className={empty}>{hasAi?"目前沒有事件摘要分析。":"這個議題還沒有 AI 事件分析。"}</p>}
+                {p.summaries.length?p.summaries.map((s,i)=><Summary s={s} stored={stored} original={originals.get(s.analysisId)} key={`${s.analysisId}-${i}`}/>):<p className={empty}>{hasAi?"目前沒有事件摘要分析。":"已有每日彙整，尚無獨立的 AI 事件分析。"}</p>}
             </section>
-            {p.people&&<People people={p.people} date={data.date}/>}
+            {p.people&&<People people={p.people} date={data.date} stored={stored} original={originals.get(p.people.analysisId)}/>}
         </div>}
         {data.title&&<TopicRelatedVideos dailyId={data.dailyId} title={data.title} path={path} search={search}/>}
         <ReportMethod path={path} description={description} meta={meta} notes={[

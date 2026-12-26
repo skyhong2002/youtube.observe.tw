@@ -36,7 +36,9 @@ export interface ChannelEventDetail {
     people: string[];
     keywords: string[];
     places: string[];
-    videos: {videoId:string; title:string|null; status:string}[];
+    /** `analysisTitle` is the title in the published analysis' own input. It is absent when no such
+     * input can be matched to this event, which says nothing about whether the title changed. */
+    videos: {videoId:string; title:string|null; publishedAt?:string|null; status:string; analysisTitle?:string}[];
     evidence?: ToneEvidence[];
     invalidReferences: number;
     snapshot: boolean;

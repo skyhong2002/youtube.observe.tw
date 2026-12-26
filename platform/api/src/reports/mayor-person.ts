@@ -8,7 +8,7 @@ import {integer,latest,list,object,taipeiDate,text,timestamp} from './normalize.
 import {link,table,weights,type Register} from './table.js';
 import {ReportReadBound} from './cache-weights.js';
 import {cities,CANDIDATE_LIST_VERSION} from './city-definitions.js';
-import {MAYOR_TAGS,MAYOR_METRICS,mayorMetric,mayorReadBudget,readMayorBuckets,mayorObservations,type MayorBuckets,type MayorMetric} from './mayor.js';
+import {MAYOR_TAGS,MAYOR_METRICS,mayorMetric,mayorReadBudget,storedMayorDates,readMayorBuckets,mayorObservations,type MayorBuckets,type MayorMetric} from './mayor.js';
 
 const labels=['泛藍','泛綠','泛紅','泛白'],shift=(date:string,days:number)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 const safeSum=(values:number[])=>{const n=values.reduce((a,b)=>a+b,0);if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)throw new ReportReadBound('Mayor person total exceeds numeric precision.');return n;};
@@ -98,7 +98,9 @@ export function registerMayorPerson(register:Register,reader:Reader,clock:()=>Da
    words:[...weights(cache?.tags_json)].filter(([term])=>term!==name).slice(0,100).map(([term,weight])=>({term,weight,href:`/keywords/${encodeURIComponent(term)}/videos`})),
    filters:[{key:'date',label:'日期',type:'date',value:date},{key:'type',label:'觀測度量',type:'select',value:metric,options:Object.entries(MAYOR_METRICS).map(([value,label])=>({value,label}))}]
   });
-  return{...result,summary,evidenceCoverage:{ai:publicationCoverage(publication?[publication]:[]),dateAnchorAi:publicationCoverage(anchorPublication?[anchorPublication]:[]),date,dateSource,metric,signals:source.coverage,metrics:Object.fromEntries([...sources].map(([key,s])=>[key,s.coverage])),lookup:lookupCoverage,referenceCache:references.state,sourceByteBudget:8*1024*1024,sourceBytesPlanned:8*1024*1024-budget.remaining,dailyObservedCategories:summary.daily.observedCategories,previousObservedCategories:summary.previous.observedCategories,comparableDays:summary.change!==null,rollingObservedBuckets:summary.rolling.observedBuckets,rollingComplete:summary.rolling.complete,candidateInConfiguration:summary.rolling.candidateInConfiguration}};
+  // The four categories' dates, only when neither the day nor its week has any bucket: with one, other dates can still help.
+  const stored=[...sources.values()].some(s=>s.records.length)?undefined:await storedMayorDates(reader,metric);
+  return{...result,...(stored?{storedDates:stored}:{}),summary,evidenceCoverage:{ai:publicationCoverage(publication?[publication]:[]),dateAnchorAi:publicationCoverage(anchorPublication?[anchorPublication]:[]),date,dateSource,metric,signals:source.coverage,metrics:Object.fromEntries([...sources].map(([key,s])=>[key,s.coverage])),lookup:lookupCoverage,referenceCache:references.state,sourceByteBudget:8*1024*1024,sourceBytesPlanned:8*1024*1024-budget.remaining,dailyObservedCategories:summary.daily.observedCategories,previousObservedCategories:summary.previous.observedCategories,comparableDays:summary.change!==null,rollingObservedBuckets:summary.rolling.observedBuckets,rollingComplete:summary.rolling.complete,candidateInConfiguration:summary.rolling.candidateInConfiguration}};
  };
  register('/mayor/cities/:city/people/:person',(p,q)=>person(p.city,p.person,q));
  register('/mayor/cities/:city/people/:person/days/:date',(p,q)=>person(p.city,p.person,q,p.date));

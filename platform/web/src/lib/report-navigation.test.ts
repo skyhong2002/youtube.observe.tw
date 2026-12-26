@@ -23,7 +23,7 @@ test('daily live menu drops unsupported filters and preserves its own quarter/gr
  assert.equal(familyTabs('/live/current',{or:selection.or}).find(t=>t.label==='每日趨勢')?.href,daily);
  assert.deepEqual(query(familyTabs(daily,selection).find(t=>t.label==='每日趨勢')!.href),{days:'90',group:'party',type:'count_videos'});
  assert.deepEqual(query(reportHref(daily,{...selection,from:'2026-08-13',to:'2026-11-11',today:'1'})),{from:'2026-08-13',to:'2026-11-11',days:'90',today:'1',type:'count_videos',group:'party'});
- assert.deepEqual(query(familyTabs(daily,{days:'90',group:'party',type:'count_videos'}).find(t=>t.label==='即時排行')!.href),{});
+ assert.deepEqual(query(familyTabs(daily,{days:'90',group:'party',type:'count_videos'}).find(t=>t.label==='最新觀測排行')!.href),{});
 });
 test('live family tabs keep only each destination’s supported scope and same-page controls',()=>{
  const selection={tagid:'1',or:'2,3',not:'4',q:'交通',from:'2026-10-01',to:'2026-10-11',date:'2026-10-05',days:'7',today:'1',type:'views',group:'party',hours:'24',min:'100',diff:'1'};
@@ -38,7 +38,7 @@ test('live family tabs keep only each destination’s supported scope and same-p
  for(const [path,own] of cases){
   const tabs=familyTabs(path,{...selection,...(path==='/live/tags'?{type:'tags_views'}:{})});
   assert.deepEqual(query(tabs.find(t=>t.href.split('?')[0]===path)!.href),{tagid:'1',or:'2,3',not:'4',...(path==='/live/tags'?{}:{q:'交通'}),from:'2026-10-01',to:'2026-10-11',...own},path);
-  assert.deepEqual(query(tabs.find(t=>t.label==='分類')!.href),{tagid:'1',or:'2,3',not:'4',from:path==='/live/channels'?'2026-10-05':'2026-10-01',to:path==='/live/channels'?'2026-10-05':'2026-10-11',...(path==='/live/tags'?own:{})},path+' → 分類');
+  assert.deepEqual(query(tabs.find(t=>t.label==='直播詞彙')!.href),{tagid:'1',or:'2,3',not:'4',from:path==='/live/channels'?'2026-10-05':'2026-10-01',to:path==='/live/channels'?'2026-10-05':'2026-10-11',...(path==='/live/tags'?own:{})},path+' → 分類');
  }
 });
 test('live transitions handle daily year, endpoint-only dates and incompatible range budgets',()=>{
@@ -153,22 +153,33 @@ test('hourly taxonomy destination carries only a date and drops ranking/trend se
  assert.deepEqual(query(reportHref('/live/groups/media/hours',{date:'2026-10-11',type:'tags_video'})),{date:'2026-10-11'});
 });
 
-test('live view tabs follow nav_live.php: the menu opens the news scope, 排除帶狀 keeps it, presets replace it',()=>{
- assert.ok(NAV_GROUPS[0]!.links.some(link=>link.href==='/live/current?or=1,2,12,13,14,81'));
- const news=liveViewTabs({or:'1,2,12,13,14,81'});
- assert.deepEqual(news.map(t=>[t.label,t.href,t.active]),[
-  ['現在正直播排行','/live/current?or=1,2,12,13,14,81',false],
-  ['正直播排行(排除帶狀)','/live/current?or=1,2,12,13,14,81&hours=24',false],
-  ['新聞政治頻道','/live/current?or=1,2,12,13,14,81',true],
-  ['全台灣','/live/current?not=11,33,36,59,99,100',false],
-  ['個人社論','/live/current?tagid=1&not=2,9,10,12,13,33,36,81',false],
-  ['全部頻道','/live/current',false],
- ]);
- assert.deepEqual(liveViewTabs({or:'1,2,12,13,14,81',hours:'24'}).filter(t=>t.active).map(t=>t.label),['正直播排行(排除帶狀)']);
- assert.deepEqual(liveViewTabs({tagid:'5'}).filter(t=>t.active).map(t=>[t.label,t.href]),[['現在正直播排行','/live/current?tagid=5']]);
- assert.equal(liveViewTabs({tagid:'5'})[1]!.href,'/live/current?tagid=5&hours=24');
- assert.deepEqual(liveViewTabs({}).filter(t=>t.active).map(t=>t.label),['全部頻道']);
+test('live reports link to the unfiltered schedule and change only the selected filter dimension',()=>{
+ const or='1,2,12,13,14,81';
+ assert.ok(NAV_GROUPS[0]!.links.some(link=>link.href==='/live/current?or='+or));
+ const search={or,hours:'24',q:'交通 & 新聞',offset:'20',limit:'10',secret:'hidden'};
+ assert.equal(familyTabs('/live/current',search).find(item=>item.label==='直播預告')?.href,'/live/upcoming');
+ const {channels,windows}=liveViewTabs(search);
+ assert.deepEqual(channels.filter(t=>t.active).map(t=>t.label),['新聞政治頻道']);
+ assert.deepEqual(windows.filter(t=>t.active).map(t=>t.label),['24 小時內']);
+ assert.deepEqual(query(windows[0]!.href),{or,q:search.q,limit:'10'});
+ const keep={q:search.q,hours:'24',limit:'10'};
+ assert.deepEqual(channels.map(t=>query(t.href)),[{or,...keep},{not:'11,33,36,59,99,100',...keep},{tagid:'1',not:'2,9,10,12,13,33,36,81',...keep},keep]);
+ const custom=liveViewTabs({tagid:'5',hours:'8'});
+ assert.equal(custom.channels.find(t=>t.active)?.label,'自訂分類');
+ assert.equal(custom.windows.find(t=>t.active)?.label,'8 小時內');
+ assert.equal(custom.windows[1]!.href,'/live/current?tagid=5&hours=24');
+ assert.equal(liveViewTabs({}).channels.find(t=>t.active)?.label,'全部頻道');
  assert.equal(liveScopeLead({or:'1,2,12,13,14,81',q:'颱風'}),'社論、政治人物、電視台、新聞、政黨、廣播頻道');
  assert.equal(liveScopeLead({}),undefined);
  assert.equal(liveScopeLead({tagid:'5'}),undefined);
+});
+
+test('nested reports have one current destination, independent of the wall variant selector',async()=>{
+ const {currentTab}=await import('./report-navigation');
+ for (const path of ['/live/walls/news','/live/walls/china','/live/walls/alternate','/live/groups/media/hours','/live/videos/FixtureLive/trend','/tags/live/videos','/tags/9/live/videos']) {
+  const selected=familyTabs(path).filter(t=>currentTab(t.href,path));
+  assert.equal(selected.length,1,path);
+  assert.equal(selected[0]?.href,path);
+  if(path.includes('walls'))assert.equal(wallVariantTabs().filter(t=>currentTab(t.href,path)).length,1);
+ }
 });

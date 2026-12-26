@@ -1,13 +1,16 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import {count, first} from "@/lib/format";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {queryString} from "@/lib/query-string";
 import type {ReportMeta, Search} from "@/lib/api";
 import {familyTabs} from "@/lib/report-navigation";
-import {DataNotice, Heading, Tabs, Empty} from "@/components/ReportUI";
+import {DataNotice, Heading, Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import type {ChannelComparison} from "../../../../shared/people";
 import {RangePicker} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ChannelAvatar} from "../ChannelAvatar";
 
 import {distributionColors as colors} from "./distribution-colors";
@@ -22,35 +25,40 @@ const notes = [
     "影片在同一分類內去重，跨分類可重複。事件分類取自標題彙整，無法直接推論每部影片或整個頻道的立場。",
 ];
 
-export function ChannelComparisonView({data, meta, search}: {data: ChannelComparison; meta: ReportMeta; search: Search}) {
+export function ChannelComparisonView({data, meta, search, window}: {window?:DefaultWindow; data: ChannelComparison; meta: ReportMeta; search: Search}) {
     const {coverage: c, channels} = data;
     const dimension = first(search.by) === "angle" ? "angle" : "camp";
     const range = {date: c.to, days: String(c.days)};
     return <>
-        <Heading title="頻道報導比較" lead={data.channels.length+" 個頻道"} meta={meta}/>
+        <Heading title="頻道觀點比較" lead={channels.length ? count(channels.length)+" 個頻道" : "比較各頻道事件的政黨角度與報導視角"} meta={meta}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <Tabs items={familyTabs("/ai/aspects", search, meta.coverage)} active="/ai/aspects"/>
         <div className="flex flex-wrap items-start justify-between gap-3">
             <RangePicker path={path} date={c.to} days={c.days} search={search}/>
-            <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" py-3 text-sm"}>歷史模型評分 →</Link>
+            {channels.length > 0 && <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" py-3 text-sm"}>歷史模型評分 →</Link>}
         </div>
-        <p className={minor+" mt-3 tabular-nums"}>{c.from} 至 {c.to} · 已分析 {c.observedDays} / {c.days} 天</p>
+        {channels.length > 0 && <p className={minor+" mt-3 tabular-nums"}>{c.from} 至 {c.to} · 已分析 {c.observedDays} / {c.days} 天</p>}
         {(c.withheldSources > 0 || c.unresolvedVideos > 0) &&
             <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">暫不顯示 {count(c.withheldSources)} 筆分析，另有 {count(c.unresolvedVideos)} 筆影片引用待核對。</p>}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
+        {channels.length > 0 && <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
             <h2 className="font-semibold">各頻道事件占比</h2>
             <nav aria-label="比較面向" className="flex gap-1 text-sm">{dimensions.map(([key, label]) =>
                 <Link key={key} href={path+queryString({...range, by:key})} prefetch={false}
                     className={"rounded-md px-3 py-2.5 "+(key===dimension?"bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-300":minor+" hover:underline")}
                     aria-current={key===dimension?"page":undefined}>{label}</Link>)}</nav>
-        </div>
-        <p className={minor+" my-3"}>長條顯示全部事件的分布。點選分類可核對事件與影片，分類只描述該則報導。</p>
-        {!channels.length ? <Empty title="這段期間沒有可比較的頻道事件"/> :
+        </div>}
+        {channels.length > 0 && <p className={minor+" my-3"}>點選分類可核對事件與影片。全部無法判斷時不列占比，其餘以頻道全部事件為分母。</p>}
+        {!channels.length ? <ObservationEmpty checked={window?.checked} title="這段期間沒有可比較的頻道事件" path={path} search={search} coverage={c} source={{kind: "comparison"}}>
+            <Link href="/ai/aspects?history=1" prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"}>歷史模型評分 →</Link>
+            <p className="text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">歷史評分是舊模型對整個頻道的描述，不分期間，不能與逐則事件的占比直接比較。</p>
+        </ObservationEmpty> :
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {channels.map(channel => {
                 const base = `/channels/${channel.channelId}/insights`;
                 const rows = [...(dimension==="camp"?channel.camps:channel.angles)]
                     .sort((a,b) => Object.keys(colors).indexOf(a.label)-Object.keys(colors).indexOf(b.label));
+                const noEvidence=rows.length>0 && rows.every(row=>row.label==="無法判斷");
                 return <li key={channel.channelId} className="grid items-start gap-3 py-5 sm:grid-cols-[minmax(10rem,25%)_minmax(0,1fr)] sm:gap-6">
                     <div className="flex flex-wrap items-center justify-between gap-1 sm:block">
                         <Link href={base+queryString(range)} className="inline-flex min-w-0 items-center gap-2 font-semibold wrap-anywhere hover:underline" prefetch={false}>
@@ -59,7 +67,12 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
                         </Link>
                         <p className={minor+" tabular-nums sm:mt-1"}>{count(channel.events)} 則事件 · {count(channel.videos)} 支影片</p>
                     </div>
-                    <div>
+                    {noEvidence ? <div className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
+                        <span>{count(channel.events)} 則事件均無足夠依據，無法判斷{dimension==="camp"?"政黨角度":"報導視角"}。</span>
+                        <Link className={ui.link+" inline-flex min-h-11 items-center"} prefetch={false}
+                            href={base+queryString({...range,[dimension]:"無法判斷"})+"#channel-events"}
+                            aria-label={channel.channelTitle+"，核對無法判斷的事件與影片"}>核對事件與影片 →</Link>
+                    </div> : <div>
                         <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-full">
                             {rows.map(row => <span key={row.label} className={colors[row.label]} style={{flex:row.events}}/>)}
                         </div>
@@ -72,7 +85,7 @@ export function ChannelComparisonView({data, meta, search}: {data: ChannelCompar
                                 <span className={minor}>{(row.events*100/channel.events).toFixed(1)}%</span>
                             </Link>)}
                         </div>
-                    </div>
+                    </div>}
                 </li>;
             })}
         </ul>}

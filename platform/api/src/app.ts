@@ -146,6 +146,11 @@ export function buildApp(options: AppOptions = {}) {
             }
             if (record.evidenceCoverage && typeof record.evidenceCoverage === 'object')
                 m.coverage = record.evidenceCoverage as ReportMeta['coverage'];
+            if(path==='/live/walls/:variant'){
+                // The playlist itself records no update time; its streams' times are shown beside each one.
+                m.updatedAt=null;
+                if((record.streams as {record?:unknown}[]).some(s=>s.record===undefined)){markPublicV1Partial(reply);m.warnings.push('本站收錄資料暫時無法取得，未核對不代表未收錄。');}
+            }
             if(m.coverage.coverageStatus==='unavailable'){markPublicV1Partial(reply);m.warnings.push('比對涵蓋統計暫時無法取得；影片仍依有效比對證據顯示，未取得的統計不代表零。');}
             if(m.coverage.coverageStatus==='not-calculated')m.warnings.push('全歷史查詢不計算全站比對涵蓋統計；影片與符合筆數依有效比對證據提供，可指定日期範圍查看涵蓋統計。');
             if(channel)m.coverage={...m.coverage,...channelIdentityCoverage(channel)};
@@ -246,7 +251,7 @@ export function buildApp(options: AppOptions = {}) {
     registerAiEventHistory(register, reader);
     registerLiveHistory(register, reader, clock);
     registerLiveExtra(register, reader, clock, options.trends);
-    registerLiveWall(register);
+    registerLiveWall(register,reader);
     registerComparisons(register, reader, clock, options.trends);
     registerAiHistory(register, reader, clock);
     registerCloud(register, reader, clock);

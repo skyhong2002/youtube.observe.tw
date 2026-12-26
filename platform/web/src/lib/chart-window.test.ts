@@ -6,7 +6,7 @@ test('hourly UTC instants display in Asia/Taipei across midnight; date-only labe
  // 15:00Z and 16:00Z on 10-11 are 23:00 on 10-11 and 00:00 on 10-12 in Taipei.
  const before=chartTimeLabel('2026-10-11T15:00:00Z'),after=chartTimeLabel('2026-10-11T16:00:00Z');
  assert.equal(before,dateTime('2026-10-11T15:00:00Z'));assert.equal(after,dateTime('2026-10-11T16:00:00Z'));
- assert.match(before,/^2026\/10\/11\b/);assert.match(after,/^2026\/10\/12\b/);assert.match(after,/\d{2}:00$/);
+ assert.match(before,/^2026-10-11\b/);assert.match(after,/^2026-10-12\b/);assert.match(after,/\d{2}:00$/);
  assert.equal(chartTimeLabel('2026-10-11T16:00:00.000Z'),after);assert.equal(chartTimeLabel('2026-10-12T00:00:00+08:00'),after);
  for(const value of ['2026-10-11','2026-10','第 3 週'])assert.equal(chartTimeLabel(value),value);
 });

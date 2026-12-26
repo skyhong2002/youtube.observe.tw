@@ -1,19 +1,20 @@
 import {readChannelIdentity,type ChannelIdentity} from './channel-identity.js';
 import {sql} from 'drizzle-orm';
 import type {Connection} from 'mysql2/promise';
-import type {Reader} from '../db/client.js';
+import {DataQueryFailed,DataSourceUnavailable,type Reader} from '../db/client.js';
 import {planAi,conditionSql} from '../../../ai/src/planner.js';
 import {normalizeInput,promptVersion,type Input,type Condition,type ChannelSource,type Plan} from '../../../ai/src/contracts.js';
 import {BadQuery,bounded,dateFilter,positiveId,type Query} from './query.js';
 import {text,taipeiDate,timestamp} from './normalize.js';
 import type {Register} from './table.js';
+import {readSourceRecords,sourceChecks} from './prompt-source-checks.js';
 /** Adapter is private to the reviewed planner's static SELECTs, never accepts HTTP SQL. */
-function planningReader(reader:Reader,observe?:(statement:string,rows:Record<string,unknown>[])=>void):Pick<Connection,'query'>{
+function planningReader(reader:Reader,observe?:(statement:string,rows:Record<string,unknown>[])=>void,options?:Parameters<Reader['rows']>[1]):Pick<Connection,'query'>{
  return {query:async(statement:string,params:unknown[]=[])=>{
   if(!/^SELECT\s/i.test(statement))throw new Error('AI preview attempted a non-read query');
   const pieces=statement.split('?');if(pieces.length!==params.length+1)throw new Error('Planner parameter mismatch');
   const query=sql.join(pieces.flatMap((piece,i)=>i===params.length?[sql.raw(piece)]:[sql.raw(piece),sql`${params[i]}`]),sql``);
-  const rows=await reader.rows(query);observe?.(statement,rows);return [rows,[]];
+  const rows=await reader.rows(query,options);observe?.(statement,rows);return [rows,[]];
  }} as unknown as Pick<Connection,'query'>;
 }
 const scalars=(value:unknown):string[]=>(Array.isArray(value)?value.flat(Infinity):[value]).filter(v=>['string','number','boolean'].includes(typeof v)).map(v=>String(v).trim()).filter(Boolean);
@@ -37,6 +38,11 @@ export function omittedMedia(rows:Record<string,unknown>[],plan:Pick<Plan,'sourc
   else{try{const payload=JSON.parse(String(r.result_json));reason=Array.isArray(Array.isArray(payload)?payload:payload?.events)?'no_qualifying_events':'invalid_result';}catch{reason='invalid_result';}}
   return {channelId:Number(r.u_id),title:title.trim()||null,sourcePk:String(r.pk),reason};
  });
+}
+/** The preview stands without this read, so a slow or unavailable source only leaves the reasons unknown. */
+async function dayRecords(reader:Reader,input:Plan['input']){
+ try{return await readSourceRecords(planningReader(reader,undefined,{statementMs:3000}),input);}
+ catch(error){if(error instanceof DataQueryFailed||error instanceof DataSourceUnavailable)return null;throw error;}
 }
 export function registerPromptPreview(register:Register,reader:Reader,clock:()=>Date){
  const preview=async(q:Query,channelId?:number,path:Query={},identity?:ChannelIdentity)=>{
@@ -78,7 +84,9 @@ export function registerPromptPreview(register:Register,reader:Reader,clock:()=>
   try{normalizeInput(input,options);}catch{throw new BadQuery('AI preview period/type must match the selected workflow (daily requires one complete day).');}
   let read:Record<string,unknown>[]=[];
   const plan=await planAi(planningReader(reader,(statement,rows)=>{if(statement.includes('a.result_json'))read=rows;}),input,options);
-  const sources=channelId?{}:{media:promptMedia(plan.source as ChannelSource[]),omittedMedia:omittedMedia(read,plan)};
+  const sources=channelId?{}:{media:promptMedia(plan.source as ChannelSource[]),omittedMedia:omittedMedia(read,plan),
+   // A custom range has no same-day topics to be checked against.
+   ...(days?{}:{sourceChecks:sourceChecks(await dayRecords(reader,plan.input),read,plan)})};
   return {title:channelId?`頻道 ${channelId} 提示詞預覽`:days?`${from} – ${to} 彙整提示詞預覽`:`${from} 每日彙整提示詞預覽`,promptVersion:promptVersion(plan.input.kind),prompt:plan.prompt,schema:plan.schema,sourceCount:plan.sourceCount,sourceLimit:plan.input.limit,omitted:plan.omitted,bounds:plan.bounds,blocked:plan.blocked,period:{from:timestamp(input.from),to:timestamp(input.to)},...sources,updatedAt:null,notes:['此頁使用與新版 AI 任務相同的規劃器，只讀取來源及組合提示詞，不呼叫模型或寫入資料。','顯示當下來源的預覽，不宣稱是過去 AI 生成時使用的不可變快照。','每日預覽省略 condition 時等同明確選擇 all；舊版 tagid/or/not 不會自動轉換，必須移除並重新選擇新版來源範圍。']};
  };
  register('/channels/:id/prompt',(p,q,identity)=>preview(q,positiveId(p.id),{},identity));

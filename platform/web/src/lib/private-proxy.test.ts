@@ -47,3 +47,9 @@ test('operator bridge forwards only fixed workflow endpoints, bearer and JSON un
  const r=await privateProxy(new Request('http://localhost/api/ops/ingestion/history?workflow=ai.daily',{headers:{authorization:'Bearer fixture-operator-token'}}),{base:'http://127.0.0.1:4100/api/v1',fetcher:async(input,init)=>{captured={url:String(input),headers:new Headers(init?.headers),redirect:init?.redirect};return Response.json({rows:[]});}});
  assert.equal(r.status,200);assert.deepEqual(await r.json(),{rows:[]});assert.equal(captured?.url,'http://127.0.0.1:4100/api/ops/ingestion/history?workflow=ai.daily');assert.equal(captured?.headers.get('authorization'),'Bearer fixture-operator-token');assert.equal(captured?.redirect,'manual');assert.equal(r.headers.get('cache-control'),'private, no-store');
 });
+
+test('trend requests allow reads and submissions alongside video refresh',()=>{
+ for(const method of ['GET','POST'])assert.equal(privateRoute('/auth/keyword-trends',method),true);
+ for(const method of ['PUT','DELETE'])assert.equal(privateRoute('/auth/keyword-trends',method),false);
+ assert.equal(privateRoute('/auth/admin/video-refresh/FixtureAa01','DELETE'),true);
+});

@@ -29,9 +29,11 @@ it('channel analysis serializes source instants without changing daily buckets o
  expect(queries.find(query=>query.sql.includes('FROM ts_ai_runs'))?.params).toContain(aiBusinessKey('urt_channel_ai',{date_from:source.date_from,date_to:source.date_to,data_type:source.data_type,user_token:source.user_token,u_id:8}));
 });
 it('prompt preview exposes UTC period while retaining the exact planner SQL window and prompt',async()=>{
- const statements:{sql:string;params:unknown[]}[]=[],query=(sql:string,params:unknown[])=>{statements.push({sql,params});return sql.includes('COUNT(')?[{n:0}]:[];},reader=readerFor(query),{handlers,register}=registry();
+ const statements:{sql:string;params:unknown[]}[]=[],query=(sql:string,params:unknown[])=>{statements.push({sql,params});return sql.includes('COUNT(')&&!sql.includes('AS active_records')?[{n:0}]:[];},reader=readerFor(query),{handlers,register}=registry();
  registerPromptPreview(register,reader,clock);const result=await handlers.get('/ai/days/prompt')!({}, {date:'2026-10-12'}) as {period:unknown;prompt:string;schema:unknown};
  expect(result.period).toEqual({from:'2026-10-11T16:00:00.000Z',to:'2026-10-12T15:59:59.000Z'});const actual=[...statements];statements.length=0;
+ // The read-only per-channel check follows the planner's queries, over the same SQL window.
+ expect(actual.pop()!.params).toEqual(expect.arrayContaining(['2026-10-12 00:00:00','2026-10-12 23:59:59']));
  const planner=await planAi({query:async(sql:string,params:unknown[])=>[query(sql,params),[]]} as unknown as Pick<Connection,'query'>,{kind:'daily',from:'2026-10-12 00:00:00',to:'2026-10-12 23:59:59',dataType:'oneday',userToken:'CLI',condition:'all'});
  expect(statements).toEqual(actual);expect(result.prompt).toBe(planner.prompt);expect(result.schema).toEqual(planner.schema);expect(planner.input.from).toBe('2026-10-12 00:00:00');
 });

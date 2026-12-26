@@ -1,11 +1,13 @@
 import {sql,type SQL} from 'drizzle-orm';
 import type {Reader,Row} from '../db/client.js';
 import {ReportReadBound} from './cache-weights.js';
-import {integer,text,tags} from './normalize.js';
+import {integer,text,tagIds,tags} from './normalize.js';
 export const liveChannelTitleSql=sql`COALESCE(c.title,s.channelTitle,v.channelTitle)`;
 export const LIVE_READ_LIMITS={rows:20000,rowBytes:128*1024,totalBytes:8*1024*1024};
 export const LIVE_VISIBLE_TAG_IDS=new Set([1,2,3,4,5,6,60,43,48,49,81]);
 export const visibleLiveTags=(raw:unknown,names:Map<number,string>)=>tags(raw,names).filter(t=>LIVE_VISIBLE_TAG_IDS.has(t.id));
+/** How many of the channel's categories the short list above leaves out, so an empty list is not read as none. */
+export const otherLiveTags=(raw:unknown)=>tagIds(raw).filter(id=>!LIVE_VISIBLE_TAG_IDS.has(id)).length;
 export const observedCount=(value:unknown)=>{if(typeof value!=='number'&&(typeof value!=='string'||!/^\d+$/.test(value)))return null;const n=integer(value);return n!==null&&n>=0?n:null;};
 export function liveSamples(value:unknown){
  const samples=new Map<string,number>();let invalid=0,malformed=false;

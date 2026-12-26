@@ -1,7 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
-import {aiPeriodsTitle,periodStats,periodTopics,rangeDays,recentMonths} from './ai-periods-board';
-test('period rows show the Laravel period-table values, also for raw-only daily topics',()=>{
+import {aiPeriodsTitle,periodMonths,periodStats,periodTopics,rangeDays,recentMonths} from './ai-periods-board';
+test('period rows take video and keyword counts from stored summaries only',()=>{
  const topics=periodTopics([
   {date:'2026-10-15',event:{value:'甲',href:'/ai/days/5551/events?event=%E7%94%B2'},channels:6,videos:122,keywordCount:944,topPerson:'沈伯洋',topPersonCount:6,topKeyword:'士林夜市',topKeywordCount:6,metricSource:'已儲存彙整統計',sourceId:5551,dataType:'oneday',
    legacyMediaCount:6,legacyVideoCount:122,legacyKeywordCount:944,legacyTopPerson:'沈伯洋',legacyTopPersonCount:6,legacyTopKeyword:'士林夜市',legacyTopKeywordCount:6},
@@ -11,7 +11,7 @@ test('period rows show the Laravel period-table values, also for raw-only daily 
  ]);
  assert.deepEqual(topics,[
   {date:'2026-10-15',event:'甲',href:'/ai/days/5551/events?event=%E7%94%B2',channels:6,videos:122,keywordCount:944,topPerson:'沈伯洋',topPersonCount:6,topKeyword:'士林夜市',topKeywordCount:6,stored:true},
-  {date:'2026-10-17',event:'乙',href:null,channels:6,videos:14,keywordCount:0,topPerson:'',topPersonCount:0,topKeyword:'',topKeywordCount:0,stored:false},
+  {date:'2026-10-17',event:'乙',href:null,channels:6,videos:null,keywordCount:null,topPerson:'',topPersonCount:0,topKeyword:'',topKeywordCount:0,stored:false},
  ]);
  assert.deepEqual(periodStats(topics),{dates:2,stored:1});
 });
@@ -23,4 +23,12 @@ test('titles, month switcher and range length follow the Laravel period report',
  assert.deepEqual(recentMonths(new Date('2026-03-31T00:00:00Z')),['2026-03','2026-02']);
  assert.equal(rangeDays('2026-10-10','2026-10-17'),8);
  assert.equal(rangeDays('',''),0);
+});
+test('month shortcuts run newest first, mark every queried month current and never repeat one',()=>{
+ const now=new Date('2026-12-24T04:00:00Z'),list=(from:string,to:string,month:string|null=null)=>periodMonths({from,to,month},now).map(m=>(m.current?'*':'')+m.month);
+ assert.deepEqual(list('2026-10-03','2026-10-10'),['2026-12','2026-11','*2026-10']);
+ assert.deepEqual(list('2026-10-01','2026-10-31','2026-10'),['2026-12','2026-11','*2026-10']);
+ assert.deepEqual(list('2026-12-28','2027-01-03'),['*2027-01','*2026-12','2026-11']);
+ assert.deepEqual(list('2026-12-17','2026-12-24'),['*2026-12','2026-11']);
+ assert.deepEqual(list('',''),['2026-12','2026-11']);
 });

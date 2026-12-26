@@ -26,7 +26,7 @@ export function KeywordWindowSwitch({name,className='mb-3',controls=KEYWORD_REGI
   <div className="inline-flex rounded-full border border-zinc-300 bg-white p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
    {KEYWORD_WINDOWS.map(({value,label})=><label key={value} className="cursor-pointer">
     <input type="radio" name={name} value={value} checked={selected===value} onChange={()=>select(value)} aria-controls={controls} className="peer sr-only"/>
-    <span className="block rounded-full px-3 py-1.5 leading-4 text-zinc-600 transition-colors peer-checked:bg-brand-700 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-700 dark:text-zinc-400 dark:peer-checked:bg-brand-600 dark:peer-checked:text-white dark:peer-focus-visible:outline-brand-400">{label}</span>
+    <span className="block rounded-full px-3 py-2.5 leading-4 text-zinc-600 transition-colors peer-checked:bg-brand-700 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-700 dark:text-zinc-400 dark:peer-checked:bg-brand-600 dark:peer-checked:text-white dark:peer-focus-visible:outline-brand-400">{label}</span>
    </label>)}
   </div>
  </fieldset>;

@@ -16,7 +16,7 @@ const row=(i:number,patch:Partial<Row>={}):Row=>({key:`k${i}`,term:`詞${i}`,sou
 /** A pre-F2 API: no method flags and rows without heat. Typed loosely on purpose; the UI must still read it honestly. */
 const legacySummary=(patch:Partial<HomeKeywordSummary>={})=>{const {rankingMethod:_m,riseMethod:_r,ruleVersion:_v,comparison:_c,exclusions:_e,...rest}=summary(patch);return rest as unknown as HomeKeywordSummary;};
 const legacyRow=(i:number,patch:Partial<Pick<Row,'views'|'unknownViewVideos'>>={})=>({key:`k${i}`,term:`詞${i}`,videoCount:50-i,views:1000*i,unknownViewVideos:0,...patch}) as unknown as Row;
-test('home edition uses recorded observation time with Taipei dates and a neutral missing state',()=>{assert.match(homeEdition('2026-10-10T18:00:00Z','2026-10-08'),/2026\/10\/11/);assert.match(homeEdition(null,'2026-10-08'),/2026\/10\/08/);assert.equal(homeEdition(null,null),'持續觀察 YouTube 公共討論');assert.equal(homeEdition('invalid',null),'持續觀察 YouTube 公共討論');});
+test('home edition uses recorded observation time with Taipei dates and a neutral missing state',()=>{assert.match(homeEdition('2026-10-10T18:00:00Z','2026-10-08'),/2026-10-11/);assert.match(homeEdition(null,'2026-10-08'),/2026-10-08/);assert.equal(homeEdition(null,null),'持續觀察 YouTube 公共討論');assert.equal(homeEdition('invalid',null),'持續觀察 YouTube 公共討論');});
 test('unavailable or unsynchronized home vocabulary never exposes old rows as current',()=>{const rows=[row(1,{key:'news',term:'新聞',videoCount:3,views:null,unknownViewVideos:3,measuredViewVideos:0,knownViews:0})];assert.deepEqual(visibleHomeKeywords({status:'unavailable',rows}),[]);assert.deepEqual(visibleHomeKeywords({status:'not-synchronized',rows}),[]);assert.equal(visibleHomeKeywords({status:'synchronized',rows}),rows);});
 test('today and week are read from their own summaries; an older API without keywordToday is unknown, not empty',()=>{
  const week=summary({rows:[row(1)]}),today=summary({from:'2026-10-11T16:00:00.000Z',rows:[row(2)]});
@@ -32,7 +32,7 @@ test('empty keyword states stay distinct and truthful',()=>{
  assert.match(message(summary({status:'not-synchronized',rows:[row(1)]}))??'',/尚未同步/);
  assert.match(message(summary({sourceVideos:0,freshVideos:0}))??'',/過去24小時尚無收錄的發布影片/);
  assert.match(message(summary({sourceVideos:5,freshVideos:0}))??'',/收錄 5 支影片，尚無完成比對/);
- assert.match(message(summary({sourceVideos:5,freshVideos:4}))??'',/已完成比對 4 支影片，尚未出現共同詞彙/);
+ assert.match(message(summary({sourceVideos:5,freshVideos:4}))??'',/已完成比對 4 支影片，沒有符合排行條件的共同詞彙/);
  assert.match(message(summary({sourceVideos:null,freshVideos:null}))??'',/尚無可確認/);
  // Video-only surface: no article/news wording in any empty state.
  for(const s of [null,summary({status:'unavailable'}),summary({status:'not-synchronized'}),summary({sourceVideos:0}),summary({freshVideos:0}),summary()])assert.doesNotMatch(homeKeywordState(s,'week').message??'',/文章|新聞|篇/);

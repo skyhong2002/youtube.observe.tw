@@ -1,3 +1,5 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {mediaTones, type PeopleCoverage, type PeopleReport, type PersonReport} from "../../../../shared/people";
@@ -11,6 +13,7 @@ import {ReportMethod} from "@/components/ReportMethod";
 import {PeopleRanking} from "./PeopleRanking";
 import {PersonAvatar} from "./PersonAvatar";
 import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ObservationTrend} from "./ObservationTrend";
 import {PeopleEventCard} from "./PeopleEventCard";
 
@@ -26,7 +29,11 @@ const rangeOf = (coverage: PeopleCoverage) => ({days: String(coverage.days), dat
 
 function Coverage({coverage: c}: {coverage: PeopleCoverage}) {
     const partial = c.observedDays < c.days || c.withheldSources > 0 || c.unresolvedVideos > 0;
-    return <p role="status" className={"mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums "+minor}>
+    // The empty state names the period itself. Keep only what it cannot explain.
+    if (!c.observedDays) return c.withheldSources > 0 ? <p role="status" className="mt-3 text-sm text-amber-800 dark:text-amber-300">
+        {count(c.withheldSources)} 筆分析尚未發布或無法讀取，暫不顯示。
+    </p> : null;
+    return <p role="status" className={"mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums max-sm:text-[13px] sm:mt-3 sm:gap-x-3 "+minor}>
         <span>{c.from === c.to ? c.to : c.from+" 至 "+c.to}</span>
         <span>已分析 {count(c.observedDays)} / {count(c.days)} 天 · {count(c.channels)} 個頻道</span>
         {partial && <span className="text-amber-800 dark:text-amber-300">
@@ -74,7 +81,7 @@ function PersonSummary({data}: {data: PersonReport}) {
     </div>;
 }
 
-function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
+function PersonDetail({data, search, window}: {data: PersonReport; search: Search; window?:DefaultWindow}) {
     const path = personPath(data.name);
     const range = rangeOf(data.coverage);
     const channelId = first(search.channelId);
@@ -102,7 +109,10 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
         </li>;
     };
 
-    if (!data.events) return <Empty title="這段期間尚無相關事件" description="請試試其他日期或姓名寫法，部分頻道可能還沒有發布分析。"/>;
+    if (!data.events) return <ObservationEmpty checked={window?.checked} title="這段期間尚無相關事件" path={path} search={search}
+        coverage={data.coverage} source={{kind: "person", name: data.name}}>
+        {channelId && <Link prefetch={false} className={ui.link+" inline-flex min-h-11 items-center"} href={`/channels/${channelId}/ai/days`}>查閱頻道每日分析 →</Link>}
+    </ObservationEmpty>;
     return <>
         <PersonSummary data={data}/>
         <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
@@ -145,8 +155,7 @@ function PersonDetail({data, search}: {data: PersonReport; search: Search}) {
     </>;
 }
 
-export function PeopleView({data, meta, search, pictures, portrait}: {
-    data: PeopleReport | PersonReport; meta: ReportMeta; search: Search;
+export function PeopleView({data, meta, search, pictures, portrait, window}: {window?:DefaultWindow; data: PeopleReport | PersonReport; meta: ReportMeta; search: Search;
     pictures?: Map<string,string>; portrait?: TagPicture;
 }) {
     const profile = "name" in data;
@@ -162,12 +171,13 @@ export function PeopleView({data, meta, search, pictures, portrait}: {
         <Heading title={profile ? <span className="flex items-center gap-3">
             <PersonAvatar name={data.name} src={portrait?.image ?? undefined} size={48}/>{data.name}
         </span> : "人物動向"} meta={meta}
-            lead={profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"}/>
+            lead={profile ? "跨頻道事件時間線" : "追蹤人物曝光與報導語氣"} phoneLead={false}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <RangePicker path={path} search={search} days={data.coverage.days} date={data.coverage.to}/>
         <Coverage coverage={data.coverage}/>
-        {profile ? <PersonDetail data={data} search={search}/> : <section id="ranking" className="mt-5 scroll-mt-24">
-            <PeopleRanking data={data} search={search} pictures={pictures}/>
+        {profile ? <PersonDetail data={data} search={search} window={window}/> : <section id="ranking" className="mt-2 scroll-mt-24 sm:mt-5">
+            <PeopleRanking window={window} data={data} search={search} pictures={pictures}/>
             <Pages data={data} path={path} search={search} anchor="ranking"/>
         </section>}
         <ReportMethod path={path} meta={meta} notes={notes}>

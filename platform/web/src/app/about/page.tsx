@@ -57,7 +57,7 @@ export default function About() {
                 {/* Narrow screens: the groups up top. Wide screens use the side outline instead. */}
                 <nav aria-label="目錄" className="mt-5 rounded-lg border border-zinc-200 p-4 text-sm lg:hidden dark:border-zinc-800">
                     <h2 className="text-xs font-medium text-zinc-500 dark:text-zinc-400">目錄</h2>
-                    <ol className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+                    <ol className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3 [&_a]:flex [&_a]:min-h-10 [&_a]:items-center">
                         {GROUPS.map((group) => <li key={group.id}><a href={`#${group.id}`} className={link}>{group.title}</a></li>)}
                     </ol>
                 </nav>

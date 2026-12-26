@@ -25,7 +25,8 @@ test('channel source page offers a dated return to the originating topic and ren
     assert.match(html,/href="#event-videos">看 1 支影片/);
     assert.match(html,/id="event-videos"/);
     assert.match(html,/人物甲，查看人物動向/);
-    assert.match(html,/播放影片：可核對影片/);
+    const citations=html.slice(html.indexOf('id="event-videos"'));
+    assert.match(citations,/href="\/videos\/AbCdEfGh123"[^>]*>.*可核對影片.*來源 · 甲台.*開啟影片頁.*<\/a>.*播放影片：可核對影片/s);
     assert.match(html,/href="\/videos\/AbCdEfGh123"/);
     assert.doesNotMatch(html,/href="\/videos\/AbCdEfGh124"|<iframe/);
     assert.match(html,/另有 2 則引用無法核對.*本地來源缺漏/);
@@ -56,4 +57,14 @@ test('discloses original labels and separates the reported focus from the camp',
     assert.match(html,/查看原始判讀.*報導角度 · 無法判斷.*陣營描述 · 無法判斷.*報導焦點.*地震災情.*事實報導.*不涉及政黨/);
     const quoted=render({...event,focus:'轉述提名疑慮',angle:'引述說法',camp:'泛藍',campEvidence:''},{});
     assert.match(quoted,/標題未明確表態.*陣營描述 · 泛藍.*轉述提名疑慮.*陣營描述<.*引述說法/);
+});
+
+test('the title the AI read is shown only when recorded, and called changed only when it differs',()=>{
+    const cards=(analysisTitle?:string)=>render({...event,videos:[{...event.videos[0]!,analysisTitle}]},{}).replace(/<[^>]+>/g,'');
+    assert.match(cards('當時的標題'),/可核對影片標題已變更 · AI 分析當時：當時的標題/);
+    assert.match(cards('當時的標題'),/當時標題取自 AI 分析時讀取的紀錄/);
+    assert.match(cards('可核對影片'),/與 AI 分析當時的標題相同/);
+    assert.doesNotMatch(cards('可核對影片'),/已變更/);
+    assert.match(cards(),/AI 分析當時標題：未保存/);assert.doesNotMatch(cards(),/已變更|當時的標題相同/);
+    assert.match(cards(),/標題可能與 AI 分析時不同/);
 });

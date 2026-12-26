@@ -28,7 +28,7 @@ test('the ported layout keeps the earlier column-cloud packing when no masthead 
 });
 test('edition is the parent short form, from source time only',()=>{
  assert.equal(mastheadEdition('2026-10-12T01:30:00Z',null),'10/12（一）09:30 更新');
- assert.match(mastheadEdition(null,'2026-10-08'),/觀測資料 2026\/10\/08/);
+ assert.match(mastheadEdition(null,'2026-10-08'),/觀測資料 2026-10-08/);
  assert.equal(mastheadEdition('invalid',null),'等待資料更新');
 });
 test('pictures are packed as a square or wide box with their caption, clear of the logo',()=>{

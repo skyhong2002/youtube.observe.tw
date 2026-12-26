@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {compareKeys} from '../app/admin/SortTable';
-import {channelMatches} from '../app/admin/Channels';
+import {channelMatches,channelTableData} from '../app/admin/Channels';
 import {contributions,interactions,lastSeen,type UserRow} from '../app/admin/users/Users';
 import type {ManagedChannel} from '../../../shared/manage-contracts';
 test('admin table sort keeps missing values last in both directions',()=>{
@@ -20,4 +20,16 @@ test('account totals and last activity combine actions with logins',()=>{
  assert.equal(interactions(activity),7);assert.equal(contributions(activity),10);assert.equal(interactions(null),null);
  const row={lastLoginAt:'2026-10-15T00:00:00.000Z',activity} as UserRow;
  assert.equal(lastSeen(row),'2026-10-16T00:00:00.000Z');assert.equal(lastSeen({...row,lastLoginAt:'2026-10-17T00:00:00.000Z'}),'2026-10-17T00:00:00.000Z');assert.equal(lastSeen({...row,activity:null}),'2026-10-15T00:00:00.000Z');
+});
+
+test('a directory refresh shows settled tags without inventing upload counts for new channels',()=>{
+ const generatedAt='2026-10-11T10:00:00Z';
+ const row={channelId:1,channelTitle:'甲',youtubeChannelId:'UCabcdefghijklmnopqrstuv',archived:false,tags:[1],subscribers:null,videos:null,statsAt:generatedAt,addedAt:null};
+ const directory={channels:[row],tags:[{id:1,name:'原分類'}],generatedAt};
+ const report={uploads:[{channelId:1,weekVideos:7,latestVideoAt:generatedAt}],generatedAt};
+ const current={...directory,tags:[{id:2,name:'新分類'}],channels:[{...row,tags:[2]},{...row,channelId:2}]};
+ const data=channelTableData(current,{directory,report});
+ assert.deepEqual(data.tags,current.tags);
+ assert.deepEqual(data.channels.map(c=>[c.channelId,c.tags,c.weekVideos]),[[1,[2],7]]);
+ assert.equal(channelTableData(current,{directory:current,report}).channels.length,2);
 });

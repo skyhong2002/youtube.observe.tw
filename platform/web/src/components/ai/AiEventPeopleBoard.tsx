@@ -1,3 +1,4 @@
+import {Published} from "./EventSources";
 import {personLabel} from "../../../../shared/people";
 import Link from "next/link";
 import {notFound} from "next/navigation";
@@ -19,15 +20,19 @@ const NOTES=[
 ];
 const Chips=({items}:{items:string[]})=>items.some(Boolean)?<div className="mt-2 flex flex-wrap gap-1.5">{items.filter(Boolean).map((item,i)=><span className={ui.tag} key={i}>{item}</span>)}</div>:null;
 const Description=({text,channelOf}:{text:string;channelOf:(videoId:string)=>string|undefined})=>text?<p className="mt-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300"><DescriptionText text={text} channelOf={channelOf}/></p>:null;
-function Person({row,date}:{date:string|null;row:PersonCard}){
+type SourceDetail=NonNullable<AiEventPeopleFields["citedDetails"]>[number];
+function Person({row,date,details}:{date:string|null;row:PersonCard;details:Map<string,SourceDetail>}){
     return <article className={ui.panel}>
         <h4 className="text-base font-semibold leading-snug">{personLabel(row.person)?<Link href={`/people/${encodeURIComponent(row.person)}${date?"?date="+date:""}`} className={ui.link} prefetch={false}>{row.person}</Link>:row.person}</h4>
         <Chips items={[row.role,row.stance,row.strength&&`強度 ${row.strength}`]}/>
         <Description text={row.description} channelOf={citedChannels(row.videos.map(v=>({id:v.videoId,rawId:v.rawId,media:v.media})))}/>
-        {row.videos.length>0&&<ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs" aria-label="引用影片">{row.videos.map((v,i)=><li className="flex min-w-0 items-center gap-1.5" key={i}>
+        {row.videos.length>0&&<ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-xs" aria-label="引用影片">{row.videos.map((v,i)=><li className="flex min-w-0 flex-wrap items-center gap-1.5" key={i}>
             <ChannelAvatar avatar={v.source?.channelAvatar} title={v.media} size={16}/>
             {v.videoId?<a className={ui.link} href={`https://www.youtube.com/watch?v=${v.videoId}`} target="_blank" rel="noopener noreferrer">{v.media||"YouTube"} · <span className="tabular-nums">{v.videoId}</span><span className="sr-only">（另開視窗）</span> ↗</a>
                 :<span className="text-zinc-500 dark:text-zinc-400">{v.media||"YouTube"} · {v.rawId}{v.status&&`（${v.status}）`}</span>}
+            {v.videoId&&<div className="w-full wrap-anywhere text-zinc-600 dark:text-zinc-400">
+                {details.get(v.videoId)?.title||"影片標題未收錄"} · <Published at={details.get(v.videoId)?.publishedAt??null}/>
+            </div>}
         </li>)}</ul>}
     </article>;
 }
@@ -62,15 +67,19 @@ export async function AiEventPeopleBoard({apiPath,path,search,title}:{apiPath:st
     if(!result.ok){if(result.status===404)notFound();return <Unavailable status={result.status} title={title}/>;}
     const {data,meta}=result.response;
     if(!Array.isArray(data.rows)||data.people===undefined||data.media===undefined){rejectMalformedPayload();return <Unavailable status={502} title={title}/>;}
+    const details=new Map(data.citedDetails?.map(video=>[video.id,video]));
     const people=peopleSections(data.people),media=mediaSections(data.media);
     return <>
         <Heading title={`${aiEventTitle(data.event||title,data.date)} 人物觀點`} meta={meta} lead={`每日來源 #${data.dailyId}`}/>
         <DataNotice meta={meta}/>
         <Tabs items={eventTabs(path,search)} active={path}/>
         <div className="space-y-8">
+            {people.some(s=>s.rows.some(r=>r.videos.length))&&<p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">引用編號可開啟影片核對。影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。</p>}
             {data.people
-                ?<Group title="人物" subject={data.people.mainSubject} sections={people} card={(row,i)=><Person row={row} key={i} date={data.date}/>}/>
-                :<div className={emptyBox}>目前沒有這個事件的人物觀點分析。</div>}
+                ?<Group title="人物" subject={data.people.mainSubject} sections={people} card={(row,i)=><Person details={details} row={row} key={i} date={data.date}/>}/>
+                :<div className={emptyBox}><p>目前沒有這個事件的人物觀點分析，不代表報導沒有提到人物。</p>
+                    <p className="mt-3 flex flex-wrap justify-center gap-2">{eventTabs(path,search).filter(tab=>tab.href.split("?")[0]!==path).slice(0,3).map(tab=>
+                        <Link key={tab.href} className={ui.button} href={tab.href} prefetch={false}>看{tab.label}</Link>)}</p></div>}
             {data.media&&<Group title="媒體" subject={data.media.mainSubject} sections={media} card={(row,i)=><Media row={row} key={i}/>}/>}
         </div>
         <ReportMethod path={path} description={data.description} meta={meta} notes={[...NOTES,...data.notes??[]]}/>

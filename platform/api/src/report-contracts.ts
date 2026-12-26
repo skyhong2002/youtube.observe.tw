@@ -63,6 +63,9 @@ export interface ReportData {
         }[];
     }[];
     updatedAt?: string | null;
+    /** Only on a report whose whole period has no value: the first and last date with a stored row for the same
+     * conditions, both null when nothing is stored at all. Absent when it could not be read in time. */
+    storedDates?: { from: string | null; to: string | null };
     /** Per-date bucket coverage for every charted date; unlike rows it is never paginated. */
     bucketCoverage?: {
         date: string;

@@ -96,7 +96,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/groups': '頻道群組',
   '/mayor': '縣市長選戰聲量',
   '/ai/days': '每日公共議題',
-  '/ai/hours': '每小時議題',
+  '/ai/hours': '分時事件',
   '/ai/periods': '期間議題',
   '/ai/aspects': '議題面向',
   '/live/current': '即時直播',

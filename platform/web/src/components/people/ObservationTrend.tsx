@@ -26,10 +26,15 @@ export function ObservationTrend({trend, channelId, person}: {trend: PeopleTrend
     if (!trend.length) return null;
     const hasTone = trend.some(point => point.tones && toneTotal(point.tones));
     const metric = selection === "tones" && !hasTone ? "events" : selection;
-    const current = trend.find(point => point.date === selected) ?? trend.at(-1)!;
+    // A widened window can end in weeks of missing analyses. Start on a day
+    // the reader can inspect, while keeping every gap selectable.
+    const current = trend.find(point => point.date === selected)
+        ?? trend.findLast(point => point.events !== null && point.events > 0) ?? trend.at(-1)!;
     const value = (point: PeopleTrend) => metric === "tones"
         ? (point.tones ? toneTotal(point.tones) || null : null) : point[metric];
     const tallest = Math.max(1, ...trend.map(point => value(point) ?? 0));
+    // Leave room above the tallest bar. Dense windows keep the selected-day readout.
+    const labelWidth = tallest < 100 ? "@min-[20px]:block" : tallest < 1000 ? "@min-[28px]:block" : "@min-[52px]:block";
     const text = describe(current, metric);
     const dailyHref = channelId ? `/channels/${channelId}/ai/days?date=${current.date}`
         : person ? `/people/${encodeURIComponent(person)}?date=${current.date}&days=1#timeline` : undefined;
@@ -49,17 +54,18 @@ export function ObservationTrend({trend, channelId, person}: {trend: PeopleTrend
                 <Link className={ui.link} prefetch={false} href={dailyHref}>當日事件 →</Link>}
         </div>
         <div className="relative focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-600">
-            <div aria-hidden="true" className="flex h-24 items-end gap-px border-b border-zinc-200 dark:border-zinc-700">
+            <div aria-hidden="true" className="flex h-24 items-end gap-px border-b pt-5 border-zinc-200 dark:border-zinc-700">
                 {trend.map(point => {
                     const n = value(point);
-                    return <div key={point.date} className={"flex h-full flex-1 items-end justify-center " + (point === current ? "bg-zinc-100 dark:bg-zinc-800" : "")}>
+                    return <div key={point.date} className={"@container flex h-full min-w-0 flex-1 items-end justify-center " + (point === current ? "bg-zinc-100 dark:bg-zinc-800" : "")}>
                         {n == null ? <span className="h-full w-px border-l border-dashed border-zinc-400"/> :
-                        <span className={"flex w-3/4 max-w-12 flex-col-reverse overflow-hidden rounded-t-sm " + (!n
-                            ? "bg-zinc-400" : metric === "tones" ? "" : point === current
-                            ? "bg-brand-600 dark:bg-brand-400" : "bg-zinc-500 dark:bg-zinc-400")}
-                            style={{height: n ? `max(3px, ${100 * n / tallest}%)` : "2px"}}>
-                            {metric === "tones" && point.tones && mediaTones.map(tone => point.tones![tone] > 0 &&
-                                <span key={tone} className={toneColors[tone]} style={{flex: point.tones![tone]}}/>)}
+                        <span className="relative w-3/4 max-w-12" style={{height: n ? `max(3px, ${100 * n / tallest}%)` : "2px"}}>
+                            <span className={"absolute bottom-full left-1/2 hidden -translate-x-1/2 pb-0.5 text-xs font-medium tabular-nums "+labelWidth}>{count(n)}</span>
+                            <span className={"flex h-full flex-col-reverse overflow-hidden rounded-t-sm " + (metric === "tones" ? "" : point === current
+                                ? "bg-brand-600 dark:bg-brand-400" : "bg-zinc-500 dark:bg-zinc-400")}>
+                                {metric === "tones" && point.tones && mediaTones.map(tone => point.tones![tone] > 0 &&
+                                    <span key={tone} className={toneColors[tone]} style={{flex: point.tones![tone]}}/>)}
+                            </span>
                         </span>}
                     </div>;
                 })}
@@ -76,12 +82,17 @@ export function ObservationTrend({trend, channelId, person}: {trend: PeopleTrend
                 }}/>}
         </div>
         <div aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-zinc-600 dark:text-zinc-400">
-            <span>{short(trend[0]!.date)}</span>
-            {trend.length > 4 && <span>{short(trend[Math.floor(trend.length / 2)]!.date)}</span>}
-            {trend.length > 1 && <span>{short(trend.at(-1)!.date)}</span>}
+            {trend.length <= 7 ? trend.map(point => <span className="flex-1 text-center" key={point.date}>{short(point.date)}</span>) : <>
+                <span>{short(trend[0]!.date)}</span>
+                <span>{short(trend[Math.floor(trend.length / 2)]!.date)}</span>
+                <span>{short(trend.at(-1)!.date)}</span>
+            </>}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
-            {metric === "tones" && mediaTones.map(tone => <span key={tone} className="inline-flex items-center gap-1"><ToneDot tone={tone}/>{tone}</span>)}
+            {metric === "tones" ? mediaTones.map(tone => <span key={tone} className="inline-flex items-center gap-1"><ToneDot tone={tone}/>{tone}</span>) : <>
+                <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-sm bg-brand-600 dark:bg-brand-400"/>選取日</span>
+                <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-2 rounded-sm bg-zinc-500 dark:bg-zinc-400"/>其他日期</span>
+            </>}
             {trend.some(point => value(point) == null) && <span>虛線表示缺少{metric === "tones" ? "語氣" : ""}分析</span>}
             {trend.length > 1 && <span>滑動或使用方向鍵查看每天數值</span>}
         </div>

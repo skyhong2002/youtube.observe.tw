@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
+import {MayorShare,MayorSwitcher,MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,mayorShares} from '../components/MayorShare';
 import {TimeChart} from '../components/Charts';
 import {coverageCount,coverageSeries,coverageTag,incompleteCoverageNote,type BucketCoverage} from './bucket-coverage';
 
@@ -32,9 +32,9 @@ test('coverage joins rows by date from observedBuckets only, unknown stays unkno
  assert.equal(MAYOR_EXPECTED_BUCKETS,28);
 });
 
-test('coverage labels say 分類日桶 and observation incompleteness, not channels or decline',()=>{
- assert.equal(coverageLabel({date:'d',observed:19,status:'partial'}),'來源涵蓋 19/28 個分類日桶，觀測未完整');
- assert.equal(coverageLabel({date:'d',observed:28,status:'complete'}),'來源涵蓋 28/28 個分類日桶');
+test('coverage labels explain the four categories over seven days and distinguish unknown counts',()=>{
+ assert.equal(coverageLabel({date:'d',observed:19,status:'partial'}),'來源涵蓋 19/28 筆紀錄（4 類 × 7 天），觀測未完整');
+ assert.equal(coverageLabel({date:'d',observed:28,status:'complete'}),'來源涵蓋 28/28 筆紀錄（4 類 × 7 天）');
  assert.match(coverageLabel({date:'d',observed:null,status:'unknown'}),/涵蓋未知/);assert.match(coverageLabel(undefined),/涵蓋未知/);
  // Unknown is never presented as a known partial count.
  assert.doesNotMatch(coverageLabel({date:'d',observed:null,status:'unknown'}),/\d+\/28|未完整/);
@@ -104,12 +104,13 @@ test('raw candidate chart shows a coverage column and note only when coverage is
  const points=dates.map((time,i)=>({time,value:[0,12,null,8][i]!}));
  const coverage=mayorCoverage([{date:'2026-10-09',observedBuckets:28},{date:'2026-10-10',observedBuckets:27},{date:'2026-10-12',observedBuckets:19}],dates);
  const html=renderToStaticMarkup(createElement(TimeChart,{points,label:'甲',unit:'觀看引用',coverage}));
- assert.match(html,/<th class="[^"]*">分類日桶<\/th>/);assert.match(html,/>28\/28</);assert.match(html,/27\/28<small class="ml-1.5">未完整<\/small>/);assert.match(html,/未知<small class="ml-1.5">涵蓋未知<\/small>/);
+ assert.match(html,/<th class="[^"]*">有資料的分類日<\/th>/);assert.match(html,/>28\/28</);assert.match(html,/27\/28<small class="ml-1.5">未完整<\/small>/);assert.match(html,/未知<small class="ml-1.5">涵蓋未知<\/small>/);
  assert.match(html,/2026-10-10 27\/28/);assert.match(html,/不代表聲量下降/);
  // Raw values are preserved: the observed zero and the missing value keep their own rendering.
- assert.equal(html.match(/<tr class="group/g)?.length,4);
+ assert.equal(html.match(/<tr [^>]*class="group/g)?.length,4);
+ assert.match(html,/checked="".*只看有值日（3 \/ 4 天）.*<tr data-date-gap="true"[^>]*>.*2026-10-11/s);
  const plain=renderToStaticMarkup(createElement(TimeChart,{points,label:'甲',unit:'觀看引用'}));
- assert.doesNotMatch(plain,/分類日桶|不代表聲量下降/);
+ assert.doesNotMatch(plain,/有資料的分類日|不代表聲量下降/);
 });
 test('pending buckets make a fully covered date provisional, drawn dashed like other incomplete dates',async()=>{
  const {coverageSeries}=await import('./bucket-coverage');
@@ -119,4 +120,109 @@ test('pending buckets make a fully covered date provisional, drawn dashed like o
  assert.equal(coverageLabel(coverage[1]),coverageLabel(coverage[0]));
  const [solid,...runs]=coverageSeries('甲',[1,2,3],coverage,'#000');
  assert.deepEqual(solid.data,[1,null,null]);assert.equal(runs.length,1);assert.equal(runs[0]!.lineStyle.type,'dashed');
+});
+
+test('an absent share date is distinct from a known date with unknown coverage',()=>{
+ const render=(part:'chart'|'candidates',value:number|null,observedBuckets:number|null)=>renderToStaticMarkup(createElement(MayorShare,{
+  part,city:'taipei',view:'raw',search:{},series:[series('甲',[value])],rows:[{date:dates[0],observedBuckets}]
+ }));
+ const chart=render('chart',null,0);
+ assert.match(chart,/1 天來源未完整/);
+ assert.doesNotMatch(chart,/0 個日期涵蓋未知|0 天未提供涵蓋數/);
+ const empty=render('candidates',null,0);
+ assert.match(empty,/人物查詢 <span[^>]*>本期無觀測值/);
+ assert.doesNotMatch(empty,/涵蓋未知|0\.0%/);
+ assert.match(render('candidates',0,null),/2026-10-09 人選占比.*0\.0%.*觀看引用占比（涵蓋未知）/);
+ assert.match(render('candidates',0,19),/觀看引用占比（未完整）/);
+});
+
+test('empty mayor windows offer dated queries anchored to the chart, retaining metric and live view without claiming availability',()=>{
+ const points=Array.from({length:30},(_,i)=>({time:new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10),value:null}));
+ const props={city:'taipei',view:'share' as const,search:{city:'taipei',days:'30',today:'1',offset:'8',limit:'8'},
+  series:[{name:'甲',unit:'影片引用',points}],rows:points.map(p=>({date:p.time,observedBuckets:0}))};
+ const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
+ assert.match(chart,/所選 30 天的影片引用沒有可繪製的觀測值.*其他日期也可能缺少資料/s);
+ assert.match(chart,/href="\/mayor\/cities\/taipei\?limit=8&amp;type=tags_video&amp;view=share&amp;from=2026-07-13&amp;to=2026-10-10"/);
+ assert.match(chart,/試查前一期 · 30 天全未查.*2026-08-12 至 2026-09-10/s);
+ assert.doesNotMatch(chart,/role="img"|最新有值|查看已有的原始量|offset=|today=|bg-brand-700/);
+ const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
+ // The keyword trend stays a button; the empty last day is folded and says it has no value.
+ const [list,folded]=people.split('</ul>');
+ assert.match(list!,/本期無觀測值.*關鍵字趨勢/s);
+ assert.doesNotMatch(list!,/每日觀測|\/days\//);
+ assert.match(folded!,/<details[^>]*><summary[^>]*>2026-10-10 每日觀測（本期無觀測值）.*\/people\/%E7%94%B2\/days\/2026-10-10\?type=tags_video"[^>]*>甲</s);
+ assert.doesNotMatch(folded!,/<details[^>]* open/);
+ assert.doesNotMatch(people,/<article|0\.0%|—/);
+});
+
+test('a checked 56-day miss leads with 30 untouched dates, then the four new dates in the 90-day expansion',()=>{
+ const points=Array.from({length:30},(_,i)=>({time:new Date(Date.UTC(2026,8,11+i)).toISOString().slice(0,10),value:null}));
+ const search={from:'2026-09-11',to:'2026-10-10',days:'7',today:'1',offset:'10',limit:'8',type:'tags_video'};
+ const props={city:'taipei',view:'share' as const,part:'chart' as const,search,series:[{name:'甲',unit:'影片引用',points}]};
+ const check={from:'2026-07-17',to:'2026-09-10'};
+ const html=renderToStaticMarkup(createElement(MayorShare,{...props,checked:{...check,note:'已核對 56 天，七日趨勢有值 0 筆。',empty:true}}));
+ const nav=html.match(/<nav aria-label="改查其他期間".*?<\/nav>/s)![0];
+ const links=[...nav.matchAll(/href="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll('&amp;','&'),'https://example.test'));
+ assert.deepEqual(links.map(l=>l.pathname),['/mayor/cities/taipei','/mayor/cities/taipei']);
+ assert.deepEqual(links.map(l=>Object.fromEntries(l.searchParams)),[
+  {type:'tags_video',view:'share',limit:'8',from:'2026-06-17',to:'2026-07-16'},
+  {type:'tags_video',view:'share',limit:'8',from:'2026-07-13',to:'2026-10-10'},
+ ]);
+ assert.match(html,/font-medium">已核對 56 天.*<details[^>]*><summary[^>]*>試查其他期間（未確認有資料）.*試查更早期間 · 30 天全未查.*試查 90 天 · 含未查日期 4 天/s);
+ assert.doesNotMatch(html,/重新查詢|有七日趨勢值|bg-brand-700|尚未確認其他期間|<details[^>]* open/);
+ const form=renderToStaticMarkup(createElement(MayorSwitcher,{...props,from:search.from,to:search.to}));
+ assert.match(form,/自訂日期範圍.*name="type" value="tags_video".*name="view" value="share".*value="2026-09-11".*value="2026-10-10"/s);
+ for(const evidence of [undefined,'甲 0 影片引用']){
+  const note=evidence?'已核對，1 天有值。':'查詢逾時，無法確認。';
+  const result=renderToStaticMarkup(createElement(MayorShare,{...props,checked:{...check,note,evidence}}));
+  assert.match(result,/from=2026-07-17&amp;to=2026-09-10.*試查更早期間.*試查 90 天/s);
+  assert.ok(result.indexOf(evidence??'重新查詢')>result.indexOf(note));
+  assert.equal(result.match(/<a [^>]*bg-brand-700/g)?.length??0,evidence?1:0);
+  assert.equal(result.includes('尚未確認其他期間有資料。'),!evidence);
+  assert.doesNotMatch(result.slice(result.indexOf('<nav aria-label="改查其他期間"')),/bg-brand-700/);
+  assert.doesNotMatch(result,/七日趨勢有值 0 筆/);
+ }
+});
+
+test('the unchecked counts follow the actual date boundaries across leap day and custom periods',()=>{
+ const points=Array.from({length:35},(_,i)=>({time:new Date(Date.UTC(2024,2,1+i)).toISOString().slice(0,10),value:null}));
+ const html=renderToStaticMarkup(createElement(MayorShare,{city:'taipei',part:'chart',view:'raw',search:{view:'share'},
+  series:[{name:'甲',unit:'重要度',points}],checked:{from:'2024-01-31',to:'2024-02-29',empty:true,note:'已核對 30 天。'}}));
+ assert.match(html,/type=tags_result&amp;from=2023-12-27&amp;to=2024-01-30.*35 天全未查.*試查 90 天 · 含未查日期 25 天/s);
+ assert.doesNotMatch(html,/view=share/);
+});
+
+test('a single city day can move in both directions across leap day without losing the metric or share mode',()=>{
+ const html=renderToStaticMarkup(createElement(MayorSwitcher,{city:'taipei',view:'share',from:'2024-03-01',to:'2024-03-01',
+  search:{type:'tags_result',from:'2024-03-01',to:'2024-03-01'}}));
+ assert.match(html,/切換縣市觀測日期.*href="\/mayor\/cities\/taipei\?type=tags_result&amp;from=2024-02-29&amp;to=2024-02-29&amp;view=share".*前一日 2024-02-29.*後一日 2024-03-02/s);
+});
+
+test('a real zero in an incomplete candidate list offers raw observations instead of empty-period navigation',()=>{
+ const chart=renderToStaticMarkup(createElement(MayorShare,{city:'taipei',view:'share',search:{},part:'chart',
+  series:[series('甲',[0]),series('乙',[null])]}));
+ assert.match(chart,/查看已有的原始量/);
+ assert.doesNotMatch(chart,/改查其他期間|沒有可繪製的觀測值/);
+});
+
+test('the longest city period offers a previous period and labels the shorter comparison window',()=>{
+ const points=Array.from({length:366},(_,i)=>({time:new Date(Date.UTC(2025,9,10+i)).toISOString().slice(0,10),value:null}));
+ const props={city:'taipei',view:'raw' as const,search:{days:'366',type:'tags_views'},series:[{name:'甲',unit:'觀看引用',points}]};
+ const chart=renderToStaticMarkup(createElement(MayorShare,{...props,part:'chart'}));
+ assert.match(chart,/試查前一期 · 366 天全未查.*2024-10-09 至 2025-10-09/s);
+ assert.doesNotMatch(chart,/改查截至/);
+ const people=renderToStaticMarkup(createElement(MayorShare,{...props,part:'candidates'}));
+ assert.match(people,/tags\/compare\?[^"]*from=2026-07-13&amp;to=2026-10-10".*末 90 天關鍵字趨勢/s);
+ assert.doesNotMatch(people,/days=366/);
+});
+
+test('wide screens link the other cities of the same region directly, keeping the period, metric and share mode',()=>{
+ const html=(city:string)=>renderToStaticMarkup(createElement(MayorSwitcher,{city,view:'share',search:{type:'tags_video',days:'60'}}));
+ const near=(city:string)=>html(city).match(/<nav aria-label="同區縣市"[^>]*max-sm:hidden peer-open:hidden[^>]*>(.*?)<\/nav>/s)![1]!;
+ assert.deepEqual([...near('hualien').matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)</g)].map(m=>[m[1],m[2]]),[['/mayor/cities/taitung?type=tags_video&amp;days=60&amp;view=share','台東縣']]);
+ assert.equal(near('taipei').match(/<a /g)?.length,6);assert.doesNotMatch(near('taipei'),/台北市|台中市/);
+ const ranged=renderToStaticMarkup(createElement(MayorSwitcher,{city:'taitung',view:'raw',search:{from:'2026-09-01',to:'2026-09-30',today:'2'}}));
+ assert.match(ranged,/aria-label="同區縣市".*href="\/mayor\/cities\/hualien\?from=2026-09-01&amp;to=2026-09-30&amp;today=2"/s);assert.doesNotMatch(ranged,/view=/);
+ // The full list of 22 stays one press away.
+ assert.equal(html('taipei').match(/<details[^>]*>.*?<\/details>/s)![0].match(/<a /g)?.length,22);
 });

@@ -54,8 +54,12 @@ test('quota, keys and pagination claims come only from the generated docs, never
  for(const page of pages){
   const source=file(page);
   assert.doesNotMatch(source,/x-api-key|金鑰|apiKey|nextCursor|游標|1000|1,000|每分鐘\s*\d/i,page);
-  // No key management UI on these pages.
-  assert.doesNotMatch(source,/<form|<input|type="password"/,page);
+  // Status can filter the public endpoint list locally. No credentials or submission.
+  assert.doesNotMatch(source,/<form|<input(?! type="search")|type="password"/,page);
+  if (source.includes('<input')) {
+   assert.equal(page,'src/app/api/status/ApiStatusView.tsx');
+   assert.match(source,/搜尋端點或用途/);
+  }
  }
 });
 test('documentation renders as text only: source HTML is escaped, never markup',()=>{

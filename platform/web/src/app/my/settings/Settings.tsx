@@ -1,11 +1,62 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {readerFetch,when} from '@/lib/reader';
-import {accountMessage} from '@/lib/account-client';
-import {button,field,note,primary} from '../ReaderGate';
-type FeedStatus={active:boolean;createdAt:string|null};
-export default function Settings(){const [status,setStatus]=useState<FeedStatus|null>(null),[fresh,setFresh]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[copied,setCopied]=useState(false),[retry,setRetry]=useState(0),[confirming,setConfirming]=useState<'POST'|'DELETE'|null>(null);
- useEffect(()=>{const controller=new AbortController();void readerFetch<FeedStatus>('/auth/me/feed-token',{signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setStatus({active:data.active,createdAt:data.createdAt});}).catch(e=>{if(!controller.signal.aborted)setError(accountMessage(e));});return()=>controller.abort();},[retry]);
- async function run(method:'POST'|'DELETE'){setBusy(true);setError('');setFresh('');setCopied(false);setConfirming(null);try{if(method==='POST'){const data=await readerFetch<{url:string;createdAt:string}>('/auth/me/feed-token',{method});setFresh(data.url);setStatus({active:true,createdAt:data.createdAt});}else{await readerFetch('/auth/me/feed-token',{method});setStatus({active:false,createdAt:null});}}catch(e){setError(accountMessage(e));}finally{setBusy(false);}}
- return <section><h2 className="text-lg font-semibold">私人 RSS</h2><p className={note}>把「我的動態」訂閱到 RSS 閱讀器，有新的影片或事件時就會看到。網址本身就是鑰匙，不要公開分享；外流時按「換一個網址」，舊網址立刻失效。</p>{error&&<p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}<button className="ml-2 underline" disabled={busy} onClick={()=>{setError('');setRetry(n=>n+1);}}>重新讀取狀態</button></p>}{!status&&!error&&<p role="status" className={note}>載入中…</p>}{fresh&&<div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40"><p className="text-sm font-medium">新的網址只顯示這一次，請現在複製保存。</p><div className="mt-2 flex flex-wrap items-center gap-2"><input readOnly value={fresh} aria-label="私人 RSS 網址" className={field+' w-full max-w-xl font-mono text-xs'} onFocus={e=>e.target.select()}/><button className={button} onClick={async()=>{try{await navigator.clipboard.writeText(fresh);setCopied(true);}catch{setError('無法自動複製，請選取上方網址手動複製。');}}}>{copied?'已複製':'複製'}</button><button className={button} onClick={()=>setFresh('')}>隱藏網址</button></div></div>}{status&&<div className="mt-4 space-y-3"><p className="text-sm text-zinc-600 dark:text-zinc-400">{status.active?'私人 RSS 已啟用。既有網址無法再次顯示；需要時請換一個網址。':'私人 RSS 尚未啟用。'}{status.createdAt&&<> 建立於 {when(status.createdAt)}。</>}</p><div className="flex flex-wrap gap-2"><button className={status.active?button:primary} disabled={busy} onClick={()=>status.active?setConfirming('POST'):void run('POST')}>{busy?'處理中…':status.active?'換一個網址':'建立私人 RSS 網址'}</button>{status.active&&<button className={button} disabled={busy} onClick={()=>setConfirming('DELETE')}>停用</button>}</div>{confirming&&<div role="group" aria-label="確認私人 RSS 異動" className="rounded-lg border border-zinc-300 p-3 text-sm dark:border-zinc-700"><p>{confirming==='POST'?'舊網址會立即失效。確定換一個網址？':'停用後 RSS 閱讀器會讀不到資料。確定停用？'}</p><div className="mt-2 flex gap-2"><button className={primary} disabled={busy} onClick={()=>void run(confirming)}>確認</button><button className={button} disabled={busy} onClick={()=>setConfirming(null)}>取消</button></div></div>}</div>}</section>;
+import {useEffect,useRef,useState} from 'react';
+import {readerFetch} from '@/lib/reader';
+import {dateTime} from '@/lib/format';
+import {AccountError,accountMessage} from '@/lib/account-client';
+import ConfirmPanel from '@/components/reader/ConfirmPanel';
+import OneTimeSecret from '@/components/reader/OneTimeSecret';
+import {ErrorNotice,LoadingNotice} from '@/components/reader/StateNotice';
+import {button,muted,primary} from '@/components/reader/styles';
+import {parseIssuedFeed,settledText,unconfirmed,unconfirmedText,type Change,type FeedStatus,type Unconfirmed} from './feed-status';
+const confirmText:Record<Change,{title:string;body:string;confirm:string}>={
+ POST:{title:'換一個私人 RSS 網址？',body:'舊網址會立即失效，已訂閱的閱讀器要改用新網址。',confirm:'確認換網址'},
+ DELETE:{title:'停用私人 RSS？',body:'現有網址會立即失效，RSS 閱讀器將讀不到資料。之後可以再建立新網址。',confirm:'確認停用'},
+};
+export default function Settings(){
+ const [status,setStatus]=useState<FeedStatus|null>(null),[fresh,setFresh]=useState(''),[error,setError]=useState(''),[done,setDone]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0),[confirming,setConfirming]=useState<Change|null>(null);
+ // Set while the result of a change is not known: no status is claimed and no change offered until it was read again.
+ const [open,setOpen]=useState<Unconfirmed|null>(null),pending=useRef<Unconfirmed|null>(null),notice=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  const controller=new AbortController();setBusy(true);
+  void readerFetch<FeedStatus>('/auth/me/feed-token',{signal:controller.signal}).then(data=>{
+   if(controller.signal.aborted)return;
+   const now={active:data.active,createdAt:data.createdAt};setStatus(now);
+   if(pending.current){setDone(settledText(pending.current,now));pending.current=null;setOpen(null);}
+  }).catch(e=>{if(!controller.signal.aborted)setError(accountMessage(e));}).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+  return()=>controller.abort();
+ },[retry]);
+ // The confirmation that held the focus is gone; the notice that replaces it takes over.
+ useEffect(()=>{if(open)notice.current?.focus();},[open]);
+ async function run(method:Change){
+  if(!status)return;
+  const shown=fresh;setBusy(true);setError('');setDone('');
+  // The shown address may stop working the moment this is sent, even if the answer is lost.
+  setFresh('');
+  try{
+   if(method==='POST'){const data=parseIssuedFeed(await readerFetch<unknown>('/auth/me/feed-token',{method}));if(!data)throw new AccountError('ACCOUNT_UNAVAILABLE');setFresh(data.url);setStatus({active:true,createdAt:data.createdAt});}
+   else{await readerFetch('/auth/me/feed-token',{method});setStatus({active:false,createdAt:null});setDone('已停用私人 RSS，舊網址不再有效。');}
+   setConfirming(null);
+  }catch(e){
+   const lost=unconfirmed(e,method,status);
+   if(lost){pending.current=lost;setOpen(lost);setConfirming(null);}
+   else{setFresh(shown);setError(accountMessage(e));}
+  }finally{setBusy(false);}
+ }
+ const reload=()=>{setError('');setRetry(n=>n+1);};
+ return <section aria-labelledby="private-rss">
+  <h2 id="private-rss" className="text-lg font-semibold">私人 RSS</h2>
+  <p className={'mt-2 text-sm '+muted}>把「我的動態」訂閱到 RSS 閱讀器，有新的影片或事件時就會看到。網址本身就是鑰匙，不要公開分享；外流時按「換一個網址」，舊網址立刻失效。</p>
+  {open&&<div ref={notice} tabIndex={-1}><ErrorNotice message={unconfirmedText(open.method)+(error?`這次也沒有讀到狀態：${error}`:'')} onRetry={reload} retryLabel={busy?'讀取中…':'重新讀取狀態'} busy={busy}/></div>}
+  {error&&!confirming&&!open&&<ErrorNotice message={error} onRetry={reload} retryLabel="重新讀取狀態" busy={busy}/>}
+  {!status&&!error&&<LoadingNotice/>}
+  {fresh&&<OneTimeSecret key={status?.createdAt??''} value={fresh} label="私人 RSS 網址" title="新的網址只顯示這一次，請現在複製保存。" closeLabel="我已保存，關閉" onClose={()=>setFresh('')}/>}
+  {status&&!open&&<div className="mt-4 space-y-3">
+   <p role="status" className={'text-sm '+muted}>{done||(status.active?'私人 RSS 已啟用。既有網址無法再次顯示；需要時請換一個網址。':'私人 RSS 尚未啟用。')}{status.createdAt&&<> 目前的網址建立於 <time dateTime={status.createdAt}>{dateTime(status.createdAt)}</time>。</>}</p>
+   <div className="flex flex-wrap gap-2">
+    <button type="button" className={status.active?button:primary} disabled={busy} aria-expanded={status.active?confirming==='POST':undefined} onClick={()=>{setError('');setDone('');if(status.active)setConfirming('POST');else void run('POST');}}>{busy&&!confirming?'處理中…':status.active?'換一個網址':'建立私人 RSS 網址'}</button>
+    {status.active&&<button type="button" className={button} disabled={busy} aria-expanded={confirming==='DELETE'} onClick={()=>{setError('');setDone('');setConfirming('DELETE');}}>停用</button>}
+   </div>
+   {confirming&&<ConfirmPanel key={confirming} title={confirmText[confirming].title} confirmLabel={confirmText[confirming].confirm} busy={busy} error={error} onConfirm={()=>void run(confirming)} onCancel={()=>{setConfirming(null);setError('');}}>{confirmText[confirming].body}</ConfirmPanel>}
+  </div>}
+ </section>;
 }
