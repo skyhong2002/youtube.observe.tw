@@ -4,11 +4,10 @@ import Link from 'next/link';
 import {TagPicker} from './TagPicker';
 import {parseChannelSource,sourceVideoId,type ChannelAdminPayload} from '../../../../shared/channel-admin';
 import type {ContentLookup} from '../../../../shared/content-admin';
-import type {ManagedChannel} from '../../../../shared/manage-contracts';
+import type {DirectoryChannel} from '../../../../shared/manage-contracts';
 import {addParam} from '@/lib/channel-bookmarklet';
-import {readerFetch} from '@/lib/reader';
 import {accountMessage} from '@/lib/account-client';
-import {submitChannelRequest} from '@/lib/channel-admin-client';
+import {readChannelAdmin,submitChannelRequest} from '@/lib/channel-admin-client';
 import {ChannelAvatar} from '@/components/ChannelAvatar';
 import {VideoThumbnail} from '@/components/VideoThumbnail';
 import type {ChannelAvatar as AvatarAsset} from '../../../../shared/media-assets';
@@ -44,7 +43,7 @@ export function ContentStatus({lookup,onEdit,showTagAction=true,channelAvatar}:{
  </div>;
 }
 
-export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,renderChannelTags}:{tags:Tag[];channels:ManagedChannel[];onQueued:()=>void;onEdit:(id:number)=>void;refreshKey:string;renderChannelTags?:(channel:ManagedChannel)=>ReactNode}){
+export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,renderChannelTags}:{tags:Tag[];channels:DirectoryChannel[];onQueued:()=>void;onEdit:(id:number)=>void;refreshKey:string;renderChannelTags?:(channel:DirectoryChannel)=>ReactNode}){
  const [text,setText]=useState(''),[pageTitle,setPageTitle]=useState('');
  const [lookup,setLookup]=useState<ContentLookup|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[selected,setSelected]=useState<number[]>([]),[check,setCheck]=useState(0);
  const sequence=useRef(0);
@@ -53,12 +52,12 @@ export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,
  const source=parseChannelSource(text),videoId=source?sourceVideoId(source):null;
  const currentLookup=lookup?.source===source?lookup:null;
  const isBroadcast=Boolean(currentLookup?.youtube&&currentLookup.youtube.broadcast!=='video'&&currentLookup.youtube.broadcast!=='unknown');
- const archived=currentLookup?.channel?.archived||false;
  const known=currentLookup?.channel?channels.find(c=>c.channelId===currentLookup.channel!.channelId):source&&!videoId?channels.find(c=>c.youtubeChannelId===source):undefined;
+ const archived=Boolean(currentLookup?.channel?.archived||known?.archived);
  useEffect(()=>{
   const seq=++sequence.current,controller=new AbortController();setLookup(null);setError('');setLoading(Boolean(source));
   if(!source)return()=>controller.abort();
-  const timer=setTimeout(()=>{void readerFetch<ContentLookup>('/auth/admin/content?'+new URLSearchParams({source}),{signal:controller.signal}).then(value=>{if(seq===sequence.current&&!controller.signal.aborted)setLookup(value);}).catch(e=>{if(!controller.signal.aborted&&seq===sequence.current)setError(accountMessage(e));}).finally(()=>{if(!controller.signal.aborted&&seq===sequence.current)setLoading(false);});},300);
+  const timer=setTimeout(()=>{void readChannelAdmin<ContentLookup>('/auth/admin/content?'+new URLSearchParams({source}),controller.signal).then(value=>{if(seq===sequence.current&&!controller.signal.aborted)setLookup(value);}).catch(e=>{if(!controller.signal.aborted&&seq===sequence.current)setError(accountMessage(e));}).finally(()=>{if(!controller.signal.aborted&&seq===sequence.current)setLoading(false);});},300);
   return()=>{clearTimeout(timer);controller.abort();};
  },[source,refreshKey,check]);
  async function submit(action:'add-channel'|'add-video'|'add-live'|'restore-live'){
@@ -76,12 +75,12 @@ export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,
    {source&&<div className="grid gap-3">
     <div><h3 className="text-sm font-semibold">選擇要加入的內容</h3><p className="mt-1 text-xs text-zinc-500">加入直播或影片時，會同時加入發布頻道，並套用右側選取的標籤。「只加入頻道」則不會收錄這部內容。</p></div>
     <div className="flex flex-wrap gap-2">
-     {videoId&&<>{!isBroadcast&&<button type="button" className={primary} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.video)} onClick={()=>void submit('add-video')}>{currentLookup?.video?'影片已收錄':'收錄這部影片'}</button>}<button type="button" className={isBroadcast?primary:button} disabled={busy||loading||Boolean(notice)||archived||known?.status==='archived'||Boolean(currentLookup?.live&&!currentLookup.live.retired)} onClick={()=>void submit(currentLookup?.live?.retired?'restore-live':'add-live')}>{currentLookup?.live?(currentLookup.live.retired?'恢復追蹤':'直播已追蹤'):currentLookup?.youtube?.broadcast==='live'?'追蹤這場直播':currentLookup?.youtube?.broadcast==='upcoming'?'追蹤直播預告':'加入直播追蹤'}</button></>}
+     {videoId&&<>{!isBroadcast&&<button type="button" className={primary} disabled={busy||loading||Boolean(notice)||archived||Boolean(currentLookup?.video)} onClick={()=>void submit('add-video')}>{currentLookup?.video?'影片已收錄':'收錄這部影片'}</button>}<button type="button" className={isBroadcast?primary:button} disabled={busy||loading||Boolean(notice)||archived||Boolean(currentLookup?.live&&!currentLookup.live.retired)} onClick={()=>void submit(currentLookup?.live?.retired?'restore-live':'add-live')}>{currentLookup?.live?(currentLookup.live.retired?'恢復追蹤':'直播已追蹤'):currentLookup?.youtube?.broadcast==='live'?'追蹤這場直播':currentLookup?.youtube?.broadcast==='upcoming'?'追蹤直播預告':'加入直播追蹤'}</button></>}
      <button type="button" className={videoId?button:primary} disabled={busy||loading||Boolean(notice)||Boolean(known)||Boolean(currentLookup?.channel)} onClick={()=>void submit('add-channel')}>{known||currentLookup?.channel?'頻道已加入':videoId?'只加入發布頻道':'加入頻道'}</button>
      {known&&!renderChannelTags&&<button type="button" className={button} onClick={()=>onEdit(known.channelId)}>編輯頻道標籤</button>}
     </div>
     {currentLookup?.live?.retired&&<p className={quiet}>仍在直播卻停止追蹤時，可點「恢復追蹤」。工作流程確認直播仍在進行後才會恢復，並保留歷史紀錄。</p>}
-    {(archived||known?.status==='archived')&&<p className={alert}>此頻道已封存，無法透過這個工具重新加入內容。</p>}
+    {archived&&<p className={alert}>此頻道已封存，無法透過這個工具重新加入內容。</p>}
 
    </div>}
    {error&&<p role="alert" className={alert}>{error}<button type="button" className="ml-2 underline" onClick={()=>setCheck(n=>n+1)}>重新查詢</button></p>}
