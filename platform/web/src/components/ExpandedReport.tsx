@@ -1,4 +1,5 @@
 import {dayReport, dateAxis, otherCity} from "@/lib/report-recovery";
+import {TrendRequest} from './TrendRequest';
 import {withObservationLinks} from "@/lib/observation-links";
 import {ChannelEventBoard} from './ai/ChannelEventBoard';
 import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
@@ -568,6 +569,7 @@ export async function ExpandedReport({
                 {data.tabRows?.length ? <div className="mt-6"><ReportSwitches path={path} rows={data.tabRows}/></div> : null}
                 {filters.length > 0 && !mayorCity && <ExpandedFilters path={filterPath || path} search={search} filters={filters} range={meta.coverage} />}
             </>}
+            {data.analysis && <TrendRequest key={JSON.stringify(data.analysis)} analysis={data.analysis}/> }
             {(dailyTrend || tagTrend) && !gap && <TrendDates data={data} coverage={meta.coverage} live={dailyTrend}/>}
             {missing && <p className={ui.note}>
                 部分分類在來源資料中只有編號。{usedAlias && "可核對的名稱採用本站群組設定，表格保留原編號。"}

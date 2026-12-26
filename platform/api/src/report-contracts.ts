@@ -22,6 +22,7 @@ export interface ReportSeries {
     }[];
 }
 export interface ReportData {
+    analysis?: import('../../shared/keyword-trends.js').TrendAnalysis;
     title: string;
     navigation?: {label:string;href:string;active?:boolean}[];
     /** Extra rows of switch tabs (period, metric, group) drawn under the title, each with an accessible label. */

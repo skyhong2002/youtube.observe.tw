@@ -1,3 +1,4 @@
+import type {TrendStore} from './trend-store.js';
 import {createRankedPoolClient,type RankedPoolClient} from './reports/tag-ranked-pool.js';
 import {createTagIllustration} from './reports/tag-illustration.js';
 import {tagHttpOptions} from '../../jobs/src/tag-http.js';
@@ -58,6 +59,7 @@ export const routeRegistry = [
     '/live/current', '/live/upcoming', '/tags', '/tags/:id/channels', '/tags/:id/videos', '/ai/days', '/ai/events/:id', '/vocabulary', '/keywords',
 ] as const;
 interface AppOptions {
+    trends?: TrendStore;
     rankingPools?:RankedPoolClient|false;
     /** Shared last-good homepage keyword windows (ts_home_keyword_snapshot via TS_DATABASE_URL); false disables it. */
     keywordStore?:false;
@@ -248,9 +250,9 @@ export function buildApp(options: AppOptions = {}) {
     registerEventExtra(register, service);
     registerAiEventHistory(register, reader);
     registerLiveHistory(register, reader, clock);
-    registerLiveExtra(register, reader, clock);
+    registerLiveExtra(register, reader, clock, options.trends);
     registerLiveWall(register,reader);
-    registerComparisons(register, reader, clock);
+    registerComparisons(register, reader, clock, options.trends);
     registerAiHistory(register, reader, clock);
     registerCloud(register, reader, clock);
     registerTagDays(register, reader, clock);
