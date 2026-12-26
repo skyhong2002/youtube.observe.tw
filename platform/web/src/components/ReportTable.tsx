@@ -61,8 +61,8 @@ function dateGaps(view:DateView|undefined,columns:ReportColumn[],rows:Row[]){
  if(empty.size && (empty.size<dates.length || view==='totals'))return {empty,total:dates.length,known:dates.length-empty.size};
 }
 
-export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=false,foldUniform=false,card=false,mobileCards=false,differenceDays,dateView,rawFirst=false,paged=false,reversals}:{
- columns:ReportColumn[];rows:Row[];label:string;showMobileScrollHint?:boolean;foldUniform?:boolean;card?:boolean;
+export function ReportTable({columns:rawColumns,rows,label,foldUniform=false,card=false,mobileCards=false,differenceDays,dateView,rawFirst=false,paged=false,reversals}:{
+ columns:ReportColumn[];rows:Row[];label:string;foldUniform?:boolean;card?:boolean;
  mobileCards?:boolean;differenceDays?:number;dateView?:DateView;rawFirst?:boolean;paged?:boolean;reversals?:ReadonlyMap<string,string>;
 }){
  // Raw day reports expose the ranking score and its identical source value.
@@ -126,8 +126,8 @@ export function ReportTable({columns:rawColumns,rows,label,showMobileScrollHint=
     {column.label}{column.unit?`（${column.unit}）`:''} <strong className="font-medium tabular-nums text-zinc-800 dark:text-zinc-200">{shareColumn(column)?share(value):count(value)}{column.kind==='percent'?'%':''}</strong>
    </span>)}
   </p>}
-  {group&&<p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400 sm:hidden">觀看加總只計已觀測影片，中位數只計有值日。— 表示無觀測值。</p>}
-  <TableScroller key={daily?all[1].key+all.at(-1)!.key:undefined} card={card} label={label+'表格，可左右捲動'} startAtEnd={latestRight} dateColumns={daily} showMobileScrollHint={showMobileScrollHint}>
+  {group&&<p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400 sm:hidden">觀看加總只計已觀測影片，中位數只計有值日。</p>}
+  <TableScroller key={daily?all[1].key+all.at(-1)!.key:undefined} card={card} label={label+'表格，可左右捲動'} startAtEnd={latestRight} dateColumns={daily}>
    <table className={'w-full text-left text-sm '+tableStyle.nowrap+(stack?' '+tableStyle.stack:'')
      +(compact?' max-sm:text-[13px] max-sm:[&_:is(th,td)]:px-1 max-sm:[&_:is(th,td)]:py-2 max-sm:[&_.table-lead-box]:max-w-none! max-sm:[&_.table-clip]:max-w-28 max-sm:[&_.table-clip]:whitespace-normal max-sm:[&_.table-clip]:[overflow-wrap:anywhere]':'')
      +(daily?' max-sm:table-fixed max-sm:min-w-full max-sm:w-[calc(3rem+var(--shown-dates,var(--dates))*var(--date-width))] max-sm:[--date-width:calc((100cqw-3rem)/2)] max-[21.25rem]:[--date-width:calc(100cqw-3rem)] max-sm:[&_th:first-child]:w-12 max-sm:[&_th:not(:first-child)]:snap-start max-sm:[&_td]:whitespace-normal max-sm:[&_td]:[overflow-wrap:anywhere]':'')

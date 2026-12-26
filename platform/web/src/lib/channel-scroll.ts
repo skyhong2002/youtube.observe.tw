@@ -17,10 +17,3 @@ export function channelScrollStops(widths: number[], available: number): number[
   }
   return stops;
 }
-
-/** Advance a page without skipping a partially visible metric. */
-export function channelScrollTarget(stops: number[], current: number, available: number, direction: number) {
-  const ahead = stops.filter(stop => (stop - current) * direction > 1);
-  if (direction < 0) ahead.reverse();
-  return ahead.findLast(stop => Math.abs(stop - current) <= available + 1) ?? ahead[0] ?? current;
-}

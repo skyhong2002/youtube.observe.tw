@@ -31,7 +31,7 @@ export function LivePeriodFields({model:m,compact=false}:{compact?:boolean;model
         </label>}
         {!(compact && mode==='year' && end && mode===m.mode && end===m.to) && <span className="basis-full text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">台北時間 · {mode==='year'
             ? (end ? end.slice(0,4)+'-01-01 至 '+end+'（含首尾）' : '從結束日當年 1 月 1 日起算')
-            : '日期輸入依裝置格式 · 最多 '+(m.max+(m.aggregate?1:0))+' 日'}
+            : '最多 '+(m.max+(m.aggregate?1:0))+' 日'}
             {mode!=='day' && ((!end || (m.calendar && recent))) && (m.calendar?' · 以今天結束':' · 未指定結束日以最近來源日為基準')}
         </span>}
     </fieldset>;

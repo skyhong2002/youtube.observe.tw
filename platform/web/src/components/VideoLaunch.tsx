@@ -97,7 +97,7 @@ function PeerList({ point }: { point: LaunchPoint }) {
 function LaunchTable({ data, requestedAt }: LaunchProps) {
     return <details>
         <summary className={disclosure}>查看各時點數值表格</summary>
-        <TableScroller label="各時點累計觀看與對照區間，左右捲動查看更多" showScrollHint>
+        <TableScroller label="各時點累計觀看與對照區間">
             <table className={'w-full text-left text-sm ' + table.nowrap}>
                 <caption className="sr-only">台北曆日累計觀看，常態區間為第 25 至 75 百分位</caption>
                 <thead className="bg-(--table-head-bg) text-xs text-(--muted)">

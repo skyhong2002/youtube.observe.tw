@@ -915,3 +915,30 @@ test('an hourly report keeps each day beside its source status, and an unrecorde
     assert.match(html,/個分類都缺少觀測值.*四個分類目前都沒有已存的「觀看引用」紀錄，其他日期仍可能有來源影片.*其他日期（未確認有資料）/s);
     assert.match(html,/days\/2026-10-09/);assert.doesNotMatch(html,/縣市觀測/);assert.doesNotMatch(html,/改查其他日期也不會有/);
 });
+
+test("live periods keeps the observation date in the heading and extra filters in the disclosure",async t=>{
+    const date="2026-10-11";
+    const query={key:"q",type:"text",value:"",label:"影片／頻道"};
+    const filters=[...["from","to","date"].map(key=>({key,type:"date",value:key==="date"?date:"",label:key})),query];
+    const period={...report,description:"觀測日期 "+date,filters,navigation:[{label:"今日",href:"/live/periods?date="+date}]};
+    responses(t,{"live/periods":period},{from:date,to:date});
+    const html=await render("/live/periods");
+    assert.match(html,/觀測日期 2026-10-11.*今日.*修改條件.*name="date".*name="q"/s);
+    assert.doesNotMatch(html,/已套用|<summary[^>]*>[^<]*2026-10-11/);
+    query.value="交通";
+    assert.match(await render("/live/periods"),/影片／頻道 交通.*修改條件/s);
+});
+
+test("a shared keyword trend still offers analysis with no charted samples",async t=>{
+    const analysis={kind:'video',group:'position',from:'2026-10-01',to:'2026-10-11',revision:0,sources:[],unknownTerm:false};
+    responses(t,{"keywords/word/groups/trends":{...report,analysis}});
+    assert.match(await render("/keywords/word/groups/trends"),/正在確認共用分析進度/);
+});
+
+test("live periods preserves the applied range and its day count",async t=>{
+    const from='2026-10-09',to='2026-10-11';
+    const filters=Object.entries({from,to,date:''}).map(([key,value])=>({key,label:key,type:'date',value}));
+    responses(t,{'live/periods':{...report,filters}},{from,to});
+    const summary=(await render('/live/periods')).match(/<summary[^>]*>.*?修改條件.*?<\/summary>/s)?.[0]??'';
+    assert.match(summary,/已套用.*2026-10-09.*2026-10-11.*共 3 日/s);
+});

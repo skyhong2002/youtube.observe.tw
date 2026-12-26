@@ -101,8 +101,17 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         </p>}
     </ReportFilterForm>;
     const key=JSON.stringify([path,search,filters]);
+    // The live ranking heading already shows the single observation date.
+    if (path==='/live/periods' && period?.mode==='day' && applied.length===1 && applied[0]===period.date) {
+        return <details key={key} className="group/applied mb-2 ml-2 inline-block max-w-full align-top text-sm open:ml-0 open:block sm:mb-4 sm:ml-0">
+            <summary className="flex min-h-12 w-fit cursor-pointer list-none items-center rounded-lg border border-zinc-300 px-3 text-brand-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-brand-300 dark:hover:bg-zinc-900 [&::-webkit-details-marker]:hidden">
+                <span className="group-open/applied:hidden">修改條件 ▾</span><span className="hidden group-open/applied:inline">收合條件 ▴</span>
+            </summary>
+            {form}
+        </details>;
+    }
     return filters.length > 3 || period
-        ? <details key={key} className="group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+        ? <details key={key} className={'group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700'+(path==='/live/periods'?' w-fit max-w-full open:w-full':'')}>
             <AppliedConditions label={applied.length ? undefined : '篩選條件'}>{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</AppliedConditions>
             {form}
         </details>

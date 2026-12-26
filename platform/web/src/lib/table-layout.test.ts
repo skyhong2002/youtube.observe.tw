@@ -266,7 +266,7 @@ test('desktop and mobile video reports distinguish literal title hits from resul
  const [mobile,desktop]=html.split('<div class="hidden sm:block">');
  for(const layout of [mobile!,desktop!]){
   assert.match(layout,/搜尋「交通」涵蓋標題與影片說明/);
-  assert.match(layout,/各項統計未必在同一時間觀測/);
+  assert.doesNotMatch(layout,/各項統計未必在同一時間觀測|「—」表示未取得/);
   assert.match(layout,/資料最後記錄.*dateTime="2026-10-11T10:00:00Z">2026-10-11 18:00<\/time>/s);
   assert.match(layout,/<time>未記錄<\/time>/);
   assert.match(layout,/href="\/videos\/AbCdEfGh123"[^>]*>合成：過期直播<span[^>]*>命中位置未確認，請核對標題與說明。.*開啟核對 →<\/span><\/span><\/a>/);

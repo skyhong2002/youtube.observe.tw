@@ -91,7 +91,7 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
               </label>)}
             </fieldset>
         </details>}
-        <TableScroller label="頻道排行表，可左右捲動" showScrollHint={responsive} channelColumns={responsive}>
+        <TableScroller label="頻道排行表，可左右捲動" channelColumns={responsive}>
             <table className={`${table.nowrap} w-full`}>
                 <thead>
                     <tr>
@@ -140,7 +140,7 @@ export function VideoTable({ rows, responsive=false, query, sort }: { rows: Vide
         {responsive&&<div className="sm:hidden"><VideoResults rows={rows} report channel={oneChannel} query={query}/></div>}
         <div className={responsive?'hidden sm:block':undefined}>
         <VideoReportNote query={query}/>
-        <TableScroller label="影片觀測表，可左右捲動" showScrollHint={responsive}>
+        <TableScroller label="影片觀測表，可左右捲動">
             <table className={table.nowrap}>
                 <thead className="video-head">
                     <tr>

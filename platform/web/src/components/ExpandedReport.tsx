@@ -599,7 +599,7 @@ export async function ExpandedReport({
             {data.sections?.filter((section) => !cloudGap && !provenanceSection(section)).map((section, index) => coverageSection(section) && section.rows.length ? (
                 <details key={`${section.title}-${index}`} className="group mt-6 min-w-0">
                     <summary className="cursor-pointer py-2 text-base font-semibold">{section.key==="window-coverage"?"各群組每點回看 7 天的資料涵蓋情形":section.title}<span className="ml-2 text-sm font-normal text-zinc-500">{count(section.rows.length)}{section.key==="daily-source-totals"?" 個查詢日":" 筆"}</span></summary>
-                    <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform/>
+                    <ReportTable columns={section.columns} rows={section.rows} label={section.title} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform/>
                 </details>
             ) : (
                 <section key={`${section.title}-${index}`} className={section.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-xl min-w-0" : undefined}>
@@ -607,13 +607,13 @@ export async function ExpandedReport({
                     {section.key === "rank-matrix" && <DailyRankingNote example={examples?.example} data={data} coverage={meta.coverage} path={path} search={search}/>}
                     {section.rows.length ? section.columns.length <= NARROW_SECTION_COLUMNS && section.rows.length > SECTION_PREVIEW_ROWS ? (
                         <div className={sectionPreview}>
-                            <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory}
+                            <ReportTable columns={section.columns} rows={section.rows} label={section.title} mobileCards={eventHistory}
                                 {...dateOptions(section.key)}/>
                             <details className="group">
                                 <summary className={"mt-1 cursor-pointer py-3 text-sm " + ui.link}><span className="group-open:hidden">顯示全部 {count(section.rows.length)} 筆</span><span className="hidden group-open:inline">只顯示前 {SECTION_PREVIEW_ROWS} 筆</span></summary>
                             </details>
                         </div>
-                    ) : <ReportTable columns={section.columns} rows={section.rows} label={section.title} showMobileScrollHint={Boolean(mayorCity)} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform
+                    ) : <ReportTable columns={section.columns} rows={section.rows} label={section.title} mobileCards={eventHistory||liveTags||dailyTrend} foldUniform
                         {...dateOptions(section.key)}/> : section.key==="rank-matrix" && gap ? gap : <Empty {...(uncachedKeyword ? keywordEmpty : sectionEmpty(path,section.key,meta.coverage,emptyHint))} />}
                 </section>
             ))}
@@ -629,10 +629,11 @@ export async function ExpandedReport({
                         wider tables use the whole column. */}
                     <div className={path==="/groups"
                         ? "max-w-3xl [&_td:first-child_.truncate]:whitespace-normal [&_td:first-child_.truncate]:[overflow-wrap:anywhere] [&_td:first-child_.truncate]:overflow-visible"
+                        : path==="/live/periods" ? "sm:[&_:is(th,td)]:px-2"
                         : eventHistory ? "max-sm:[&_td:nth-child(2)]:order-first max-sm:[&_td:nth-child(2)]:col-span-full max-sm:[&_td:nth-child(2)]:font-semibold"
                         : data.columns.length <= NARROW_SECTION_COLUMNS ? "max-w-3xl" : undefined}>
                         <ReportTable columns={data.columns} rows={data.rows} label={data.title||title} mobileCards={mobileCards} paged={data.total>data.rows.length}
-                            rawFirst={dailyRanking} dateView={dailyRanking?"detail":datedTrend?"trend":undefined} showMobileScrollHint={Boolean(mayorCity)} foldUniform/>
+                            rawFirst={dailyRanking} dateView={dailyRanking?"detail":datedTrend?"trend":undefined} foldUniform/>
                     </div>
                 </ObservationRows>
             ) : !gap && !liveTags && !data.words?.length &&

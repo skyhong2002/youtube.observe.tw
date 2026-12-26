@@ -123,7 +123,7 @@ function Topic({topic,index,condition,date,coverage}:{topic:TopicRow;index:numbe
                 {rows.map(([label,value])=><div className="contents" key={label}><dt className="pt-0.5 text-[13px] text-zinc-600 dark:text-zinc-400">{label}</dt><dd className="min-w-0">{value}</dd></div>)}
             </dl>
             {/* Phones swipe the representative videos sideways instead of stacking three players per topic. */}
-            {s.videos.length>1&&<p className="mb-0 mt-3 text-xs text-zinc-600 sm:hidden dark:text-zinc-400" aria-hidden="true">代表影片 {s.videos.length} 支，左右滑動看全部</p>}
+            {s.videos.length>1&&<p className="mb-0 mt-3 text-xs text-zinc-600 sm:hidden dark:text-zinc-400" aria-hidden="true">代表影片 {s.videos.length} 支</p>}
             {s.videos.length>0&&<div className={`scroll-fade -mx-3 ${s.videos.length>1?"mt-1.5":"mt-3"} flex snap-x scroll-px-3 gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:mt-3 sm:grid sm:grid-cols-3 lg:grid-cols-[repeat(3,minmax(0,15rem))] sm:overflow-visible sm:px-0 sm:pb-0 sm:[mask-image:none]`} aria-label="代表影片">
                 {s.videos.map(v=><figure className="relative w-[78%] min-w-0 shrink-0 snap-start sm:w-auto" key={v.videoId}>
                     <YouTubeFacade videoId={v.videoId} title={`${v.channelTitle} - ${v.event}`}/>

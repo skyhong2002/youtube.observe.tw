@@ -1,8 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import {TableScrollHint} from './TableScrollHint';
-import {channelScrollStops, channelScrollTarget} from '@/lib/channel-scroll';
+import {channelScrollStops} from '@/lib/channel-scroll';
 import {followTableHeader} from '@/lib/table-header-follow';
 
 type ScrollX = 'none' | 'start' | 'middle' | 'end';
@@ -26,8 +25,6 @@ export default function TableScroller({
   startAtEnd = false,
   dateColumns = false,
   channelColumns = false,
-  showMobileScrollHint = false,
-  showScrollHint = false,
 }: {
   children: ReactNode;
   card?: boolean;
@@ -41,14 +38,8 @@ export default function TableScroller({
   dateColumns?: boolean;
   /** Align the channel comparison's variable-width metrics beside the sticky name. */
   channelColumns?: boolean;
-  /** Opt-in explanation for wide comparison reports; only after overflow is measured. */
-  showMobileScrollHint?: boolean;
-  /** Show measured overflow guidance on desktop too, for wide reports. */
-  showScrollHint?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const channelStops = useRef<number[]>([]);
-  const channelPinned = useRef(0);
   const [scroll, setScroll] = useState<ScrollX>();
   useEffect(() => {
     const el = ref.current;
@@ -68,11 +59,11 @@ export default function TableScroller({
         // Phones show its value inside the name cell instead.
         const sorted = el.querySelector('thead .channel-sort');
         const fixed = sorted && getComputedStyle(sorted).position === 'sticky' ? widths.shift() ?? 0 : 0;
-        channelPinned.current = lead + fixed;
-        channelStops.current = channelScrollStops(widths, el.clientWidth - channelPinned.current);
-        el.style.setProperty('--channel-pinned', `${channelPinned.current}px`);
+        const pinned = lead + fixed;
+        const stops = channelScrollStops(widths, el.clientWidth - pinned);
+        el.style.setProperty('--channel-pinned', `${pinned}px`);
         el.style.setProperty('--channel-lead', `${lead}px`);
-        el.style.setProperty('--channel-end', `${channelStops.current.at(-1)}px`);
+        el.style.setProperty('--channel-end', `${stops.at(-1)}px`);
       }
       if (followEnd) el.scrollLeft = el.scrollWidth;
       update();
@@ -92,37 +83,10 @@ export default function TableScroller({
     const el = ref.current;
     if (el) return followTableHeader(el);
   }, []);
-  const move = (direction: number) => {
-    const el = ref.current;
-    if (!el) return;
-    if (dateColumns) {
-      const width = el.querySelector('thead th:nth-child(2)')?.getBoundingClientRect().width;
-      if (width && getComputedStyle(el).scrollSnapType !== 'none') {
-        el.scrollLeft = (Math.round(el.scrollLeft / width) + direction) * width;
-        return;
-      }
-    }
-    const pinned = el.querySelector('.table-lead')?.getBoundingClientRect().width ?? 0;
-    if (channelColumns) {
-      el.scrollLeft = channelScrollTarget(channelStops.current, el.scrollLeft, el.clientWidth - channelPinned.current, direction);
-      return;
-    }
-    el.scrollBy({left: direction * Math.max(48, el.clientWidth - pinned - 48)});
-  };
-  const step = 'inline-flex size-10 items-center justify-center rounded-md border border-zinc-300 hover:bg-zinc-100 disabled:cursor-default disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800';
   return (
     <div
       className={`table-frame relative ${card ? 'table-card overflow-hidden rounded-xl border border-zinc-300 bg-white dark:border-zinc-800 dark:bg-zinc-900' : ''} ${className}`}
     >
-      {scroll && scroll !== 'none' && (
-        <div role="group" aria-label={label} className="flex flex-wrap items-center justify-between gap-1 px-1 py-1">
-          <TableScrollHint position={scroll} latestAtEnd={startAtEnd} allSizes={showScrollHint || !showMobileScrollHint}/>
-          <div className="ml-auto flex gap-1">
-            <button type="button" className={step} aria-label="向左捲動表格" disabled={scroll==='start'} onClick={() => move(-1)}>←</button>
-            <button type="button" className={step} aria-label="向右捲動表格" disabled={scroll==='end'} onClick={() => move(1)}>→</button>
-          </div>
-        </div>
-      )}
       <div className="relative">
       {/* Keyboard users can focus the region to scroll it sideways. */}
       <section

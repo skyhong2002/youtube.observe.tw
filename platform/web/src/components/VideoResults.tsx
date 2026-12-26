@@ -7,9 +7,9 @@ import {VideoThumbnail} from './VideoThumbnail';
 import {COMMENTS_PUBLISHED} from '@/lib/comments-launch';
 
 export function VideoReportNote({query}:{query?:string}){
- return <p className="mb-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
-  {query&&<span className="mr-2 wrap-anywhere">搜尋「{query}」涵蓋標題與影片說明，標出可核對的相同文字。</span>}
-  各項統計未必在同一時間觀測，「—」表示未取得。
+ if(!query)return null;
+ return <p className="mb-1 wrap-anywhere text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+  搜尋「{query}」涵蓋標題與影片說明。
  </p>;
 }
 
