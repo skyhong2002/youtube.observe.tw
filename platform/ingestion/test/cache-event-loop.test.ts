@@ -1,27 +1,33 @@
-import { describe, expect, it, vi } from 'vitest';
-import { scanVideos, type CacheContext } from '../src/report-caches.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { keywordRelationCacheJob, scanVideos, type CacheContext } from '../src/report-caches.js';
 
-// A cache builder shares the worker process with the /ready endpoint. Measure the longest stretch in which a
-// setImmediate heartbeat (standing in for the probe's HTTP callback) could not run while a day of rows is matched.
-async function longestStall(work: () => Promise<unknown>) {
-  let running = true, last = performance.now(), longest = 0;
-  const beat = () => { const at = performance.now(); longest = Math.max(longest, at - last); last = at; if (running) setImmediate(beat); };
-  setImmediate(beat);
-  try { await work(); } finally { running = false; }
-  await new Promise(resolve => setImmediate(resolve)); // the stall that ends with the work is measured by the next beat
-  return longest;
-}
-const busy = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end); };
+afterEach(() => { vi.restoreAllMocks(); });
 
-describe('report cache scans keep the worker responsive', () => {
-  it('hands the event loop back while synchronously matching a whole day of videos', async () => {
-    const rows = Array.from({ length: 20 }, (_, i) => ({ pk: i + 1, videoId: 'video' + i, u_id: 1, title: 't', description: '', viewCount: 1, publishedAt: '2032-01-01 08:00:00' }));
-    const db = { query: vi.fn().mockResolvedValueOnce([[{ n: rows.length }]]).mockResolvedValueOnce([rows]) };
-    const ctx = { db, now: new Date('2032-01-01T04:00:00Z'), execute: false, assertOwnership: vi.fn() } as unknown as CacheContext;
-    const visited: string[] = [];
-    // 20 rows × 15 ms = 300 ms of matching for the single day; without yielding the heartbeat stalls for all of it.
-    const stall = await longestStall(() => scanVideos(ctx, [1], '2032-01-01 00:00:00', '2032-01-01 23:59:59', 100, row => { busy(15); visited.push(row.videoId); }));
-    expect(visited).toEqual(rows.map(r => r.videoId));
-    expect(stall).toBeLessThan(150);
-  });
+it.each(['scan', 'relations'])('allows pending I/O during a day of %s matching', async kind => {
+  const rows = ['a', 'b', 'c', 'd'].map(title => ({
+    title, videoId: title, u_id: 1, viewCount: 1, publishedAt: '2032-01-01 08:00:00',
+  }));
+  const query = vi.fn();
+  if (kind === 'relations') query.mockResolvedValueOnce([[{ u_id: 1 }]]);
+  query.mockResolvedValueOnce([[{ n: rows.length, bytes: 4 }]]).mockResolvedValueOnce([rows]);
+  const ctx = { db: { query }, execute: false } as unknown as CacheContext;
+  const day = '2032-01-01';
+  const visited: string[] = [];
+  // Simulate CPU cost without busy-waiting. The probe itself runs on the real event loop.
+  let elapsed = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+  function match(title: string) {
+    if (!visited.length) setImmediate(() => visited.push('probe'));
+    visited.push(title);
+    elapsed += 30;
+    return [];
+  }
+  if (kind === 'scan') {
+    await scanVideos(ctx, [1], day+' 00:00:00', day+' 23:59:59', 100, row => match(row.title));
+  } else {
+    await keywordRelationCacheJob(ctx, {
+      from: day, to: day, days: 1, channelLimit: 10, videoLimit: 100, tagIds: [], subject: 'test',
+    }, { version: 'fixture', coverage: 'fixture', rule: 'fixture', match });
+  }
+  expect(visited).toEqual(['a', 'b', 'probe', 'c', 'd']);
 });
