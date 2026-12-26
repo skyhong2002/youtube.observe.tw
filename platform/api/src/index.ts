@@ -1,3 +1,4 @@
+import {configuredTrends,registerTrendRequests} from './trend-routes.js';
 import {registerOps} from './ops/index.js';
 import {registerWebsub} from './websub.js';
 import {registerAuth} from './auth/index.js';
@@ -8,8 +9,10 @@ import {mysqlVideoRefreshStore,registerVideoRefresh} from './video-refresh.js';
 import { buildApp } from './app.js';
 import {frontendDatabases} from './db/frontend.js';
 const databases=frontendDatabases(process.env);
-const app = buildApp();
+const trends=configuredTrends();
+const app = buildApp({trends,});
 const auth=await registerAuth(app,{databaseUrl:databases.auth,env:{...process.env,DATABASE_URL:databases.auth}});
+await registerTrendRequests(app,auth,trends);
 await registerReaderAccounts(app,auth,{databaseUrl:databases.auth});
 await registerManage(app,auth,{stateUrl:databases.state,reportsUrl:databases.reports});
 await registerChannelAdmin(app,auth,{stateUrl:databases.state});

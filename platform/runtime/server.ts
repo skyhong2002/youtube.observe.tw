@@ -1,3 +1,4 @@
+import {configuredTrends,registerTrendRequests} from '../api/src/trend-routes.js';
 import {registerAuth} from '../api/src/auth/index.js';
 import {mysqlApiKeyStore} from '../api/src/reader/api-key-store.js';
 import {registerPersonalApiKeys} from '../api/src/reader/api-keys.js';
@@ -23,9 +24,11 @@ import {analyticsTransportEnabled} from '../shared/analytics-runtime.js';
 const databases=frontendDatabases(process.env);
 const apiKeys=databases.state?mysqlApiKeyStore(databases.state):null;
 const apiKeysReady=apiKeys?await apiKeys.ready():false;
-const app = buildApp({sitemapWarmup:true,homeWarmup:true,publicApi:{keys:apiKeysReady?apiKeys:null}});
+const trends=configuredTrends();
+const app = buildApp({trends,sitemapWarmup:true,homeWarmup:true,publicApi:{keys:apiKeysReady?apiKeys:null}});
 if(apiKeys)app.addHook('onClose',()=>apiKeys.close());
 const auth=await registerAuth(app,{databaseUrl:databases.auth,env:{...process.env,DATABASE_URL:databases.auth}});
+await registerTrendRequests(app,auth,trends);
 await registerReaderAccounts(app,auth,{databaseUrl:databases.auth});
 await registerPersonalApiKeys(app,auth,{store:apiKeysReady?apiKeys:null});
 await registerManage(app,auth,{stateUrl:databases.state,reportsUrl:databases.reports});

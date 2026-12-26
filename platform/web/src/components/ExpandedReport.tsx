@@ -1,3 +1,4 @@
+import {TrendRequest} from './TrendRequest';
 import {withObservationLinks} from "@/lib/observation-links";
 import {ChannelEventBoard} from './ai/ChannelEventBoard';
 import {ChannelDailyList, channelDailyList} from './ai/ChannelDailyList';
@@ -176,6 +177,7 @@ export async function ExpandedReport({
                     </Link>
                 </form>
             )}
+            {data.analysis && <TrendRequest key={JSON.stringify(data.analysis)} analysis={data.analysis}/> }
             {mayorCity && data.series?.length ? <Suspense fallback={<MayorShare part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} view={searchView(search)} />}><MayorShareLive part="chart" city={mayorCity} series={data.series} search={search} rows={data.bucketCoverage ?? data.rows} /></Suspense> : null}
             {!daily && data.metrics?.length ? (
                 <div className="metrics">
