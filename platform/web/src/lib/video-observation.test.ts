@@ -31,3 +31,20 @@ test('tag evidence is one heading, tag chips, and a disclosure the #keyword-evid
  assert.doesNotMatch(source,/共同標籤與比對依據/);assert.match(source,/id="keyword-evidence"[^>]*>\s*<SectionHeading title="共同標籤"/);
  assert.doesNotMatch(webSource('src/lib/report-pages.tsx'),/<SectionHeading title="共同標籤"|資料最後記錄：/);
 });
+
+test('a year of twelve-minute live samples fits the gateway without dropping observations',()=>{
+ const points=Array.from({length:366*120},(_,i)=>({time:new Date(Date.UTC(2025,11,26,16)+720000*i).toISOString(),value:4000+i%1500}));
+ const html=renderToStaticMarkup(createElement(ObservationChart,{points,label:'直播同時在線觀測',unit:'人',videoId:'Fixture0001'}));
+ assert.ok(Buffer.byteLength(html)<256*1024,'bound the pre-rendered rows');
+ assert.ok(html.includes('43920 個時點、43920 筆有效觀測'));
+ assert.equal(html.split('<tr class=').length-1,200);
+ assert.ok(html.includes('/api/v1/videos/Fixture0001'));
+});
+
+test('the compact live series round-trips irregular samples, missing counts, peaks and zeroes',async()=>{
+ const {packLiveSeries,unpackLiveSeries}=await import('./live-series');
+ const points=Array.from({length:43920},(_,i)=>({time:new Date(Date.UTC(2025,0,1)+i*720001+i%3).toISOString(),value:i===0?0:i===2?null:i===35?Number.MAX_SAFE_INTEGER:i}));
+ const packed=packLiveSeries(points);
+ assert.ok(packed.length<640*1024);
+ assert.deepEqual(unpackLiveSeries(packed),points);
+});

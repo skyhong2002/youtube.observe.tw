@@ -147,6 +147,17 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // order then filesorts every full-width row (~2 s in Production).
             const after=!cursor?null:cursor.publishedAt===null?sql`v.publishedAt IS NULL AND v.pk<${cursor.pk}`:sql`(v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}) OR v.publishedAt IS NULL)`;
             const filter=after?sql`${where} AND (${after})`:where;
+            // Keyword reads start from distinct evidence IDs, so the metric index
+            // cannot stop the boundary scan early. Sort narrow PKs once, including
+            // the tie-break, then fetch just this page in the same statement.
+            if(keyword){
+                const rows=await reader.rows(sql`SELECT ${fields} FROM (
+                    SELECT STRAIGHT_JOIN v.pk ${source} WHERE ${filter}
+                    ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
+                ) AS keyword_page STRAIGHT_JOIN urt_video v ON v.pk=keyword_page.pk
+                LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`);
+                return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
+            }
             // The single-column metric index can stop at the requested boundary.
             // Include every tie at that boundary before applying the original pk
             // tie-break; sorting only the first N metric rows would lose ties.

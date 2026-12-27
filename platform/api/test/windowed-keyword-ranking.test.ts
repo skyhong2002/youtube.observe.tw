@@ -55,12 +55,28 @@ it('ranked evidence retains only qualified exact aliases while raw evidence keep
   if(compiled.sql.includes('SELECT c.run_id,'))return [{run_id:'fixture-v1',matching_rule:'exact-text-v1'}] as never;
   if(compiled.sql.includes('AS alias_snapshot_bytes'))return [{alias_snapshot_bytes:10,separate_terms:true}] as never;
   if(compiled.sql.includes('SELECT term_key,term FROM ts_vocabulary_terms'))return [{term_key:'a'.repeat(64),term:'OpenAI'},{term_key:'b'.repeat(64),term:'OPENAI'}] as never;
-  return (compiled.sql.includes('AS selected')?[{selected:0,nulls:0,cutoff:null}]:[]) as never;
+  return [];
  }};
  const service=reports(data,()=>now,undefined,client(['OPENAI'],['OpenAI']));
+ function candidateQueries(){
+  const candidates=queries.filter(q=>q.sql.includes('keyword_candidates'));
+  expect(candidates).toHaveLength(2);
+  expect(candidates.map(q=>q.sql)).toEqual(expect.arrayContaining([
+   expect.stringContaining('AS keyword_page'),expect.stringMatching(/^SELECT COUNT\(\*\) AS total/),
+  ]));
+  return candidates;
+ }
  await service.videos({keyword:'OPENAI',...windows.today,rankingPool:'early'});
- const qualified=queries.find(q=>q.sql.includes('AS selected'))!;expect(qualified.params).toContain('OPENAI');expect(qualified.params).not.toContain('OpenAI');
- queries.length=0;await service.videos({keyword:'OPENAI',...windows.today});expect(queries.find(q=>q.sql.includes('AS selected'))!.params).toContain('OpenAI');
+ for(const {params} of candidateQueries()){
+  expect(params).toEqual(expect.arrayContaining(['b'.repeat(64),'OPENAI']));
+  expect(params).not.toContain('OpenAI');
+  expect(params).not.toContain('a'.repeat(64));
+ }
+ queries.length=0;
+ await service.videos({keyword:'OPENAI',...windows.today});
+ for(const {params} of candidateQueries()){
+  expect(params).toEqual(expect.arrayContaining(['a'.repeat(64),'OpenAI','b'.repeat(64),'OPENAI']));
+ }
  expect(keywordVideoCacheKey({keyword:'OPENAI',...windows.today,rankingPool:'early'})).not.toBe(keywordVideoCacheKey({keyword:'OPENAI',...windows.today}));
  await expect(reports(data,()=>now).videos({keyword:'OPENAI',...windows.today,rankingPool:'early'})).rejects.toThrow('unavailable');
 });

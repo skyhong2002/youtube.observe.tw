@@ -128,6 +128,13 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
               chunks.push(buffer);
             }
             const result=securePublicHtml(Buffer.concat(chunks),security);
+            // Dynamic keyword pages can start streaming before the primary read
+            // fails. Keep the retry UI, but never publish that document as a hit.
+            if(reply.statusCode===200 && result.reportUnavailable){
+              // Match Next's decoded segment without splitting a term containing %2F.
+              const leaf=/^\/keywords\/[^/?]+\/([^/?]+)(?:\?|$)/.exec(request.url)?.[1];
+              if(leaf && decodeURIComponent(leaf)==='videos')reply.code(503).header('Retry-After','5');
+            }
             const vary=publicHtmlVary(reply.getHeader('vary'));
             const ttl=publicHtmlTtl(request);
             const upstreamPolicy=upstreamPublicPolicy(reply.getHeader('cache-control'),reply.getHeader('age'),String(reply.getHeader('x-nextjs-cache')??'').toUpperCase()==='STALE');

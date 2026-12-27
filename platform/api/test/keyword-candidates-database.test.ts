@@ -73,7 +73,7 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   for(const query of relevant){
    const[plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(query.sql),query.params);
    const candidate=plan.find(row=>row.table==='e'&&row.key==='version_term');expect(candidate,JSON.stringify(plan)).toBeDefined();expect(['ref','range']).toContain(candidate!.type);
-   const video=plan.find(row=>row.table==='v');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
+   const video=plan.find(row=>row.table==='v'&&row.key==='videoId');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
    const newer=plan.find(row=>row.table==='newer');expect(newer,JSON.stringify(plan)).toBeDefined();expect(newer!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(newer!.type);
   }
  });

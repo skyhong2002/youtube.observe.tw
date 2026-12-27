@@ -48,6 +48,6 @@ export function timeChartOption({points,label,unit,coverage,compact,window,theme
   ],
   series:coverage
    ?[...coverageSeries(label,points.map(p=>p.value),coverage,accent)]
-   :[{name:label,type:'line',data:points.map(p=>p.value),connectNulls:false,showSymbol:true,showAllSymbol:true,symbolSize:4,lineStyle:{width:2},itemStyle:{color:accent}}],
+   :[{name:label,type:'line',data:points.map(p=>p.value),connectNulls:false,showSymbol:points.length<=5000,showAllSymbol:true,symbolSize:4,lineStyle:{width:2},itemStyle:{color:accent}}],
  };
 }
