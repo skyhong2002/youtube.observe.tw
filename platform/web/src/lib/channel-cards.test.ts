@@ -11,7 +11,7 @@ const render=(item:ChannelRow,options:Partial<Parameters<typeof ChannelTable>[0]
 test('responsive channel ranking exposes full sorted value and source identity outside the wide table',()=>{
  const html=render(row),cards=html.split('</ol>')[0]!;
  assert.match(cards,/aria-label="頻道排行列表"/);assert.match(cards,/近七日觀看增量/);assert.match(cards,/>61,998,368<\/dd>/);assert.match(cards,/完整頻道名稱與不可省略的尾綴/);assert.doesNotMatch(cards,/line-clamp|truncate|<script/);
- assert.match(cards,/href="\/channels\/42"/);assert.match(cards,/href="\/tags\/102\/channels"/);assert.match(cards,/其他指標與分類/);assert.match(cards,/資料最後記錄/);assert.match(cards,/不代表各項統計同時更新/);
+ assert.match(cards,/href="\/channels\/42"/);assert.match(cards,/href="\/tags\/102\/channels"/);assert.match(cards,/其他指標與分類/);assert.match(cards,/資料最後記錄/);
  for(const [,label] of CHANNEL_SORTS)assert.ok(cards.includes(label),label);
  assert.match(html,/hidden sm:block/);assert.doesNotMatch(html,/min-width:1780px/);
 });
@@ -38,9 +38,9 @@ test('optional columns never conceal the sort metric or a measured zero',()=>{
  assert.match(html,/<th class="number channel-unobserved metric-monthlyEstimateGap">近月估計差距/);
 });
 
-test('phone cards retain separate timestamps but explain the shared update policy once',()=>{
+test('phone cards retain separate timestamps without a repeated update notice',()=>{
  const cards=render(row,{rows:[row,{...row,id:43,updatedAt:null}]}).split('</ol>')[0]!;
- assert.equal(cards.match(/不代表各項統計同時更新/g)?.length,1);
+ assert.doesNotMatch(cards,/不代表各項統計同時更新/);
  assert.equal(cards.match(/資料最後記錄：/g)?.length,2);
 });
 

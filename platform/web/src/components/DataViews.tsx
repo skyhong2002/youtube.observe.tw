@@ -67,7 +67,6 @@ export function ChannelTable({ rows, offset=0, ranking, responsive=false }: { ro
         {responsive&&<label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:hidden">
             <input type="checkbox" className="channel-compare size-4 accent-brand-700"/>改用表格比較所有指標
         </label>}
-        {responsive&&<p className="mb-1 text-xs leading-relaxed text-zinc-600 group-has-[.channel-compare:checked]/channels:hidden sm:hidden dark:text-zinc-400">「資料最後記錄」不代表各項統計同時更新。</p>}
         {responsive&&<ol className="divide-y divide-zinc-200 group-has-[.channel-compare:checked]/channels:hidden dark:divide-zinc-800 sm:hidden" aria-label="頻道排行列表">{rows.map((row,index)=>{
           const selected=ranking?CHANNEL_SORTS.find(([key])=>key===ranking.column):undefined;
           return <li key={row.id} className="pt-3 pb-1">
