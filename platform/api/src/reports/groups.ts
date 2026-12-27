@@ -4,11 +4,18 @@ import {ReportReadBound} from './cache-weights.js';
 import { publishedTagCache, cacheLineageNote, unknownViewVideos, unknownViewNotes } from './cache-lineage.js';
 import { sql } from 'drizzle-orm';
 import type { Reader, Row } from '../db/client.js';
-import { NotFound, type Query } from './query.js';
+import { idList, NotFound, type Query } from './query.js';
 import { integer, text, latest, timestamp } from './normalize.js';
 import { table, range, cacheFilters, link, type Register } from './table.js';
 import { groupDefinitions } from './group-definitions.js';
 import { contentGroups } from './content-groups.js';
+function groupFilters(filters: Query, days: number) {
+    // Narrow ranges already use the date index. For longer ranges, expose the leading
+    // tagid index column only when a non-empty match rules out NULL.
+    if (days < 180) return cacheFilters(filters);
+    const tagid = idList(filters.tagid).sort((a, b) => a - b).join(',');
+    return tagid ? sql`tagid=${tagid} AND ${cacheFilters(filters)}` : cacheFilters(filters);
+}
 export function registerGroups(register: Register, reader: Reader, clock: () => Date) {
     register('/groups', async (_p, q) => {
         const records = await reader.rows(sql `SELECT group_name,COUNT(*) AS count,MAX(latest_time) AS latest FROM tag_group WHERE del_flag IS NULL OR del_flag<'1' GROUP BY group_name ORDER BY count DESC,group_name LIMIT 2001`);
@@ -50,7 +57,7 @@ export function registerGroups(register: Register, reader: Reader, clock: () => 
             throw new NotFound();
         const period=metricPeriod(q,clock,'group',trend),from=period.cacheFrom,type=trend?metricType(q.type,'group'):'total_views';
         const usedFrom=trend?new Date(Date.parse(period.dates[0]!)-6*86400000).toISOString().slice(0,10):period.dates[0]!;
-        const loaded = await Promise.all(definition.groups.map(async (g) => ({ group: g, withheld:new Set<string>(), records: await reader.rows(sql `SELECT pk,ctime,mtime,the_date,total_views,count_videos FROM urt_show_tag_date WHERE pk IN(SELECT MAX(pk) FROM urt_show_tag_date WHERE ${cacheFilters(g.filters)} AND the_date BETWEEN ${from} AND ${period.to} GROUP BY the_date) ORDER BY the_date LIMIT 401`) })));
+        const loaded = await Promise.all(definition.groups.map(async (g) => ({ group: g, withheld:new Set<string>(), records: await reader.rows(sql `SELECT pk,ctime,mtime,the_date,total_views,count_videos FROM urt_show_tag_date WHERE pk IN(SELECT MAX(pk) FROM urt_show_tag_date WHERE ${groupFilters(g.filters, period.dates.length)} AND the_date BETWEEN ${from} AND ${period.to} GROUP BY the_date) ORDER BY the_date LIMIT 401`) })));
         let withheldDays=0;
         for (const item of loaded){if(item.records.length>400)throw new ReportReadBound('Group metric date capacity exceeded.');const before=item.records;
             item.records = await publishedTagCache(reader, item.records, item.group.filters);const published=new Set(item.records.map(r=>text(r.the_date).slice(0,10)));item.withheld=new Set(before.map(r=>text(r.the_date).slice(0,10)).filter(d=>d>=usedFrom&&!published.has(d)));withheldDays+=item.withheld.size;}
