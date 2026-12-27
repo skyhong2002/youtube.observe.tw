@@ -182,7 +182,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 ${marker} WHERE ${verified}
                 ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
             ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
-            LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`);
+            LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'keyword-video-page'});
             if(rows.length>limit){
                 prefixPage={rows:rows.slice(0,limit),hasNext:true,total:null,totalStatus:'not-computed'};
             }
@@ -202,7 +202,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     SELECT STRAIGHT_JOIN v.pk ${source} WHERE ${filter}
                     ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
                 ) AS keyword_page STRAIGHT_JOIN urt_video v ON v.pk=keyword_page.pk
-                LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`);
+                LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'keyword-video-page'});
                 return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
             }
             // The single-column metric index can stop at the requested boundary.
@@ -233,7 +233,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // total is still an index scan on InnoDB, so it comes from cachedArchiveTotal.
             const countSource=keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
-            const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`))[0]?.total)??0;
+            const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`,keyword?{operation:'keyword-video-count'}:undefined))[0]?.total)??0;
             try{return {total:unfiltered?await cachedArchiveTotal({},undefined,total):await total(),totalStatus:'exact'};}
             catch(error){if(error instanceof DataSourceUnavailable)return {total:null,totalStatus:'unavailable'};throw error;}
         };
@@ -254,7 +254,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id
                     LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
                       AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
-                    WHERE ${scope} AND ${latestKeywordVideo()} GROUP BY match_state) coverage_counts`);}
+                    WHERE ${scope} AND ${latestKeywordVideo()} GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
         // Do not launch a full count in parallel with a bounded prefix.
@@ -266,7 +266,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // Capture a cheap global PK ceiling only when a first continuation
             // exists. Exhausted/empty offset pages need no additional SQL. This
             // bounds later inserts, not updates or a transactionally frozen snapshot.
-            const maxPk=cursor?.maxPk??(await reader.rows(sql`SELECT CAST(MAX(pk) AS CHAR) AS cursor_max_pk FROM urt_video`))[0]?.cursor_max_pk;
+            const maxPk=cursor?.maxPk??(await reader.rows(sql`SELECT CAST(MAX(pk) AS CHAR) AS cursor_max_pk FROM urt_video`,keyword?{operation:'keyword-video-cursor'}:undefined))[0]?.cursor_max_pk;
             try{
                 // Already-returned rows may have been deleted before MAX(pk).
                 const ceiling=rows.reduce((max,row)=>{const pk=cursorPk(row.pk);return BigInt(pk)>BigInt(max)?pk:max;},cursorPk(maxPk??last.pk));

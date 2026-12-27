@@ -17,7 +17,7 @@ export async function enrichKeywordEvidence(reader:Reader,videos:VideoRow[],vers
  JOIN urt_video v ON v.pk=m.source_pk AND BINARY v.videoId=BINARY e.video_id
  WHERE e.vocabulary_version=${version} AND e.rule_version=${rule} AND m.rule_version=${rule} AND e.video_id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND ${keywordIdentityPredicate(identities)}
  AND BINARY m.source_text_sha256=BINARY ${videoTextDigest()}
- ) keyword_snippets WHERE evidence_rank<=3 LIMIT 151`);
+ ) keyword_snippets WHERE evidence_rank<=3 LIMIT 151`,{operation:'keyword-video-snippets'});
  const grouped=boundedKeywordEvidence(rows,new Set(ids));
  for(const video of selected)video.keywordEvidence=grouped.get(video.id)??[];
  }catch(error){if(!(error instanceof DataSourceUnavailable))throw error;}

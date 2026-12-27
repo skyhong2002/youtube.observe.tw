@@ -60,7 +60,7 @@ export function createReader(databaseUrl: string | undefined, limits = { acquire
         multipleStatements: false });
     const dialect = new MySqlDialect();
     let pending = 0;
-    const observation = readerPoolObservation();
+    const observation = readerPoolObservation(undefined, connectionLimit);
     async function acquire(operation: ReaderOperation) {
         if (pending >= 24) throw new DataSourceUnavailable(undefined, 'pool-admission');
         pending++;

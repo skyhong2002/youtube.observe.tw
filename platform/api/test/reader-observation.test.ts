@@ -66,6 +66,21 @@ describe('fixed reader operations and lease observations',()=>{
   const record=JSON.parse(write.mock.calls[1]![0]);expect(record.operation).toBe('other');expect(record.suppressed).toBe(READER_OPERATIONS.length*5);expect(Object.keys(record.suppressedOperations)).toHaveLength(READER_OPERATIONS.length);
   expect(record.pool.activeOperations).toEqual([{operation:'other',count:1,oldestMs:2}]);expect(JSON.stringify(write.mock.calls)).not.toContain('secret');
  });
+ it('reports the configured pool size and fixed label on a failed query',async()=>{
+  const output=logs();
+  const connection={execute:vi.fn().mockRejectedValue({errno:1969,message:'private error'}),destroy:vi.fn()};
+  mocks.createPool.mockReturnValue({getConnection:vi.fn().mockResolvedValue(connection),end:vi.fn()});
+  const reader=createReader('mysql://fixture',undefined,{connectionLimit:1});
+  try{
+   await expect(reader.rows(sql`SELECT ${'private parameter'}`,{operation:'keyword-video-coverage'}))
+    .rejects.toMatchObject({category:'statement-deadline'});
+   expect(mocks.createPool).toHaveBeenCalledWith(expect.objectContaining({connectionLimit:1,queueLimit:24}));
+   expect(output[0]).toMatchObject({operation:'keyword-video-coverage',pool:{connectionLimit:1,queueLimit:24,
+    activeOperations:[{operation:'keyword-video-coverage',count:1}]}});
+   expect(JSON.stringify(output)).not.toMatch(/fixture|private|SELECT/);
+   expect(connection.execute).toHaveBeenCalledWith({sql:'SET STATEMENT max_statement_time=5 FOR SELECT ?',timeout:6000},['private parameter']);
+  }finally{await reader.close();}
+ });
  it('does not let a failed diagnostic sink replace the driver failure',async()=>{
   vi.spyOn(process.stderr,'write').mockImplementation(()=>{throw new Error('sink');});
   const c={execute:vi.fn().mockRejectedValue({errno:1969}),destroy:vi.fn(),release:vi.fn()};mocks.createPool.mockReturnValue({getConnection:vi.fn().mockResolvedValue(c),end:vi.fn()});
