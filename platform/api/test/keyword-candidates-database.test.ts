@@ -67,13 +67,23 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   expect((await service.videos({keyword:term,min:'101'})).rows.map(r=>r.id)).toEqual([ids[2]]);
   expect((await service.videos({keyword:'交通 '})).rows).toEqual([]);
  });
- it('EXPLAIN uses the term range index and video identity ref lookup instead of the publication index scan',async()=>{
+ it('resumes across equal publication times and keeps the exact total on an overshot offset',async()=>{
+  const service=reports(reader,clock);
+  const first=await service.videos({keyword:term,limit:'2'});
+  expect(first.rows.map(r=>r.id)).toEqual([ids[6],ids[1]]);expect(first.nextCursor).toEqual(expect.any(String));
+  const second=await service.videos({keyword:term,limit:'2',cursor:first.nextCursor});
+  expect(second.rows.map(r=>r.id)).toEqual([ids[0],ids[2]]);
+  expect(second).toMatchObject({hasNext:false,nextCursor:null,total:4,totalStatus:'exact'});
+  expect(await service.videos({keyword:term,offset:'4'})).toMatchObject({rows:[],total:4,hasNext:false,totalStatus:'exact'});
+ });
+ it('EXPLAIN uses the term range index and match and video PK lookups instead of the publication index scan',async()=>{
   const relevant=queries.filter(q=>q.sql.includes('keyword_candidates')&&q.params.includes(term)).slice(0,3);
   expect(relevant).toHaveLength(3);
   for(const query of relevant){
    const[plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(query.sql),query.params);
    const candidate=plan.find(row=>row.table==='e'&&row.key==='version_term');expect(candidate,JSON.stringify(plan)).toBeDefined();expect(['ref','range']).toContain(candidate!.type);
-   const video=plan.find(row=>row.table==='v'&&row.key==='videoId');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
+   const match=plan.find(row=>row.table==='m'&&row.key==='PRIMARY');expect(match?.type).toBe('eq_ref');
+   const video=plan.find(row=>row.table==='v'&&row.id==match!.id&&row.key==='PRIMARY');expect(video,JSON.stringify(plan)).toBeDefined();expect(video!.key).toBe('PRIMARY');expect(['ref','eq_ref']).toContain(video!.type);expect(Number(video!.rows)).toBeLessThanOrEqual(1);
    const newer=plan.find(row=>row.table==='newer');expect(newer,JSON.stringify(plan)).toBeDefined();expect(newer!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(newer!.type);
   }
  });
@@ -82,6 +92,47 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   try{const result=await service.videos({keyword:term,from:'2020-01-01'});expect(observedDeadline).toBe(true);expect(result.total).toBe(4);expect(result.rows).toHaveLength(4);expect(result.evidenceCoverage).toMatchObject({coverageStatus:'unavailable',sourceVideos:null,freshVideos:null,staleVideos:null,unprocessedVideos:null});}
   finally{coverageTimeout=false;}
   expect((await service.videos({keyword:term,from:'2020-01-01'})).evidenceCoverage?.coverageStatus).toBe('available');
+ });
+ it('rejects an evidence rule mismatch and a marker pointing at a different video, even with a matching digest',async()=>{
+  await db.beginTransaction();
+  try{
+   await db.query(replace("UPDATE ts_video_tag_evidence SET rule_version='wrong' WHERE video_id=?"),[ids[0]]);
+   await db.query(replace("UPDATE ts_video_tag_matches SET source_pk=3,source_text_sha256=? WHERE video_id=?"),[sourceTextFingerprint(term+'標題','原文'),ids[1]]);
+   const result=await reports(reader,clock).videos({keyword:term});
+   expect(result.rows.map(r=>r.id)).toEqual([ids[6],ids[2]]);expect(result.total).toBe(2);
+   expect((await reports(reader,clock).videos({keyword:term,offset:'100'}))).toMatchObject({rows:[],total:2});
+  }finally{await db.rollback();}
+ });
+ it('bounds the recent scan, verifies tied rows and falls back when older evidence is buried',async()=>{
+  await db.beginTransaction();
+  try{
+   await db.query(replace("INSERT INTO ts_video_tag_matches(video_id,vocabulary_version,source_pk,source_text_sha256,rule_version,evidence_count) SELECT videoId,'candidate-v1',pk,?,'exact-text-v1',1 FROM urt_video WHERE pk>=100"),[sourceTextFingerprint('unrelated','')]);
+   await db.query(replace("INSERT INTO ts_video_tag_evidence(video_id,vocabulary_version,term_key,term,source,field_name,start_offset,end_offset,matched_text,snippet,snippet_start,rule_version) SELECT videoId,'candidate-v1',?,?,'https://tag.observe.tw','title',0,2,?,?,0,'exact-text-v1' FROM urt_video WHERE pk>=100"),[key,term,term,term]);
+   await db.query(replace("UPDATE urt_video SET description='changed' WHERE pk=12099"));
+   await db.query(replace('UPDATE ts_video_tag_matches SET source_pk=12097 WHERE source_pk=12098'));
+   const start=queries.length;
+   const first=await reports(reader,clock).videos({keyword:term,limit:'2'});
+   expect(first.rows.map(r=>r.id)).toEqual(['Noise011997','Noise011996']);
+   expect(first).toMatchObject({hasNext:true,total:null,totalStatus:'not-computed'});
+   const recent=queries.slice(start).find(q=>q.sql.includes('recent_keys'))!;
+   const [plan]=await db.query<RowDataPacket[]>('EXPLAIN '+replace(recent.sql),recent.params);
+   const chronological=plan.find(r=>r.key==='publishedAt');
+   expect(chronological?.type,JSON.stringify(plan)).toBe('index');
+   // EXPLAIN can estimate the size of the entire index despite LIMIT.
+   // Measure backward index steps on this connection for the page itself.
+   const steps=async()=>Number((await db.query<RowDataPacket[]>("SHOW SESSION STATUS LIKE 'Handler_read_prev'"))[0][0]!.Value);
+   const before=await steps();
+   await db.query(replace(recent.sql),recent.params);
+   const scanned=await steps()-before;
+   expect(scanned).toBeGreaterThan(0);expect(scanned).toBeLessThanOrEqual(8192);
+   expect(chronological!.Extra??'').not.toContain('filesort');
+   expect(queries.slice(start).some(q=>q.sql.includes('keyword_candidates'))).toBe(false);
+   // Keep the probe wide but leave no valid markers among the newest rows.
+   await db.query(replace("UPDATE ts_video_tag_matches SET rule_version='old' WHERE source_pk>=100"));
+   const buried=await reports(reader,clock).videos({keyword:term,limit:'2'});
+   expect(buried.rows.map(r=>r.id)).toEqual([ids[6],ids[1]]);
+   expect(buried).toMatchObject({hasNext:true,total:4,totalStatus:'exact'});
+  }finally{await db.rollback();}
  });
  it('does not resurrect an old duplicate whose marker is still fresh for the older source PK',async()=>{
   await db.query(replace('ALTER TABLE urt_video DROP INDEX videoId, ADD INDEX videoId(videoId)'));

@@ -6,7 +6,6 @@ import {maintainedKeywordIdentities} from './keyword-alias.js';
 import {enrichKeywordEvidence} from './keyword-evidence.js';
 import {keywordCandidateSource, keywordIdentityPredicate, latestKeywordVideo} from './keyword-candidates.js';
 import {keywordVideoCache} from './keyword-video-cache.js';
-import {createHash} from 'node:crypto';
 import {cursorPk,cursorTimestamp,decodeVideoCursor,encodeVideoCursor,videoFilterDigest} from '../public-api/cursor.js';
 import {eventReport} from './event-report.js';
 import {VIDEO_LIST_MAX} from '../../../shared/video-listing.js';
@@ -121,7 +120,6 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const fresh = sql `m.rule_version=${rule} AND m.source_pk=v.pk AND BINARY m.source_text_sha256=BINARY ${videoTextDigest()}`;
         // utf8mb4_bin still uses PAD SPACE equality; an upstream label with a
         // trailing space must not match another exact vocabulary identity.
-        const keywordKey=keyword?createHash('sha256').update('https://tag.observe.tw\0'+keyword).digest('hex'):null;
         let identities=keyword&&version?await maintainedKeywordIdentities(reader,version,keyword):[];
         if(qualifiedEvidence){
             if(!rankingPools)throw new DataSourceUnavailable();
@@ -129,8 +127,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const adminExcluded=await rankingDisplayExclusions(reader);
             identities=identities.filter(identity=>qualified.has(identity.term)&&!tagDisplayExclusion(identity.term)&&!adminExcluded.has(identity.key));
         }
-        const evidence = sql `EXISTS(SELECT 1 FROM ts_video_tag_evidence e WHERE e.video_id=m.video_id AND BINARY e.video_id=BINARY m.video_id AND e.vocabulary_version=${version} AND e.rule_version=${rule} AND ${keywordIdentityPredicate(identities)})`;
-        const where = sql `${scope} ${keyword ? sql `AND EXISTS(SELECT 1 FROM ts_video_tag_matches m WHERE m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version} AND ${fresh} AND ${evidence}) AND ${latestKeywordVideo()}` : sql ``}`;
+        // The candidate IDs already prove exact term, rule and vocabulary membership.
+        // Match rows are unique per video and vocabulary. Keep the source PK, digest
+        // and latest-video checks, without a second evidence lookup per candidate.
+        const where = sql `${scope} ${keyword ? sql `AND ${fresh} AND ${latestKeywordVideo()}` : sql ``}`;
         // Keep the index boundary and membership queries unchanged. Only a text
         // search needs description context. LOCATE uses the raw needle (not the
         // escaped LIKE pattern). The UI verifies the literal text before marking it.
@@ -139,7 +139,41 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             ELSE '' END AS description` : sql``;
         const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
-        const source=keyword ? keywordCandidateSource(version!, keywordKey!, keyword,identities) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
+        const source=keyword ? keywordCandidateSource(version!,identities,rule) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
+        const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
+        let prefixPage:{rows:Row[];hasNext:true;total:null;totalStatus:'not-computed'}|undefined;
+        // A bounded covering-index probe only chooses the plan. Repeated
+        // evidence is not a count of videos. Rare terms keep the exact path.
+        if(keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
+           channelId===null && !ids.length && !exactWindow && !from && !to &&
+           hours===null && min===null && dayFrom===null && offset+limit<=512 && identities.length &&
+           (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
+               WHERE vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})
+               LIMIT 1 OFFSET 8192`)).length){
+            // The newest PKs in exactly the requested order form a prefix
+            // of the whole archive. Resolve all membership predicates in the
+            // same statement before the real offset. An older row cannot
+            // precede any verified survivor, even for equal timestamps.
+            const rows=await reader.rows(sql`SELECT ${fields} FROM (
+                SELECT STRAIGHT_JOIN v.pk
+                FROM (SELECT pk FROM urt_video ORDER BY publishedAt DESC,pk DESC LIMIT 8192) recent_keys
+                STRAIGHT_JOIN urt_video v ON v.pk=recent_keys.pk
+                STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
+                  AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
+                  AND m.rule_version=${rule} AND m.source_pk=v.pk
+                WHERE CASE WHEN EXISTS(SELECT 1 FROM ts_video_tag_evidence e
+                    WHERE e.video_id=m.video_id AND BINARY e.video_id=BINARY m.video_id
+                      AND e.vocabulary_version=${version} AND e.rule_version=${rule}
+                      AND ${keywordIdentityPredicate(identities)})
+                  THEN (${fresh} AND ${latestKeywordVideo()}) ELSE FALSE END
+                ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
+            ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
+            LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`);
+            if(rows.length>limit){
+                prefixPage={rows:rows.slice(0,limit),hasNext:true,total:null,totalStatus:'not-computed'};
+            }
+            // Never infer a last page, empty result or total from a prefix.
+        }
         const selection=async():Promise<{rows:Row[];hasNext:boolean}>=>{
             // Keyset continuation: DESC publishedAt then pk, NULL publication last.
             // It takes the same boundary path as offset pages: on its own the
@@ -184,7 +218,6 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // unless the predicate reads n.*. MariaDB eliminates the join but then
             // scans every urt_video index entry (~1.2 s). Without it the unfiltered
             // total is still an index scan on InnoDB, so it comes from cachedArchiveTotal.
-            const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
             const countSource=keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
             const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`))[0]?.total)??0;
@@ -201,7 +234,8 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             try{return await reader.rows(sql `SELECT COUNT(*) AS sourceVideos,COALESCE(SUM(m.video_id IS NULL),0) AS unprocessedVideos,COALESCE(SUM(m.video_id IS NOT NULL AND (${fresh})),0) AS freshVideos,COALESCE(SUM(m.video_id IS NOT NULL AND NOT(${fresh})),0) AS staleVideos FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version} WHERE ${scope} AND ${latestKeywordVideo()}`);}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
-        const [selected, counted, coverageRows] = await Promise.all([selection(),count(),coverage()]);
+        // Do not launch a full count in parallel with a bounded prefix.
+        const [selected, counted, coverageRows] = await Promise.all([prefixPage??selection(),prefixPage??count(),coverage()]);
         const {rows,hasNext}=selected,{total,totalStatus}=counted;
         let nextCursor:string|null=null;
         if(column==='publishedAt'&&hasNext&&rows.length){

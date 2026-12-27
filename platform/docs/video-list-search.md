@@ -16,7 +16,22 @@ an uncounted total and uses `hasNext` plus the existing offset for previous/next
 navigation. This is an intentional modern video-list parity difference; the
 legacy compatibility API contracts are unchanged.
 
-Without text search the API continues computing exact totals. Only a temporary
+An unfiltered all-time keyword query sorted by publication time can return a
+page without counting every match. For offset pages with no cursor and
+`offset + limit <= 512`, an index probe checks for an 8,193rd evidence entry
+across the maintained keyword aliases. Several entries can belong to the
+same video. This probe only chooses the query plan.
+
+For a wide range, the API checks the newest 8,192 videos in descending
+publication time and primary key order. It verifies the exact vocabulary
+and term, rule, source key, text digest and latest video identity before
+applying the offset. Only a verified extra match proves that another page
+exists. In that case `hasNext` is true, `totalStatus` is `not-computed`,
+and both `total` and `keywordMatchedVideos` are null. Use `hasNext` to
+navigate. Rare terms, empty or inconclusive pages, cursor continuations
+and deeper offsets use the complete evidence query.
+
+Other queries without text search still compute exact totals. A temporary
 `DataSourceUnavailable` from that separate count may return a usable page with
 `total:null,totalStatus:'unavailable'`. Invalid SQL/schema/programmer errors
 propagate normally. A failed page query is always an error, never successful
@@ -25,7 +40,7 @@ be presented as a measured keyword total when `keywordMatchedVideos` is null.
 
 ## Exact page selection
 
-The first query selects up to `offset + limit + 1` matching scalar sort values
+For video lists that use a metric boundary, the first query selects up to `offset + limit + 1` matching scalar sort values
 using the existing single-column index and descending metric order. It records
 the minimum selected metric and whether NULL values occur. The payload query
 retains all matching rows at or above that metric boundary, including every
