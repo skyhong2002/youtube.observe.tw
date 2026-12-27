@@ -152,7 +152,10 @@ export function buildApp(options: AppOptions = {}) {
                 if((record.streams as {record?:unknown}[]).some(s=>s.record===undefined)){markPublicV1Partial(reply);m.warnings.push('本站收錄資料暫時無法取得，未核對不代表未收錄。');}
             }
             if(m.coverage.coverageStatus==='unavailable'){markPublicV1Partial(reply);m.warnings.push('比對涵蓋統計暫時無法取得；影片仍依有效比對證據顯示，未取得的統計不代表零。');}
-            if(m.coverage.coverageStatus==='not-calculated')m.warnings.push('全歷史查詢不計算全站比對涵蓋統計；影片與符合筆數依有效比對證據提供，可指定日期範圍查看涵蓋統計。');
+            if(m.coverage.coverageStatus==='not-calculated')m.warnings.push(record.totalStatus==='not-computed'
+                ? '全歷史查詢未計算符合總數與全站比對涵蓋統計。請依 hasNext 判斷是否還有下一頁。'
+                : record.totalStatus==='unavailable' ? '符合總數暫時無法取得。全歷史查詢未計算全站比對涵蓋統計。請依 hasNext 判斷是否還有下一頁。'
+                : '全歷史查詢不計算全站比對涵蓋統計；影片與符合筆數依有效比對證據提供，可指定日期範圍查看涵蓋統計。');
             if(channel)m.coverage={...m.coverage,...channelIdentityCoverage(channel)};
             if (path === '/vocabulary' || path === '/keywords') {
                 m.updatedAt = text(record.publishedAt) || null;

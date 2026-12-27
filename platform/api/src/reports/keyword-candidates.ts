@@ -6,11 +6,12 @@ export function keywordIdentityPredicate(identities:KeywordIdentity[]){return id
 /** Start at the maintained term's indexed evidence range, not the full video
  * publication index. DISTINCT materializes one ID per video across field/offset
  * occurrences; it is intentionally not LIMITed, which would lose older matches.
- * Convert the small candidate side to the legacy index's charset/collation. The
- * indexed v.videoId stays bare, with a second byte-exact equality for identity. */
-export function keywordCandidateSource(version:string,termKey:string,term:string,identities?:KeywordIdentity[]){
-    return sql`FROM (SELECT DISTINCT e.video_id FROM ts_video_tag_evidence e WHERE e.vocabulary_version=${version} AND ${identities?keywordIdentityPredicate(identities):sql`e.term_key=${termKey} AND BINARY e.term=BINARY ${term}`}) keyword_candidates
-        STRAIGHT_JOIN urt_video v ON v.videoId=CONVERT(keyword_candidates.video_id USING utf8mb4) COLLATE utf8mb4_bin AND BINARY v.videoId=BINARY keyword_candidates.video_id
+ * Join through the unique (video_id, vocabulary_version) match and its
+ * source PK. Check the exact bytes on both sides of each lookup. */
+export function keywordCandidateSource(version:string,identities:KeywordIdentity[],rule:string){
+    return sql`FROM (SELECT DISTINCT e.video_id FROM ts_video_tag_evidence e WHERE e.vocabulary_version=${version} AND e.rule_version=${rule} AND ${keywordIdentityPredicate(identities)}) keyword_candidates
+        STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=keyword_candidates.video_id AND BINARY m.video_id=BINARY keyword_candidates.video_id AND m.vocabulary_version=${version}
+        STRAIGHT_JOIN urt_video v ON v.pk=m.source_pk AND BINARY v.videoId=BINARY m.video_id
         LEFT JOIN urt_count n ON n.u_id=v.u_id`;
 }
 /** A match marker for an older duplicate must never resurrect an obsolete video. */
