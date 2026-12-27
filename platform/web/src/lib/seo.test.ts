@@ -116,3 +116,11 @@ test('robots names the sitemap and keeps private and search URLs out',()=>{
  for(const path of ['/my','/admin','/manage','/ops','/login','/auth','/boards','/feeds/u/','/search','/*?q=','/*&q='])assert.ok(rule.disallow.includes(path),path);
  assert.ok(!rule.disallow.some(path=>path.startsWith('/observe')),'opt-out stays crawlable so its noindex is seen');
 });
+
+test('canonical report previews explain the comparisons on the page',()=>{
+ for(const [path,metric] of [['/channels','近七日觀看增量'],['/live/current','觀測日峰值']] as const){
+  const {route:r,segments}=route(path);
+  assert.ok(reportMetadata(r,segments).description?.includes(metric));
+ }
+ assert.match(homeMetadata().description??'',/頻道分類/);
+});

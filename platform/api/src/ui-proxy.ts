@@ -1,4 +1,5 @@
 import proxy from '@fastify/http-proxy';
+import {robotsText} from '../../shared/robots.js';
 import type { FastifyInstance } from 'fastify';
 import {promisify} from 'node:util';
 import {gzip,brotliCompress,constants as zlibConstants} from 'node:zlib';
@@ -19,6 +20,12 @@ export type HtmlSecurityOptions = {assets:ReadonlyMap<string,string>;themeScript
 export async function registerUiProxy(app: FastifyInstance, options: { origin: string; htmlSecurity?:HtmlSecurityOptions;cacheDiagnostics?:ReturnType<typeof publicCacheDiagnostics> }) {
   const origin = new URL(options.origin);
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Invalid UI origin');
+  // Keep this exact route independent of Next, including during a rolling restart.
+  app.get('/robots.txt', (_request,reply) => reply
+    .type('text/plain; charset=utf-8')
+    .header('Cache-Control','public, max-age=300')
+    .header('X-Content-Type-Options','nosniff')
+    .send(robotsText));
   const slots=new HtmlRenderSlots();
   const cacheDiagnostics=options.cacheDiagnostics??publicCacheDiagnostics({emit:record=>{
     // Fixed aggregate JSON only, visible even with Fastify logger:false. Never

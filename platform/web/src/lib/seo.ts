@@ -31,7 +31,7 @@ export const filteredMetadata = (title: string, path: string, description?: stri
   ({ title, ...(description ? { description } : {}), robots: { index: false, follow: true }, alternates: { canonical: absoluteUrl(path) } });
 
 export const HOME_TITLE = `${SITE_NAME}｜YouTube 頻道、影片與直播觀測`;
-export const homeMetadata = () => pageMetadata({ title: HOME_TITLE, description: SITE_DESCRIPTION, path: '/', absoluteTitle: true });
+export const homeMetadata = () => pageMetadata({ title: HOME_TITLE, description: '從 YouTube 頻道分類的近七日觀看增量、熱門標籤和即時直播，追蹤公共議題在不同頻道的報導，並回看來源影片。', path: '/', absoluteTitle: true });
 const EVENTS_TITLE = '事件時間軸';
 export const eventsMetadata = () => pageMetadata({ title: EVENTS_TITLE, description: '由編輯審核的公共事件時間軸：跨 YouTube 影片與新聞來源比較標題、發布時間與引用依據。', path: '/events' });
 export const filteredEventsMetadata = () => filteredMetadata(EVENTS_TITLE, '/events');
@@ -116,6 +116,8 @@ export function reportTitle(route: ReportRoute, segments: string[], subject: Rep
   return route.title;
 }
 export function reportDescription(route: ReportRoute, title: string, subject: ReportSubject = null): string {
+  if (route.apiPath === 'channels') return '比較 YouTube 頻道的近七日觀看增量、近月趨勢和訂閱變化，按分類查看各頻道的影片與歷次觀測。';
+  if (route.apiPath === 'live/current') return '比較 YouTube 直播的最後觀測在線人數與觀測日峰值，查看各場直播的取樣走勢、開播時間與來源頻道。';
   // Sub-reports keep their own description; their title already carries the channel's name.
   if (subject?.kind === 'channel' && route.kind === 'channel') return clip(`${subject.title} 的 YouTube 頻道觀測：收錄影片、公開統計與歷次觀測。`, 160);
   if (subject?.kind === 'video' && subject.video.title) return clip(`${subject.video.channelTitle ? subject.video.channelTitle + '「' : '「'}${subject.video.title}」的觀看數、互動數與歷次公開觀測。`, 160);

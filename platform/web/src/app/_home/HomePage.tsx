@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {CategorySummary} from '@/components/ObservationSummary';
 import {api,type HomeData,type TopicRow} from '@/lib/api';
 import {compact,count,dateTime} from '@/lib/format';
 import {safeReportHref,reportLinkPrefetch} from '@/lib/report-contract';
@@ -72,6 +73,7 @@ export default async function HomePage(){
   <KeywordWindowProvider>
   <Masthead edition={edition} cloud={<div id="home-keyword-cloud">{keywordViews.map(view=><KeywordWindowPane key={view.window} window={view.window} region className="contents"><KeywordCloud view={view} pictures={pictures}/></KeywordWindowPane>)}</div>} caption={<section className={styles.cloudCaption} aria-labelledby="home-cloud-heading"><h2 id="home-cloud-heading">關鍵字文字雲</h2><KeywordWindowSwitch name="home-keyword-window-cloud" className=""/>{keywordViews.map(view=><KeywordWindowPane key={view.window} window={view.window}><KeywordCloudNote view={view}/></KeywordWindowPane>)}</section>}/>
   <DataNotice meta={meta}/>
+  <CategorySummary category={categories[0]}/>
   <div className={styles.columns}>
    <aside className={styles.left} aria-label="關鍵字排行與頻道動態">
     <Section title="熱門標籤" href="/keywords" label="完整排行" pending/>
