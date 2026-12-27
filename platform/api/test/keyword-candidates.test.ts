@@ -117,8 +117,9 @@ it('probes all maintained alias keys at the offset budget and verifies the term 
 });
 it('limits the prefix to unfiltered publishedAt pages within the offset budget',async()=>{
  for(const filter of [{column:'viewCount'},{from:'2026-10-01'},{to:'2026-10-01'},{days:'1'},{hours:'1'},{min:'0'},{q:'test'},{not:'1'},{tagid:'1'},{or:'1'},{channelId:'1'},{channelIds:'1,2'},{since:'2020-01-01T00:00:00.000Z',until:'2020-01-02T00:00:00.000Z'},{offset:'463'}]){
-  const f=fixture({empty:true});await reports(f.reader).videos({keyword:'rare',...filter});
-  expect(f.queries.some(q=>q.sql.includes('AS wide_keyword')),JSON.stringify(filter)).toBe(false);
+  const f=fixture({empty:true,recent:[]});await reports(f.reader).videos({keyword:'rare',...filter});
+  expect(f.queries.some(q=>q.sql.includes('recent_keys')),JSON.stringify(filter)).toBe(false);
+  expect(f.queries.some(q=>q.sql.includes('AS wide_keyword')),JSON.stringify(filter)).toBe('days' in filter);
  }
  const f=fixture({empty:true});await reports(f.reader).videos({keyword:'rare'},'taxonomy');
  expect(f.queries.some(q=>q.sql.includes('AS wide_keyword'))).toBe(false);

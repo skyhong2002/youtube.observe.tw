@@ -134,6 +134,30 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
    expect(buried).toMatchObject({hasNext:true,total:4,totalStatus:'exact'});
   }finally{await db.rollback();}
  });
+ it('reads the full short window for dense terms, retaining deep pages, exact totals and coverage',async()=>{
+  const before=queries.length;
+  const rare=await reports(reader,clock).videos({keyword:term,days:'7'});
+  expect(rare).toMatchObject({total:3,evidenceCoverage:{sourceVideos:12006,unprocessedVideos:12000}});
+  expect(queries.slice(before).some(q=>q.sql.includes('keyword_candidates'))).toBe(true);
+  await db.beginTransaction();
+  try{
+   await db.query(replace("INSERT INTO ts_video_tag_matches(video_id,vocabulary_version,source_pk,source_text_sha256,rule_version,evidence_count) SELECT videoId,'candidate-v1',pk,?,'exact-text-v1',1 FROM urt_video WHERE pk>=100"),[sourceTextFingerprint('unrelated','')]);
+   await db.query(replace("INSERT INTO ts_video_tag_evidence(video_id,vocabulary_version,term_key,term,source,field_name,start_offset,end_offset,matched_text,snippet,snippet_start,rule_version) SELECT videoId,'candidate-v1',?,?,'https://tag.observe.tw','title',0,2,?,?,0,'exact-text-v1' FROM urt_video WHERE pk>=100"),[key,term,term,term]);
+   const start=queries.length,service=reports(reader,clock);
+   const deep=await service.videos({keyword:term,days:'7',offset:'12000',limit:'2'});
+   expect(deep.rows.map(v=>v.id)).toEqual([ids[6],ids[1]]);
+   expect(deep).toMatchObject({total:12003,totalStatus:'exact',hasNext:true,evidenceCoverage:{
+    sourceVideos:12006,freshVideos:12004,staleVideos:2,unprocessedVideos:0,keywordMatchedVideos:12003}});
+   const last=await service.videos({keyword:term,days:'7',limit:'2',cursor:deep.nextCursor});
+   expect(last.rows.map(v=>v.id)).toEqual([ids[0]]);
+   expect(last).toMatchObject({total:12003,hasNext:false});
+   const day=await service.videos({keyword:term,from:'2026-10-11',to:'2026-10-11',offset:'3'});
+   expect(day).toMatchObject({total:3,hasNext:false,rows:[],evidenceCoverage:{sourceVideos:6,freshVideos:4,staleVideos:2}});
+   const reads=queries.slice(start);
+   expect(reads.some(q=>q.sql.includes('keyword_candidates')||q.sql.includes('recent_keys'))).toBe(false);
+   expect(reads.filter(q=>q.sql.includes('AS sourceVideos')).every(q=>q.sql.split('SHA2(').length===2)).toBe(true);
+  }finally{await db.rollback();}
+ });
  it('does not resurrect an old duplicate whose marker is still fresh for the older source PK',async()=>{
   await db.query(replace('ALTER TABLE urt_video DROP INDEX videoId, ADD INDEX videoId(videoId)'));
   await db.query(replace('INSERT INTO urt_video(ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount) SELECT ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount FROM urt_video WHERE pk=1'));
