@@ -54,3 +54,22 @@ test('uncollected current live shows YouTube identity separately from collection
  const out=html({...empty,youtube:{videoId:'abcdefghijk',title:'Current live',channelId:'UCabcdefghijklmnopqrstuv',channelTitle:'New owner',broadcast:'live'}});
  assert.match(out,/正在直播/);assert.match(out,/尚未收錄/);assert.match(out,/New owner/);assert.match(out,/尚未連結本站頻道/);assert.match(out,/www.youtube.com\/channel\/UCabcdefghijklmnopqrstuv/);assert.doesNotMatch(out,/href="\/channels\//);
 });
+
+test('new owners show public channel counts before collection, preserving approximations, zero and missing data',()=>{
+ const channelId='UCabcdefghijklmnopqrstuv';
+ const preview={channelId,title:'Owner',videos:{value:1700,approximate:true},subscribers:{value:91900,approximate:true}};
+ const youtube={channelId,videoId:'abcdefghijk',title:'Video',channelTitle:'Owner',broadcast:'video' as const,subscribers:{value:91900,approximate:true}};
+ const out=html({...empty,source:channelId,videoId:null,youtubeChannel:preview});
+ assert.match(out,/影片數.*約 1,700/);assert.match(out,/訂閱數.*約 91,900/);assert.match(out,/YouTube 公開資料/);assert.match(out,/尚未連結本站頻道/);
+ const direct=html({...empty,source:'@owner',videoId:null,youtubeChannel:{...preview,videos:{value:0,approximate:false},subscribers:null}});
+ assert.match(direct,/Owner/);assert.match(direct,/影片數.*<strong>0<\/strong>/);assert.doesNotMatch(direct,/訂閱數/);assert.doesNotMatch(direct,/目前無法從 YouTube|直播追蹤/);
+ const watch=html({...empty,youtube});
+ assert.doesNotMatch(watch,/影片數|暫無資料/);assert.match(watch,/訂閱數.*約 91,900/);
+ assert.doesNotMatch(html({...empty,youtube:{...youtube,subscribers:null}}),/影片數|訂閱數|YouTube 公開資料/);
+});
+test('known owners display the already fetched directory numbers and Taipei observation time',()=>{
+ const channel={channelId:42,youtubeChannelId:'UCabcdefghijklmnopqrstuv',title:'Owner',tags:[],archived:false};
+ const out=render(createElement(ContentStatus,{lookup:{...empty,channel},onEdit:()=>{},stored:{videos:32,subscribers:12345,statsAt:empty.generatedAt}}));
+ assert.match(out,/影片數.*32/);assert.match(out,/訂閱數.*12,345/);assert.match(out,/本站紀錄 · 2026-11-15 08:00/);
+ assert.doesNotMatch(out,/YouTube 公開資料/);
+});

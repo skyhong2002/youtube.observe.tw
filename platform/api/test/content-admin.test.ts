@@ -52,3 +52,34 @@ it('resolves a new live owner without creating ingestion records or claiming col
  expect(result).toMatchObject({youtube:{broadcast:'live',channelId},channel:{channelId:7},video:null,live:null});
  expect(f.queries.at(-1)?.params).toEqual([channelId,channelId]);expect(f.queries.every(q=>q.sql.startsWith('SELECT'))).toBe(true);
 });
+
+it('uses at most one public page per preview, even for an untracked owner or a failed watch lookup',async()=>{
+ const calls:string[]=[];
+ const subscribers={value:91900,approximate:true};
+ const resolveChannel=async(source:string)=>{calls.push(source);return {channelId,title:'Owner',videos:{value:27,approximate:false},subscribers};};
+ const watch=async(videoId:string)=>{calls.push(videoId);return {videoId,title:'Video',channelId,channelTitle:'Owner',broadcast:'video' as const,subscribers};};
+ const query={source:`https://youtu.be/${id}`};
+ const unknown=fixture({});
+ const result=await lookupContent(unknown.reader,query,now,watch,resolveChannel);
+ expect(result).toMatchObject({channel:null,video:null,live:null,matches:[],youtube:{channelId,subscribers}});
+ expect(result.youtubeChannel).toBeUndefined();
+ expect(calls.splice(0)).toEqual([id]);
+ await lookupContent(unknown.reader,query,now,async videoId=>{calls.push(videoId);return null;},resolveChannel);
+ expect(calls.splice(0)).toEqual([id]);
+ const direct=await lookupContent(unknown.reader,{source:channelId},now,watch,resolveChannel);
+ expect(direct.youtubeChannel).toMatchObject({channelId,videos:{value:27},subscribers});
+ expect(calls.splice(0)).toEqual([channelId]);
+ expect(unknown.queries.every(q=>q.sql.startsWith('SELECT'))).toBe(true);
+ const known=fixture({'FROM urt_channel c':[{u_id:7,youtube_id:channelId}]});
+ expect((await lookupContent(known.reader,query,now,watch,resolveChannel)).channel?.channelId).toBe(7);
+ expect(calls.splice(0)).toEqual([id]);
+ await lookupContent(known.reader,{source:channelId},now,watch,resolveChannel);
+ await lookupContent(fixture({'FROM urt_channel c':[{u_id:1},{u_id:2}]}).reader,{source:'@duplicate'},now,watch,resolveChannel);
+ expect(calls).toEqual([]);
+});
+it('checks an unknown handle against the resolved channel ID before offering to add it',async()=>{
+ const f=fixture({'WHERE c.youtube_id=':[{u_id:12,youtube_id:channelId,title:'Owner',flag_del:1}]});
+ const result=await lookupContent(f.reader,{source:'@owner'},now,undefined,async()=>({channelId,title:'Owner',videos:null,subscribers:null}));
+ expect(result.channel).toMatchObject({channelId:12,archived:true});
+ expect(f.queries.at(-1)?.params).toEqual([channelId,channelId]);
+});

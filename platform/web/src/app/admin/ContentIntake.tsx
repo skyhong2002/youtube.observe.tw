@@ -3,8 +3,9 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {TagPicker} from './TagPicker';
 import {parseChannelSource,sourceVideoId,type ChannelAdminPayload} from '../../../../shared/channel-admin';
-import type {ContentLookup} from '../../../../shared/content-admin';
+import type {ContentLookup,YoutubePublicCount} from '../../../../shared/content-admin';
 import type {DirectoryChannel} from '../../../../shared/manage-contracts';
+import {count,dateTime} from '@/lib/format';
 import {addParam} from '@/lib/channel-bookmarklet';
 import {accountMessage} from '@/lib/account-client';
 import {readChannelAdmin,submitChannelRequest} from '@/lib/channel-admin-client';
@@ -19,9 +20,28 @@ type Tag=ChannelTagOption;
 const quiet='text-sm '+muted;
 const alert='mb-0 '+danger;
 
+type StoredStats=Pick<DirectoryChannel,'videos'|'subscribers'|'statsAt'>;
+function publicNumber(metric:YoutubePublicCount|null|undefined){
+ return metric?(metric.approximate?'約 ':'')+count(metric.value):null;
+}
+function ChannelStats({lookup,stored}:{lookup:ContentLookup;stored?:StoredStats}){
+ const preview=lookup.youtube??lookup.youtubeChannel;
+ const videos=stored?(stored.videos==null?null:count(stored.videos)):publicNumber(preview?.videos);
+ const subscribers=stored?(stored.subscribers==null?null:count(stored.subscribers)):publicNumber(preview?.subscribers);
+ if(videos===null&&subscribers===null)return null;
+ const source=stored?'本站紀錄'+(stored.statsAt?' · '+dateTime(stored.statsAt):''):'YouTube 公開資料';
+ return <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm tabular-nums">
+  {videos!==null&&<span className="whitespace-nowrap"><span className={muted}>影片數</span> <strong>{videos}</strong></span>}
+  {subscribers!==null&&<span className="whitespace-nowrap"><span className={muted}>訂閱數</span> <strong>{subscribers}</strong></span>}
+  <span className={'text-xs '+muted}>{source}</span>
+ </div>;
+}
+
 /** Shows stored source observations; report links can lag behind the source writer. */
-export function ContentStatus({lookup,onEdit,showTagAction=true,channelAvatar}:{lookup:ContentLookup;onEdit:(id:number)=>void;showTagAction?:boolean;channelAvatar?:AvatarAsset|null}){
- const {video,live,channel,youtube}=lookup;
+export function ContentStatus({lookup,onEdit,showTagAction=true,channelAvatar,stored}:{lookup:ContentLookup;onEdit:(id:number)=>void;showTagAction?:boolean;channelAvatar?:AvatarAsset|null;stored?:StoredStats}){
+ const {video,live,channel,youtube,youtubeChannel}=lookup;
+ const ownerId=youtube?.channelId??youtubeChannel?.channelId;
+ const ownerTitle=youtube?.channelTitle??youtubeChannel?.title;
  const kind=youtube?.broadcast==='live'?'正在直播':youtube?.broadcast==='upcoming'?'直播預告':youtube?.broadcast==='ended'?'直播回放':youtube?.broadcast==='video'?'影片':live?'直播':'影片／直播';
  return <div className="grid gap-3" aria-label="收錄狀態">
   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">本站收錄狀態</h3><span className={'text-xs '+muted}>依目前資料庫紀錄</span></div>
@@ -35,10 +55,15 @@ export function ContentStatus({lookup,onEdit,showTagAction=true,channelAvatar}:{
    </>}
    <div className="flex items-start gap-3">
     {channel&&<ChannelAvatar avatar={channelAvatar} title={channel.title} size={48}/>}
-    <div className="grid min-w-0 gap-1"><span className={quiet}>所屬頻道 · <strong className="text-zinc-900 dark:text-zinc-100">{channel?(channel.archived?'已封存':'已納入頻道'):youtube?'尚未連結本站頻道':'尚無可確認的收錄紀錄'}</strong></span>{channel&&<><Link className="break-words text-sm text-brand-700 underline dark:text-brand-400" href={`/channels/${channel.channelId}`}>{channel.title} ↗</Link>{showTagAction&&<button type="button" className="min-h-8 w-fit text-sm underline" onClick={()=>onEdit(channel.channelId)}>增減頻道標籤</button>}</>}{!channel&&youtube&&<a className="text-sm text-brand-700 underline dark:text-brand-400" href={`https://www.youtube.com/channel/${youtube.channelId}`} target="_blank" rel="noopener noreferrer">{youtube.channelTitle} ↗</a>}</div>
+    <div className="grid min-w-0 gap-1">
+     <span className={quiet}>所屬頻道 · <strong className="text-zinc-900 dark:text-zinc-100">{channel?(channel.archived?'已封存':'已納入頻道'):ownerId?'尚未連結本站頻道':'尚無可確認的收錄紀錄'}</strong></span>
+     {channel?<Link className="break-words text-sm text-brand-700 underline dark:text-brand-400" href={`/channels/${channel.channelId}`}>{channel.title} ↗</Link>:ownerId&&<a className="break-words text-sm text-brand-700 underline dark:text-brand-400" href={`https://www.youtube.com/channel/${ownerId}`} target="_blank" rel="noopener noreferrer">{ownerTitle} ↗</a>}
+     {(stored||(!channel&&ownerId))&&<ChannelStats lookup={lookup} stored={stored}/>}
+     {channel&&showTagAction&&<button type="button" className="min-h-8 w-fit text-sm underline" onClick={()=>onEdit(channel.channelId)}>增減頻道標籤</button>}
+    </div>
    </div>
   </div>
-  {!youtube&&!channel&&<p className={'text-xs '+muted}>目前無法從 YouTube 確認內容類型與頻道；尚未收錄不代表不是直播。送出後會由 YouTube 核對。</p>}
+  {!ownerId&&!channel&&<p className={'text-xs '+muted}>目前無法從 YouTube 確認內容類型與頻道；尚未收錄不代表不是直播。送出後會由 YouTube 核對。</p>}
   {youtube&&<p className={'text-xs '+muted}>內容類型與發布頻道來自 YouTube 即時查詢；收錄與追蹤狀態以本站資料庫為準。</p>}
   {(live||video)&&<p className={'text-xs '+muted}>來源資料已建立；影片頁、直播報表與統計可能需要等下一輪快取更新。</p>}
  </div>;
@@ -73,7 +98,7 @@ export default function ContentIntake({tags,channels,onQueued,onEdit,refreshKey,
    {text.trim()&&!source&&<p id="content-source-hint" role="alert" className={alert}>無法辨識這個網址。請使用 watch?v=、youtu.be、/live/、/shorts/、/channel/、@名稱或頻道 ID；舊式 /user/、/c/ 請改貼該頻道的影片。</p>}
    {!text.trim()&&<p id="content-source-hint" className={'mb-0 '+quiet}>貼上網址後會自動檢查是否已收錄。也可以從 YouTube 點管理書籤直接帶入。</p>}
    {loading&&<p role="status" className={quiet}>正在查詢收錄狀態…</p>}
-   {currentLookup&&<ContentStatus lookup={currentLookup} onEdit={onEdit} showTagAction={!renderChannelTags} channelAvatar={known?.channelAvatar}/>}
+   {currentLookup&&<ContentStatus lookup={currentLookup} onEdit={onEdit} showTagAction={!renderChannelTags} channelAvatar={known?.channelAvatar} stored={known}/>}
    {source&&<div className="grid gap-3">
     <div><h3 className="text-sm font-semibold">選擇要加入的內容</h3><p className={'mt-1 text-xs '+muted}>加入直播或影片時，會同時加入發布頻道，並套用你選取的頻道標籤。「只加入頻道」則不會收錄這部內容。</p></div>
     <div className="flex flex-wrap gap-2">
