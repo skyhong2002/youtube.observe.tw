@@ -24,7 +24,7 @@ function fixture(options:{coverageError?:Error;selectionError?:Error;empty?:bool
 }
 it('materializes distinct exact term evidence before indexed byte-exact video lookup without truncating candidates',()=>{
  const query=dialect.sqlToQuery(keywordCandidateSource('v1',[{key:'a'.repeat(64),term:"新聞' OR 1=1 --"}],'exact-text-v1'));
- expect(query.sql).toContain('SELECT DISTINCT e.video_id FROM ts_video_tag_evidence e WHERE e.vocabulary_version=? AND e.rule_version=? AND ((e.term_key=? AND BINARY e.term=BINARY ?))');
+ expect(query.sql).toContain('SELECT e.video_id FROM ts_video_tag_evidence e WHERE e.vocabulary_version=? AND e.rule_version=? AND ((e.term_key=? AND BINARY e.term=BINARY ?)) GROUP BY e.video_id ORDER BY NULL');
  expect(query.sql).toContain('STRAIGHT_JOIN urt_video v ON v.pk=m.source_pk AND BINARY v.videoId=BINARY m.video_id');
  expect(query.sql).toContain('BINARY m.video_id=BINARY keyword_candidates.video_id AND m.vocabulary_version=?');
  expect(query.sql).not.toContain('LIMIT');expect(query.sql).not.toContain("OR 1=1 --");expect(query.params).toEqual(['v1','exact-text-v1','a'.repeat(64),"新聞' OR 1=1 --",'v1']);
@@ -37,7 +37,7 @@ it('keeps rare keywords on the exact evidence path without scanning recent video
  expect(f.queries.some(q=>q.sql.includes('recent_keys'))).toBe(false);
  expect(f.queries.find(q=>q.sql.includes('AS wide_keyword'))?.sql).toContain('LIMIT 1 OFFSET 8192');
  for(const q of selection){
-  expect(q.sql).toContain('FROM (SELECT DISTINCT e.video_id');expect(q.sql).toContain('m.source_pk=v.pk');expect(q.sql).toContain('BINARY m.source_text_sha256=BINARY SHA2');
+  expect(q.sql).toContain('FROM (SELECT e.video_id');expect(q.sql).toContain('m.source_pk=v.pk');expect(q.sql).toContain('BINARY m.source_text_sha256=BINARY SHA2');
   expect(q.sql).toContain('AND BINARY e.term=BINARY ?');expect(q.sql).toContain('newer.pk>v.pk');expect(q.sql).toContain('BINARY newer.videoId=BINARY v.videoId');expect(q.sql).toContain('rule_version=');
  }
  expect(selection.some(q=>q.sql.includes('MIN(boundary'))).toBe(false);
@@ -81,7 +81,7 @@ it.each([false,true])('rule quality=%s resolves actual case-alias pool keys and 
  const f=fixture({quality});await reports(f.reader).videos({keyword:'Ai'});
  const queries=f.queries.filter(q=>q.sql.includes('AS keyword_page')||q.sql.startsWith('SELECT COUNT(*) AS total'));
  expect(queries).toHaveLength(2);
- for(const q of queries){expect(q.sql).toContain('SELECT DISTINCT e.video_id');expect(q.sql).toContain('STRAIGHT_JOIN urt_video v ON v.pk=m.source_pk');expect(q.params).toContain('a'.repeat(64));expect(q.params).toContain('b'.repeat(64));expect(q.params).toContain('AI');expect(q.params).toContain('ai');expect(q.params).toContain(quality?'youtube-quality-v2':'exact-text-v1');expect(q.params).not.toContain('Ai');}
+ for(const q of queries){expect(q.sql).toContain('SELECT e.video_id');expect(q.sql).toContain('STRAIGHT_JOIN urt_video v ON v.pk=m.source_pk');expect(q.params).toContain('a'.repeat(64));expect(q.params).toContain('b'.repeat(64));expect(q.params).toContain('AI');expect(q.params).toContain('ai');expect(q.params).toContain(quality?'youtube-quality-v2':'exact-text-v1');expect(q.params).not.toContain('Ai');}
 });
 
 it('requires a verified extra row before omitting the total, then resumes by cursor on the complete source',async()=>{

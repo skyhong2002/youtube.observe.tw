@@ -158,6 +158,33 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
    expect(reads.filter(q=>q.sql.includes('AS sourceVideos')).every(q=>q.sql.split('SHA2(').length===2)).toBe(true);
   }finally{await db.rollback();}
  });
+ it('uses the covering ID range only above 8192 occurrences and verifies aliases before counting',async()=>{
+  await db.beginTransaction();
+  try{
+   const aliases=['Hot','hot'].map(term=>({term,key:createHash('sha256').update('https://tag.observe.tw\0'+term).digest('hex')}));
+   await db.query(replace("UPDATE ts_vocabulary_runs SET snapshot=? WHERE id='candidate-v1'"),[JSON.stringify({terms:aliases})]);
+   const insert="INSERT INTO ts_video_tag_evidence(video_id,vocabulary_version,term_key,term,source,field_name,start_offset,end_offset,matched_text,snippet,snippet_start,rule_version) ";
+   await db.query(replace(insert+"SELECT ?,'candidate-v1',?,'Hot','https://tag.observe.tw','title',seq,seq+3,'Hot','Hot',0,'exact-text-v1' FROM seq_1_to_8192"),[ids[0],aliases[0]!.key]);
+   const query={keyword:'HOT',from:'2026-10-05',to:'2026-10-12',limit:'1'};
+   const before=queries.length;
+   expect(await reports(reader,clock).videos(query)).toMatchObject({total:1,hasNext:false,rows:[{id:ids[0]}]});
+   expect(queries.slice(before).some(q=>q.sql.includes('term_ids'))).toBe(false);
+   const add=async(i:number,term='hot',rule='exact-text-v1')=>db.query(replace(insert+"VALUES (?,'candidate-v1',?,?,'https://tag.observe.tw','title',0,3,'hot','hot',0,?)"),[ids[i],aliases[1]!.key,term,rule]);
+   await add(1);
+   const start=queries.length;
+   expect(await reports(reader,clock).videos(query)).toMatchObject({total:2,hasNext:true,rows:[{id:ids[1]}]});
+   const page=queries.slice(start).find(q=>q.sql.startsWith('SELECT v.pk'))!;
+   expect(page.sql).toContain('term_ids.video_id=BINARY v.videoId');
+   expect(page.sql).toContain('BINARY e.term=BINARY ?');
+   // Duplicate alias, stale title, wrong source PK, padded label, wrong rule.
+   await add(0);await add(2);await add(3);await add(4);await add(5,'hot ');await add(6,'hot','old');
+   const checked=await reports(reader,clock).videos({...query,offset:'1'});
+   expect(checked).toMatchObject({total:2,totalStatus:'exact',hasNext:false,rows:[{id:ids[0]}],evidenceCoverage:{sourceVideos:12006,freshVideos:4,staleVideos:2,unprocessedVideos:12000,keywordMatchedVideos:2}});
+   const history=queries.length;
+   expect(await reports(reader,clock).videos({keyword:'HOT',offset:'600'})).toMatchObject({rows:[],total:3,totalStatus:'exact'});
+   expect(queries.slice(history).find(q=>q.sql.startsWith('SELECT v.pk'))?.sql).toContain('ORDER BY m.source_pk');
+  }finally{await db.rollback();}
+ });
  it('does not resurrect an old duplicate whose marker is still fresh for the older source PK',async()=>{
   await db.query(replace('ALTER TABLE urt_video DROP INDEX videoId, ADD INDEX videoId(videoId)'));
   await db.query(replace('INSERT INTO urt_video(ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount) SELECT ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount FROM urt_video WHERE pk=1'));

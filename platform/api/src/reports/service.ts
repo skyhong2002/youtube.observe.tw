@@ -129,8 +129,9 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         }
         // For common terms a short calendar window is cheaper than reading
         // the entire evidence history. This probe chooses a plan, never a count.
+        const termRange=sql`vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})`;
         const wideKeyword=async()=>identities.length>0 && (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
-            WHERE vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})
+            WHERE ${termRange}
             LIMIT 1 OFFSET 8192`)).length>0;
         const shortWindow=(days!==null && days<=7) || (from && to && Date.parse(to)-Date.parse(from)<=7*86400000);
         const byDate=keyword && shortWindow && await wideKeyword();
@@ -153,15 +154,23 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             ELSE '' END AS description` : sql``;
         const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
-        const source=byDate ? sql`FROM urt_video v ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id`
-            : keyword ? keywordCandidateSource(version!,identities,rule) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
         const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
+        const plainHistory=!!keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
+           channelId===null && !ids.length && !exactWindow && !from && !to &&
+           hours===null && min===null && dayFrom===null;
+        // The version_term index also carries the evidence PK (including video_id).
+        // Reject unrelated videos from that narrow range before the random marker
+        // and full evidence reads. The range is only a superset: verified still
+        // checks exact bytes, rule, latest identity and the current source digest.
+        const source=byDate ? sql`FROM urt_video v
+            STRAIGHT_JOIN (SELECT DISTINCT BINARY video_id AS video_id FROM ts_video_tag_evidence WHERE ${termRange}) term_ids
+                ON term_ids.video_id=BINARY v.videoId
+            ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id`
+            : keyword ? keywordCandidateSource(version!,identities,rule,plainHistory && offset+limit>512) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
         let prefixPage:{rows:Row[];hasNext:true;total:null;totalStatus:'not-computed'}|undefined;
         // A bounded covering-index probe only chooses the plan. Repeated
         // evidence is not a count of videos. Rare terms keep the exact path.
-        if(keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
-           channelId===null && !ids.length && !exactWindow && !from && !to &&
-           hours===null && min===null && dayFrom===null && offset+limit<=512 && await wideKeyword()){
+        if(plainHistory && offset+limit<=512 && await wideKeyword()){
             // The newest PKs in exactly the requested order form a prefix
             // of the whole archive. Resolve all membership predicates in the
             // same statement before the real offset. An older row cannot
