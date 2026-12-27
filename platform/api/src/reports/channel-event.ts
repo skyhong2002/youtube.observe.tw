@@ -48,14 +48,10 @@ export async function channelSnapshot(reader:Reader,id:number,pk:number,snapshot
     };
 }
 
-/** The daily model doesn't receive the channel's tone labels. A label may be
- * reattached only to the exact cited event and titles from its published input.
- * A changed projection, uncertain run identity or changed video hides the label. */
-export async function channelEventTones(reader:Reader,id:number,record:Row,index:number,detail:ChannelEventDetail):Promise<ToneEvidence[]>{
-    if(record.data_type!=='oneday' || !detail.people.length || !detail.videos.length || detail.invalidReferences
-        || detail.videos.some(v=>!v.title) || (!detail.snapshot&&!record.tsPublished))return [];
-    const raw=object(aiItems(record.result_json)[index]);
-    if(!detail.snapshot&&!Array.isArray(raw.人物評價))return [];
+/** The published analysis run behind this exact event: its stored copy of the event and the videos it
+ * read. Null when the run's identity is uncertain or its event differs from the one shown. */
+export async function channelEventRun(reader:Reader,id:number,record:Row,index:number,detail:ChannelEventDetail):Promise<{event:Row;source:Row[]}|null>{
+    if(record.data_type!=='oneday' || !detail.videos.some(v=>v.title) || (!detail.snapshot&&!record.tsPublished))return null;
     const key={u_id:id,date_from:record.date_from,date_to:record.date_to,data_type:record.data_type,user_token:record.user_token};
     const runs=await reader.rows(sql`SELECT r.input_json,r.result_json FROM ts_ai_runs r
         JOIN urt_channel_ai c ON c.pk=r.target_pk AND c.u_id=${id} AND c.del_flag IS NULL
@@ -65,18 +61,39 @@ export async function channelEventTones(reader:Reader,id:number,record:Row,index
             AND r.business_key_sha256=${aiBusinessKey('urt_channel_ai',key)} AND OCTET_LENGTH(r.input_json)<=4194304
             ${detail.snapshot?sql`AND r.updated_at<=(SELECT created_at FROM ts_ai_runs WHERE run_id=${record.snapshot_run_id} AND workflow='ai.daily' AND status='published')`:sql``}
         LIMIT 2`);
-    if(runs.length!==1)return [];
+    if(runs.length!==1)return null;
     const plan=object(object(runs[0].input_json).plan);
-    if(plan.table!=='urt_channel_ai'||canonicalHash(object(plan.key))!==canonicalHash(key)||!Array.isArray(plan.source))return [];
-    const strip=({人物評價,...event}:Row)=>event;
-    const expected=canonicalHash(strip(raw));
-    const candidates=aiItems(runs[0].result_json).map(object).filter(e=>canonicalHash(strip(e))===expected);
-    if(candidates.length!==1 || (raw.人物評價!==undefined && canonicalHash(candidates[0])!==canonicalHash(raw)))return [];
+    if(plan.table!=='urt_channel_ai'||canonicalHash(object(plan.key))!==canonicalHash(key)||!Array.isArray(plan.source))return null;
+    const expected=canonicalHash(withoutTones(object(aiItems(record.result_json)[index])));
+    const candidates=aiItems(runs[0].result_json).map(object).filter(e=>canonicalHash(withoutTones(e))===expected);
+    return candidates.length===1?{event:candidates[0],source:plan.source.map(object)}:null;
+}
+const withoutTones=({人物評價,...event}:Row)=>event;
+
+/** Titles as the analysis read them, for videos its input lists once under this channel. */
+export function channelEventTitles(id:number,run:{source:Row[]}|null):Map<string,string>{
+    const titles=new Map<string,string>(),seen=new Set<string>();
+    for(const video of run?.source??[]){
+        const videoId=text(video.videoId),title=text(video.title).trim();
+        if(seen.has(videoId))titles.delete(videoId);
+        else if(title && Number(video.u_id)===id)titles.set(videoId,title);
+        seen.add(videoId);
+    }
+    return titles;
+}
+
+/** The daily model doesn't receive the channel's tone labels. A label may be
+ * reattached only to the exact cited event and titles from its published input.
+ * A changed projection, uncertain run identity or changed video hides the label. */
+export function channelEventTones(id:number,record:Row,index:number,detail:ChannelEventDetail,run:{event:Row;source:Row[]}|null):ToneEvidence[]{
+    if(!run || !detail.people.length || detail.invalidReferences || detail.videos.some(v=>!v.title))return [];
+    const raw=object(aiItems(record.result_json)[index]);
+    if(!detail.snapshot&&!Array.isArray(raw.人物評價))return [];
+    if(raw.人物評價!==undefined && canonicalHash(run.event)!==canonicalHash(raw))return [];
     const videos=detail.videos.map(v=>({videoId:v.videoId,title:v.title!}));
-    const original=plan.source.map(object);
     if(videos.some(v=>{
-        const matches=original.filter(o=>o.videoId===v.videoId);
+        const matches=run.source.filter(o=>o.videoId===v.videoId);
         return matches.length!==1 || Number(matches[0].u_id)!==id || matches[0].title!==v.title;
     }))return [];
-    return validatedEvidence({people:detail.people.filter(personLabel),videos},candidates[0]);
+    return validatedEvidence({people:detail.people.filter(personLabel),videos},run.event);
 }

@@ -46,7 +46,7 @@ test('report paths pick the blocks that explain them',()=>{
 test('the head keeps one line: update time and the method link; scope warnings move to the method block',()=>{
  const m=meta(['此處為 YouTube 頻道分類；共用新聞內容詞彙請見 /vocabulary。']);
  const head=renderToStaticMarkup(createElement(Heading,{title:'頻道分類',meta:m}));
- assert.match(head,/更新於 .* · 台北時間 · <a href="#method"[^>]*>本頁的資料來源與計算方式(<!-- -->)? ⓘ<\/a>/);
+ assert.match(head,/更新於 .*（台北時間）<\/span><a href="#method"[^>]*><span[^>]*>資料來源<\/span><span[^>]*>本頁的資料來源與計算方式<\/span>(<!-- -->)? ⓘ<\/a>/);
  assert.doesNotMatch(renderToStaticMarkup(createElement(Heading,{title:'無法讀取',method:false})),/#method/);
  assert.equal(renderToStaticMarkup(createElement(DataNotice,{meta:m})),'');
  assert.deepEqual(metaNotes(m),m.warnings);

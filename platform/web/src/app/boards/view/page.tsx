@@ -30,11 +30,11 @@ export default async function Board({ searchParams }: { searchParams: Promise<Se
     const search = boardSearch(board);
     return (
         <>
-            <div style={{ overflowWrap: "anywhere" }}><Heading title={name} meta={meta} /><p className="-mt-3 mb-4 text-sm text-zinc-600 dark:text-zinc-400">{description}</p></div>
+            <div style={{ overflowWrap: "anywhere" }}><Heading title={name} meta={meta} lead={`${description}；依發布時間由新到舊`} /></div>
             <DataNotice meta={meta} />
             {board.keyword && <KeywordEvidenceNotice coverage={meta.coverage} subject={board.keyword} scopeLabel="本看板範圍" compact />}
-            <p><a className="button" href={boardFeedUrl(board)}>訂閱這個看板的 RSS</a>{" "}<Link className="button" href={`/boards?${new URLSearchParams(search)}`}>收藏或調整這個看板</Link></p>
-            <VideoTable rows={data.rows} />
+            <p className="mb-4 flex flex-wrap gap-2"><a className="button" href={boardFeedUrl(board)}>訂閱這個看板的 RSS</a>{" "}<Link className="button" href={`/boards?${new URLSearchParams(search)}`}>收藏或調整這個看板</Link></p>
+            {(data.rows.length>0 || !data.offset) && <VideoTable rows={data.rows} query={board.query} responsive />}
             <Pagination collection={data} search={search} path="/boards/view" />
             <p style={{ marginTop: 20 }}><Link className="button" href="/boards">管理我的看板</Link></p>
             <ReportMethod path="/boards/view" meta={meta}><BoardsMethod />{board.keyword && <KeywordMethod />}</ReportMethod>

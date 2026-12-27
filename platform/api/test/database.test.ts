@@ -33,6 +33,18 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
         const onlyDate = await app.inject('/api/v1/videos?channelId=990001&to=2026-10-10'); expect(onlyDate.statusCode).toBe(200); expect(onlyDate.json().data.total).toBe(0);
         for (const query of ['column=invalid','hours=0','hours=8761','min=-1','channelId=abc','from=2026-10-11&to=2026-10-10']) expect((await app.inject('/api/v1/videos?'+query)).statusCode).toBe(400);
     });
+    it('live reports count the categories its short list leaves out instead of implying there are none', async () => {
+        for (const path of ['live/days?date=2026-10-11', 'live/periods?from=2026-10-10&to=2026-10-11', 'live/continuous?hours=1', 'live/current']) {
+            const r = await app.inject('/api/v1/' + path); expect(r.statusCode, r.body).toBe(200);
+            const rows = r.json().data.rows; expect(rows.length, path).toBeGreaterThan(0);
+            // The fixture channel is in one category, which is not on the short list; the existing field keeps its value.
+            for (const row of rows) { expect(row.otherTags, path).toBe(1); expect(row.tags.length, path).toBe(0); }
+        }
+        // Neither has rows in the fixture; their count is covered by the reports' own database tests.
+        for (const path of ['live/channels?from=2026-10-10&to=2026-10-11', 'tags/990001/live/videos?date=2026-10-11'])
+            expect((await app.inject('/api/v1/' + path)).statusCode, path).toBe(200);
+    });
+    it('live walls look up their streams once and mark the ones this site has not collected', async () => { const r = await app.inject('/api/v1/live/walls/china'); expect(r.statusCode, r.body).toBe(200); const streams = r.json().data.streams; expect(streams).toHaveLength(4); for (const stream of streams) expect(stream.record).toBeNull(); });
     it('keeps case-distinct IDs and actual measurements', async () => { const a = await app.inject('/api/v1/videos/FixtureAa01'), b = await app.inject('/api/v1/videos/Fixtureaa01'); expect(a.statusCode).toBe(200); expect(b.statusCode).toBe(200); expect(a.json().data.video.views).toBe(200); expect(b.json().data.video.views).toBe(100); expect(a.json().data.captionAvailable).toBe(false); expect(a.json().data.history[0].measured).toBe(true); });
     it('excludes stale live observations and uses source titles when cache missing', async () => {
         const r = await app.inject('/api/v1/live/current?q=合成');
@@ -92,6 +104,10 @@ describe.skipIf(!url)('isolated MariaDB synthetic fixtures', () => {
     });
     it('paginates selected channels and escapes search wildcards', async () => { const r = await app.inject('/api/v1/videos?channelIds=990001,990002&limit=2&offset=1'); expect(r.statusCode).toBe(200); expect(r.json().data.total).toBe(4); expect(r.json().data.rows.length).toBe(2); const s = await app.inject('/api/v1/channels?q=%25'); expect(s.statusCode).toBe(200); expect(s.json().data.rows).toEqual([]); });
     it('AI evidence has complete refs and source ids', async () => { const r = await app.inject('/api/v1/ai/days?pk=990001'); expect(r.statusCode).toBe(200); const d = r.json().data; expect(d.rawVideoRows).toBe(4); expect(d.sourceChannels).toBe(2); expect(d.rows[0].videoCount).toBe(3); expect(d.rows[0].evidence[0].source.id).toBe(990001); expect(Date.parse(r.json().meta.updatedAt)).toBe(Date.parse('2026-10-11T10:00:00.000Z')); });
+    it('prompt preview names the producer as the first unmet condition of both cited synthetic channels', async () => {
+        const r = await app.inject('/api/v1/ai/days/2026-10-11/prompt'); expect(r.statusCode, r.body).toBe(200);
+        for (const id of [990001, 990002]) expect(r.json().data.sourceChecks.channels.find((c: { channelId: number }) => c.channelId === id)).toMatchObject({ included: false, passed: ['period', 'data_type'], failed: 'producer', records: { period: 1, dataType: 1, producer: 0 } });
+    });
     it('daily-backed event does not require separate generated analysis', async () => { const r = await app.inject('/api/v1/ai/events/990001?event=' + encodeURIComponent('合成：城市交通議題')); expect(r.statusCode).toBe(200); expect(r.json().data.videos.length).toBe(3); });
     it('category aggregate computes median and totals', async () => {
         const r = await app.inject('/api/v1/tags?min=0');

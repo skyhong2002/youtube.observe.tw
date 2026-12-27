@@ -50,7 +50,7 @@ test('partial observations and zero stay visible without inventing a ranking or 
     assert.match(html, /對照影片（4 支）/);
     assert.doesNotMatch(html, /<figure|高於頻道常態|低於頻道常態|百分等級 0/);
     assert.match(verdict(data, {...point, target: null, percentile: null}), /沒有觀看紀錄/);
-    assert.match(verdict(data, {...missing, closed: false}), /還沒結束/);
+    assert.match(verdict(data, {...missing, closed: false}), /尚未結束/);
 });
 
 test('quartile endpoints are typical, both tails are distinguished and time bounds never wrap', () => {
@@ -106,7 +106,15 @@ test('calendar estimates and sample bias remain clear for sparse or fractional r
     assert.match(html, /跨午夜的批次/);
     assert.match(html, /時間均為台北時間/);
     const unknown = render({...data, reason: 'unknown', points: [missing]});
-    assert.equal(unknown.match(/當天沒有/g)?.length, 1);
+    assert.equal(unknown.match(/2026-12-02 沒有觀看紀錄/g)?.length, 1);
     assert.match(verdict({...data, reason:'future-reason' as VideoLaunchData['reason']}, missing), /暫無法/);
     assert.equal(possibleAge({...target, minAgeSeconds:540000, maxAgeSeconds:626400}), '6 天 06:00:00 至未滿 7 天 06:00:00');
+});
+
+test('launch gaps distinguish upcoming, open and closed Taipei days at midnight',()=>{
+    const midnight={...data,start:'2026-12-30T16:00:00.000Z'};
+    const open={...point,closed:false,target:null};
+    assert.match(verdict(midnight,open,'2026-12-31T15:59:59Z'),/2027-01-01 尚未到達/);
+    assert.match(verdict(midnight,open,'2026-12-31T16:00:00Z'),/2027-01-01 尚未結束/);
+    assert.match(verdict(midnight,{...open,closed:true}),/2027-01-01 沒有觀看紀錄/);
 });

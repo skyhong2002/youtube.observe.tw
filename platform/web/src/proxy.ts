@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { legacyRedirect } from "../../shared/legacy-redirects";
+import { invalidQueryPage, invalidQueryStyle } from "./lib/query-repair";
 import { reportRequestStatus } from "./lib/request-status";
 import { validImageOptimizationQuery } from "../../shared/image-policy";
 import { publicRenderDecision, queryVariantRobots, type RenderDecision } from "./lib/public-render";
@@ -36,6 +37,7 @@ function securedResponse(request: NextRequest, decision: Extract<RenderDecision,
     if (robots) response.headers.set("X-Robots-Tag", robots);
     return response;
 }
+const invalidStyleHash = createHash("sha256").update(invalidQueryStyle).digest("base64");
 export function proxy(request: NextRequest) {
     if (request.nextUrl.pathname === "/_next/image") return validImageOptimizationQuery(request.nextUrl.searchParams)
         ? NextResponse.next() : new NextResponse("Invalid image request", { status: 400, headers: { "Cache-Control": "no-store" } });
@@ -43,10 +45,13 @@ export function proxy(request: NextRequest) {
     const decision = publicRenderDecision(url, request.method);
     if (decision.kind === "blocked") return new NextResponse("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
     const invalid = reportRequestStatus(url);
-    if (invalid) return new NextResponse(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>${invalid.status}</title><body><main><h1>${invalid.status}</h1><p>${invalid.message}</p>${invalid.backHref === "/ai/days" ? '<a href="/ai/days">回到 AI 每日摘要</a>' : '<a href="/">回到 有影儀表板</a>'}</main></body></html>`, {
-        status: invalid.status,
-        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'" },
-    });
+    if (invalid) {
+        // Rejected before streaming: a scriptless page in the site's own frame.
+        return new NextResponse(invalidQueryPage(url, invalid), {
+            status: invalid.status,
+            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy":"no-referrer", "X-Robots-Tag":"noindex", "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${invalidStyleHash}'; img-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'` },
+        });
+    }
     const target = legacyRedirect(request.url);
     return target
         ? NextResponse.redirect(new URL(target, request.url), 308)

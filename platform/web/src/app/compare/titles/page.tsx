@@ -57,8 +57,8 @@ export default async function Compare({
             <DataNotice meta={list.response.meta} />
             {/* Same controls as the report filters; a long title must not widen the select past the column. */}
             <form className={ui.form} action="/compare/titles">
-                <label className={`${ui.label} min-w-0 flex-1 basis-64`}>
-                    左側影片
+                <label className={`${ui.label} min-w-0 flex-1 basis-full sm:basis-64`}>
+                    影片 A
                     <select className={`${ui.input} w-full min-w-0`} name="left" required defaultValue={leftId || ""}>
                         <option value="">選擇影片</option>
                         {[...options.values()].map((row) => (
@@ -68,8 +68,8 @@ export default async function Compare({
                         ))}
                     </select>
                 </label>
-                <label className={`${ui.label} min-w-0 flex-1 basis-64`}>
-                    右側影片
+                <label className={`${ui.label} min-w-0 flex-1 basis-full sm:basis-64`}>
+                    影片 B
                     <select className={`${ui.input} w-full min-w-0`} name="right" required defaultValue={rightId || ""}>
                         <option value="">選擇影片</option>
                         {[...options.values()].map((row) => (
@@ -86,18 +86,21 @@ export default async function Compare({
             ) : null}
             {left?.ok && right?.ok && (
                 <>
-                    <div
-                        className="card-grid"
-                        style={{
-                            gridTemplateColumns:
-                                "repeat(auto-fit,minmax(min(100%,300px),1fr))",
-                        }}
-                    >
+                    {compared && (
+                        <p className="mb-2 text-sm text-zinc-600 dark:text-zinc-400">
+                            {compared.left.some(piece => piece.shared)
+                                ? <><mark className={sharedText}>底線標記</mark>兩個標題依序相同的字元。</>
+                                : "兩個標題沒有相同的字元。"}
+                        </p>
+                    )}
+                    <div className="grid divide-y divide-zinc-200 rounded-xl border border-zinc-300 sm:grid-cols-2 sm:divide-x sm:divide-y-0 dark:divide-zinc-800 dark:border-zinc-800">
                         <ComparedTitle
+                            side="影片 A"
                             video={left.response.data.video}
                             pieces={compared?.left}
                         />
                         <ComparedTitle
+                            side="影片 B"
                             video={right.response.data.video}
                             pieces={compared?.right}
                         />
@@ -116,43 +119,41 @@ export default async function Compare({
         </>
     );
 }
+const sharedText = "bg-(--tint) text-(--accent) underline decoration-2 underline-offset-4";
+
 function ComparedTitle({
+    side,
     video,
     pieces,
 }: {
+    side: "影片 A" | "影片 B";
     video: VideoRow;
     pieces?: TitlePiece[];
 }) {
     return (
-        <article className="panel">
-            <p className="eyebrow"><ChannelAvatar avatar={video.channelAvatar} title={video.channelTitle} size={20}/>{" "}{video.channelTitle}</p>
-            <VideoThumbnail videoId={video.id} width={160} height={90}/>
-            <h2 style={{ lineHeight: 1.8 }}>
+        <article className="min-w-0 p-3 sm:row-span-3 sm:grid sm:grid-rows-subgrid sm:px-5 sm:py-4">
+            <p className="flex items-center gap-2 text-sm font-medium">
+                <span className="shrink-0 text-xs text-zinc-600 dark:text-zinc-400">{side}</span>
+                <ChannelAvatar avatar={video.channelAvatar} title={video.channelTitle} size={20}/>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{video.channelTitle}</span>
+            </p>
+            <h2 className="my-2 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
                 {pieces
                     ? pieces.map((piece, index) =>
-                          piece.shared ? (
-                              <mark
-                                  key={index}
-                                  style={{
-                                      background: "var(--tint)",
-                                      color: "var(--accent)",
-                                  }}
-                              >
-                                  {piece.text}
-                              </mark>
-                          ) : (
-                              piece.text
-                          ),
+                          piece.shared ? <mark key={index} className={sharedText}>{piece.text}</mark> : piece.text,
                       )
                     : video.title}
             </h2>
-            <p>{dateTime(video.publishedAt)}</p>
-            <Link
-                className="external-link"
-                href={`/videos/${encodeURIComponent(video.id)}`}
-            >
-                影片與來源資料 →
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-3 text-xs text-zinc-600 dark:text-zinc-400">
+                <VideoThumbnail videoId={video.id} width={64} height={36}/>
+                <span>{dateTime(video.publishedAt)}</span>
+                <Link
+                    className={`${ui.link} inline-flex min-h-10 items-center`}
+                    href={`/videos/${encodeURIComponent(video.id)}`}
+                >
+                    影片與來源資料 →
+                </Link>
+            </div>
         </article>
     );
 }

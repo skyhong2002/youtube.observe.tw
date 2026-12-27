@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** Keeps the selected tab and keyboard focus in view without scrolling the page. */
 export default function TabRowScroll() {
@@ -57,4 +57,28 @@ export default function TabRowScroll() {
         };
     }, []);
     return <span ref={marker} hidden />;
+}
+
+
+/** Short rows remain links. A long row gets one labelled selector on narrow
+ * screens. Before hydration the same links wrap and work without scripts. */
+export function ExpandableTabs({children,label,className,current,compact}:{
+    children:ReactNode;label:string;className:string;current?:string;compact:boolean;
+}) {
+    const [enhanced,setEnhanced]=useState(false);
+    const [expanded,setExpanded]=useState(false);
+    const button=useRef<HTMLButtonElement>(null);
+    useEffect(()=>setEnhanced(true),[]);
+    const collapsible=compact&&enhanced;
+    return <nav aria-label={label} onKeyDown={e=>{
+        if(e.key==='Escape'&&expanded){setExpanded(false);button.current?.focus();}
+    }} className={`sm:mr-2 inline-flex max-w-full flex-col gap-1 rounded-lg bg-zinc-100 p-1 align-top text-sm dark:bg-zinc-900 ${collapsible?'max-sm:w-full':''} ${className}`}>
+        {collapsible&&<button ref={button} type="button" aria-expanded={expanded} onClick={()=>setExpanded(open=>!open)}
+            className="flex min-h-10 w-full items-center gap-2 rounded-md bg-white px-2 text-left shadow-sm sm:hidden dark:bg-zinc-800">
+            <span className="text-zinc-600 dark:text-zinc-300">{label}</span>
+            <span className="ml-auto font-semibold text-brand-800 [overflow-wrap:anywhere] dark:text-brand-200">{current||'查看選項'}</span>
+            <span aria-hidden="true">{expanded?'▴':'▾'}</span>
+        </button>}
+        <div className={`flex min-w-0 flex-wrap gap-1 ${collapsible&&!expanded?'max-sm:hidden':''}`}>{children}</div>
+    </nav>;
 }

@@ -1,3 +1,5 @@
+import type {DefaultWindow} from "./default-window";
+import {WindowNotice} from "./WindowNotice";
 import Link from "next/link";
 import type {ChannelInsights, ChannelDistribution} from "../../../../shared/people";
 import type {ReportMeta, Search} from "@/lib/api";
@@ -5,11 +7,12 @@ import {count, first, share} from "@/lib/format";
 import {familyTabs} from "@/lib/report-navigation";
 import {queryString} from "@/lib/query-string";
 import {reportStyle as ui} from "@/lib/report-styles";
-import {DataNotice, Empty, Heading, Tabs} from "../ReportUI";
+import {DataNotice, Heading, Tabs} from "../ReportUI";
 import {ReportMethod} from "../ReportMethod";
 import Sparkline, {DIRECTION_TEXT, seriesDirection} from "../Sparkline";
 import {distributionColors} from "./distribution-colors";
 import {RangePicker, ToneBar, toneTotal} from "./ObservationControls";
+import {ObservationEmpty} from "./ObservationEmpty";
 import {ObservationTrend} from "./ObservationTrend";
 import {ChannelAvatar} from "../ChannelAvatar";
 import {PersonAvatar} from "./PersonAvatar";
@@ -20,6 +23,9 @@ const heading = "text-lg font-semibold";
 const rule = "border-zinc-200 dark:border-zinc-800";
 const dimensions = {camp: "政黨角度", angle: "報導視角", category: "新聞分類"};
 type Dimension = keyof typeof dimensions;
+const UNKNOWN = "無法判斷";
+/** No event was classified: a 100% bar would present missing evidence as a finding. */
+const unclassified = (rows: ChannelDistribution[]) => rows.length > 0 && rows.every(row => row.label === UNKNOWN);
 const notes = [
     "事實報導著重經過與數據。引述說法保留發言者立場，多方並陳呈現不同觀點。不涉及政黨和政治報導的中立分開計算。證據不足仍列無法判斷。",
     "部分舊資料依事件類別和摘要辨識災情、交通、案件等焦點，標明整理依據，原始判讀可在事件頁查閱。",
@@ -70,6 +76,7 @@ function Distribution({rows, dimension, events, path, search}: {
     rows: ChannelDistribution[]; dimension: Dimension; events: number; path: string; search: Search;
 }) {
     const selected = first(search[dimension]);
+    const missing = unclassified(rows);
     const entries = rows.map(row => {
         const percent = 100 * row.events / events;
         const active = row.label === selected;
@@ -83,13 +90,13 @@ function Distribution({rows, dimension, events, path, search}: {
                         <span className="sr-only">{active ? "取消" : "篩選"}{dimensions[dimension]}</span>{row.label}
                     </span>
                     <span className="shrink-0 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">
-                        {count(row.events)} 則 · {count(row.videos)} 支<span className="inline-block min-w-15 text-right font-medium text-zinc-900 dark:text-zinc-100">{share(percent)}%</span>
+                        {count(row.events)} 則 · {count(row.videos)} 支{!missing && <span className="inline-block min-w-15 text-right font-medium text-zinc-900 dark:text-zinc-100">{share(percent)}%</span>}
                     </span>
                 </span>
-                <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                {!missing && <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                     <span className={"block h-full rounded-full " + ((dimension !== "category" && distributionColors[row.label]) || "bg-zinc-700 dark:bg-zinc-300")}
                         style={{width: percent+"%"}}/>
-                </span>
+                </span>}
             </Link>
         </li>;
     });
@@ -178,27 +185,31 @@ function Timeline({data, path, search}: {data: ChannelInsights; path: string; se
     </section>;
 }
 
-export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?: Map<string,string>; data: ChannelInsights; meta: ReportMeta; search: Search}) {
+export function ChannelInsightsBoard({data, meta, search, pictures, window}: {window?:DefaultWindow; pictures?: Map<string,string>; data: ChannelInsights; meta: ReportMeta; search: Search}) {
     const {coverage: c, channelId} = data;
     const path = `/channels/${channelId}/insights`;
     const range = {date: c.to, days: String(c.days)};
     const filters = {...search, ...range};
+    const missing = ([["camp", data.camps], ["angle", data.angles], ["category", data.categories]] as const)
+        .filter(([, rows]) => unclassified(rows)).map(([key]) => dimensions[key]);
+    const allMissing = missing.length === 3;
     return <div className="min-w-0 [overflow-wrap:anywhere]">
         <Heading title={<span className="flex items-center gap-2">
             <ChannelAvatar avatar={data.channelAvatar} title={data.channelTitle} size={28}/>
             <span>{data.channelTitle} 報導分析</span>
         </span>} meta={meta} lead={c.from === c.to ? c.to : c.from+" 至 "+c.to}/>
         <DataNotice meta={meta}/>
+        <WindowNotice path={path} coverage={data.coverage} original={window?.original}/>
         <Tabs items={familyTabs(path, search, meta.coverage)} active={path}/>
         <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
             <RangePicker path={path} search={search} days={c.days} date={c.to}/>
-            <div className="flex flex-wrap gap-x-5 text-sm">
+            {data.events > 0 && <div className="flex flex-wrap gap-x-5 text-sm">
                 <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={"/ai/aspects"+queryString(range)}>跨頻道比較 →</Link>
                 <Link className={"inline-flex min-h-11 items-center hover:underline "+secondary} prefetch={false} href={`/channels/${channelId}/ai?history=1`}>歷史模型評分</Link>
-            </div>
+            </div>}
         </div>
-        {(c.observedDays < c.days || c.withheldSources > 0 || c.unresolvedVideos > 0) && <aside role="status" className="mb-4 text-sm text-amber-800 dark:text-amber-300">
-            {c.observedDays < c.days && <>有 {count(c.days-c.observedDays)} 天缺少分析，未計入統計。</>}
+        {((c.observedDays > 0 && c.observedDays < c.days) || c.withheldSources > 0 || c.unresolvedVideos > 0) && <aside role="status" className="mb-4 text-sm text-amber-800 dark:text-amber-300">
+            {c.observedDays > 0 && c.observedDays < c.days && <>有 {count(c.days-c.observedDays)} 天缺少分析，未計入統計。</>}
             {c.withheldSources > 0 && <> 暫不顯示 {count(c.withheldSources)} 筆來源分析。</>}
             {c.unresolvedVideos > 0 && <> 無法核對 {count(c.unresolvedVideos)} 筆影片引用，已從影片數排除。</>}
         </aside>}
@@ -212,20 +223,29 @@ export function ChannelInsightsBoard({data, meta, search, pictures}: {pictures?:
                         <a href="#channel-events" className={"py-1 "+ui.link}>看事件 ↓</a>
                     </div>
                 </div>
-                <p className={"mt-1 mb-4 "+secondary}>依事件數計算占比，另列引用影片支數。選取類別可篩選下方事件，期間統計維持不變。</p>
-                <div className="grid gap-5 md:grid-cols-3 md:gap-4">
+                {!allMissing && <p className={"mt-1 "+secondary}>依事件數計算占比，另列引用影片支數。選取類別可篩選下方事件，期間統計維持不變。</p>}
+                {missing.length > 0 && <p className={"mt-1 "+secondary}>
+                    {allMissing ? "" : missing.join("、")+"："}這 {count(data.events)} 則事件的摘要沒有標示，或依據不足，因此不列占比。{allMissing && "選取類別仍可篩選下方事件。"}
+                </p>}
+                <div className="mt-4 grid gap-5 md:grid-cols-3 md:gap-4">
                     <Distribution rows={data.camps} dimension="camp" events={data.events} path={path} search={filters}/>
                     <Distribution rows={data.angles} dimension="angle" events={data.events} path={path} search={filters}/>
                     <Distribution rows={data.categories} dimension="category" events={data.events} path={path} search={filters}/>
                 </div>
-                <p className={"mt-3 "+secondary}>陣營與角度是 AI 對事件報導方式的描述，不能據此認定頻道的政治立場。</p>
+                {!allMissing && <p className={"mt-3 "+secondary}>陣營與角度是 AI 對事件報導方式的描述，不能據此認定頻道的政治立場。</p>}
             </section>
             <div className={"grid gap-7 border-t pt-5 lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] "+rule}>
                 <PeopleRanking data={data} pictures={pictures}/>
                 <Timeline path={path} search={filters} data={data}/>
             </div>
-        </div> : <Empty title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
-            description="請選擇其他日期或拉長觀測期間。也可以查看歷史模型評分，了解過去的分析紀錄。"/>}
+        </div> : <ObservationEmpty checked={window?.checked} title={c.observedDays ? "這段期間沒有列出事件" : "這段期間尚無每日分析"}
+            path={path} search={search} coverage={c} source={{kind: "channel", channelId}}>
+                <div className="flex flex-wrap gap-x-5">
+                    <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={"/ai/aspects"+queryString(range)}>同期間跨頻道比較 →</Link>
+                    <Link className={"inline-flex min-h-11 items-center "+ui.link} prefetch={false} href={`/channels/${channelId}/ai?history=1`}>歷史模型評分 →</Link>
+                </div>
+                <p className="text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">歷史評分是舊模型對整個頻道的描述，不分期間，不能與每日事件的統計直接比較。</p>
+            </ObservationEmpty>}
         <ReportMethod path={path} meta={meta} notes={notes}/>
     </div>;
 }

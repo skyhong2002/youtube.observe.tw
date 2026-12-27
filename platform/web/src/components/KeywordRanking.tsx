@@ -5,10 +5,11 @@ import type {HomeExploration,ReportMeta} from '../../../api/src/contracts';
 import {count,dateTime} from '@/lib/format';
 import {table} from '@/lib/table-styles';
 import {reportStyle as ui} from '@/lib/report-styles';
-import {KEYWORD_WINDOWS,homeKeywordState,homeKeywordSummary,keywordRangeLabel,keywordVideosHref,type KeywordWindow} from '@/lib/home-presentation';
+import {KEYWORD_WINDOWS,homeKeywordState,homeKeywordSummary,keywordVideosHref,type KeywordWindow} from '@/lib/home-presentation';
 import {INSUFFICIENT,heatLabel,keywordMethodNotes,rankingBasis,riseLabel,trendLabel,trendValues,viewsCell,type RankingRow} from '@/lib/keyword-ranking';
 import {KeywordWindowLink,KeywordWindowPane,KeywordWindowProvider,KeywordWindowSwitch} from '@/app/_home/KeywordWindow';
 import TableScroller from './TableScroller';
+import {KeywordPeriod} from '@/app/_home/KeywordPeriod';
 import Sparkline,{DIRECTION_TEXT,seriesDirection} from './Sparkline';
 import {VideoThumbnail} from './VideoThumbnail';
 import {ChannelAvatar} from './ChannelAvatar';
@@ -35,7 +36,7 @@ export function KeywordRankingView({exploration,meta,notice,tabs,initial='week'}
   <header className="flex flex-wrap items-end justify-between gap-3">
    <div className="min-w-0 space-y-1">
     <h1 className="text-2xl font-semibold tracking-tight">熱門標籤排行</h1>
-    <p className="text-sm text-zinc-600 dark:text-zinc-400">更新於 {dateTime(meta.updatedAt)} · 台北時間 · <MethodLink/></p>
+    <p className="text-sm text-zinc-600 dark:text-zinc-400">排行以所選期間的資料截止時間為準（台北時間） · <MethodLink/></p>
    </div>
   </header>
   {notice}
@@ -47,7 +48,7 @@ export function KeywordRankingView({exploration,meta,notice,tabs,initial='week'}
    <PageMethod>
     <p>YouTube 影片標題與說明中出現的新聞標籤，依頻道加權熱度排序。</p>
     {views.map(v=><KeywordWindowPane key={v.window} window={v.window}><PageNotes title={`${v.label}熱門標籤`} notes={keywordMethodNotes(v.summary,v.basis)}/></KeywordWindowPane>)}
-    <PageNotes notes={metaNotes(meta)}/>
+    <PageNotes notes={[...metaNotes(meta),...(meta.updatedAt?['首頁資料更新於 '+dateTime(meta.updatedAt)+'（台北時間），與排行的資料截止時間不同。']:[])]}/>
     <SourceMethod/>
    </PageMethod>
   </KeywordWindowProvider>
@@ -56,7 +57,7 @@ export function KeywordRankingView({exploration,meta,notice,tabs,initial='week'}
 function RankingPane({view:v,priority}:{view:View;priority:boolean}){
  const s=v.summary;
  return <>
-  {s&&<div className="space-y-0.5"><p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">{keywordRangeLabel(s,v.window)}{v.rows.length>0&&<span className="whitespace-nowrap"> · 列出 {count(v.rows.length)} 個標籤</span>}</p>
+  {s&&<div className="space-y-0.5"><p role="status" className="text-sm text-zinc-600 dark:text-zinc-400"><KeywordPeriod summary={s} window={v.window}/>{v.rows.length>0&&<span className="whitespace-nowrap"> · 列出 {count(v.rows.length)} 個標籤</span>}</p>
    {v.rows.length>0&&<p className="text-xs text-zinc-600 dark:text-zinc-400">走勢線<span className="font-medium text-brand-700 dark:text-brand-400">紅色</span>表示末日熱度比首日高 2% 以上，灰色為持平或下降。</p>}</div>}
   {s&&v.rows.length?<KeywordRankingTable rows={v.rows} summary={s} window={v.window} basis={v.basis} priority={priority}/>:<div className="rounded-xl border border-zinc-300 bg-zinc-50 p-4 text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"><p role="status" className="m-0" data-keyword-state={v.kind}>{v.message??`${v.label}範圍與比對狀態未知。`}</p>
    {/* An empty window still has somewhere to go: the other window, or the day's cross-channel topics. */}

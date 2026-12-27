@@ -25,7 +25,7 @@ test('retired source records clearly distinguish archived channel and stopped li
 });
 test('new workspace opens intake first and keeps old history secondary',()=>{
  const data={channels:[],tags:[],generatedAt:'2026-11-15T00:00:00.000Z',quietDays:30,staleDays:3};
- const out=render(createElement(ChannelTools,{data,editing:null,onEdit:()=>{},onApplied:()=>{}}));
+ const out=render(createElement(ChannelTools,{data,version:0,editing:null,onEdit:()=>{},onApplied:()=>1}));
  assert.match(out,/YouTube 內容與頻道標籤/);assert.doesNotMatch(out,/搜尋已收錄內容|管理方式/);assert.match(out,/安裝快速管理書籤/);assert.doesNotMatch(out,/建立新標籤|收起工具|開啟工具/);assert.match(out,/最近的變更/);assert.doesNotMatch(out,/<details/);
  const intake=render(createElement(ContentIntake,{tags:[],channels:[],onQueued:()=>{},onEdit:()=>{},refreshKey:''}));assert.match(intake,/貼上網址後會自動檢查/);assert.doesNotMatch(intake,/已送出/);assert.match(intake,/aria-label="加入時的頻道標籤"/);assert.doesNotMatch(intake,/<details/);assert.match(intake,/lg:grid-cols-2/);
 });

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {parseChannelSource} from '../../../shared/channel-admin';
+import {loginHref} from './account-client';
 import {addParam,bookmarkletSource} from './channel-bookmarklet';
 
 const UC = 'UCabcdefghijklmnopqrstuv';
@@ -59,3 +60,17 @@ test('the add parameter is read back, bounded', () => {
  assert.equal(new URL(url).searchParams.get('title'),title);
  assert.equal(new URL(url).searchParams.get('add'),'https://www.youtube.com/watch?v=abcdefghijk');
  });
+
+test('a long bookmark title cannot displace the selected video after sign-in',()=>{
+ const add='https://www.youtube.com/watch?v=FixtureAa01';
+ for(const title of ['範例','影'.repeat(49)]){
+  const origin='https://youtube.observe.tw';
+  for(const path of ['/admin?','/admin/?']){
+   const login=new URL(loginHref(path+new URLSearchParams({add,title})),origin);
+   const next=new URL(login.searchParams.get('next')!,origin);
+   assert.equal(next.pathname,path.slice(0,-1));
+   assert.equal(next.searchParams.get('add'),add);
+   assert.equal(next.searchParams.get('title'),title==='範例'?title:null);
+  }
+ }
+});

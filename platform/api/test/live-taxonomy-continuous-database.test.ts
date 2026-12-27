@@ -29,7 +29,7 @@ describe.skipIf(!url)('taxonomy source-row and continuous daily MariaDB contract
  afterAll(async()=>{await reader.close();if(db){await clear();await db.end();}});
  it('default is today while old date and explicit range preserve every positive source row',async()=>{
   expect((await get('/tags/live/videos',{tagid:String(uid)})).rows).toEqual([]);
-  const old=await get('/tags/live/videos',{tagid:String(uid),date:day});expect(old.total).toBe(4);expect(old.rows.map((r:any)=>r.peak)).toEqual([40,30,20,15]);expect(old.rows.every((r:any)=>r.date===day)).toBe(true);expect(new Set(old.rows.map((r:any)=>r.sourceLogId)).size).toBe(4);
+  const old=await get('/tags/live/videos',{tagid:String(uid),date:day});expect(old.total).toBe(4);expect(old.rows.map((r:any)=>r.peak)).toEqual([40,30,20,15]);expect(old.rows.every((r:any)=>r.date===day)).toBe(true);expect(new Set(old.rows.map((r:any)=>r.sourceLogId)).size).toBe(4);expect(old.rows.every((r:any)=>r.otherTags===1&&r.tags!=='')).toBe(true);
   const range=await get('/tags/live/videos',{tagid:String(uid),from:'2038-10-09',to:day});expect(range.total).toBe(5);expect(range.rows.filter((r:any)=>r.video.value==='Current title 0').map((r:any)=>r.date)).toEqual([day,day,'2038-10-09']);expect(range.evidenceCoverage).toMatchObject({invalidSamples:1,emptySampleRows:1,from:'2038-10-09',to:day});
  });
  it('retained display rescues orphan videos and exact-case identities never borrow another title',async()=>{

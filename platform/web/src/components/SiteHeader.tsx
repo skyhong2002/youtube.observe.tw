@@ -28,16 +28,16 @@ function HomeLink({ searchOpen, revealed }: { searchOpen: boolean; revealed: boo
     <Link
       href="/"
       aria-label="有影儀表板 首頁"
-      data-home-link={revealed ? undefined : 'hidden'}
+      data-home-link={revealed ? undefined : 'compact'}
       onPointerDown={press}
       onPointerUp={unpress}
       onPointerCancel={unpress}
       onPointerLeave={unpress}
-      className={`${searchOpen ? 'hidden lg:block' : ''} ${revealed ? '' : 'invisible opacity-0'} -ml-2 max-w-48 shrink-0 overflow-hidden rounded-md px-2 py-1.5 transition-[opacity,visibility,background-color,transform] duration-300 motion-reduce:transition-none [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 has-data-pending:animate-pulse ${
+      className={`${searchOpen ? 'hidden lg:block' : ''} -ml-2 max-w-48 shrink-0 overflow-hidden rounded-md px-2 py-1.5 transition-[opacity,visibility,background-color,transform] duration-300 motion-reduce:transition-none [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 has-data-pending:animate-pulse ${
         pressed ? 'scale-95 bg-brand-100 text-brand-800 dark:bg-brand-900 dark:text-brand-200' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
       }`}
     >
-      <Wordmark className="h-8 w-auto max-lg:max-w-[calc(100vw-14rem)]" />
+      <Wordmark className={`h-8 w-auto max-lg:max-w-[calc(100vw-14rem)] origin-left motion-safe:transition-transform ${revealed?'':'scale-90'}`} />
       <NavPending />
     </Link>
   );
@@ -47,10 +47,7 @@ export default function SiteHeader() {
   const [pendingSources,setPendingSources]=useState<Set<string>>(()=>new Set());
   const setNavPending=useCallback((source:string,pending:boolean)=>setPendingSources(previous=>{if(previous.has(source)===pending)return previous;const next=new Set(previous);if(pending)next.add(source);else next.delete(source);return next;}),[]);
   const [searchOpen, setSearchOpen] = useState(false);
-  // On the home page the masthead (#home-masthead) already shows the big site mark, so the bar's
-  // wordmark waits until that mark scrolls under the header, fades in, and hides again back at the top.
-  // It keeps its width while hidden, so the desktop nav never shifts; reduced motion skips the fade.
-  // Every other page shows it from the start. Phones keep search behind the icon either way.
+  // Keep a compact home link while the full masthead is visible.
   const masthead = usePathname() === '/' ? 'home-masthead' : null;
   const [revealed, setRevealed] = useState(!masthead);
   useEffect(() => {
@@ -83,12 +80,10 @@ export default function SiteHeader() {
         data-site-header
         className="sticky top-0 z-30 border-b border-zinc-300 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80"
       >
-        {/* Without scripts nothing would ever reveal the hidden wordmark, so it simply shows. */}
-        {!revealed && <noscript dangerouslySetInnerHTML={{ __html: '<style>[data-home-link]{visibility:visible!important;opacity:1!important}</style>' }} />}
         <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2 lg:gap-3">
           <HomeLink searchOpen={searchOpen} revealed={revealed} />
           <div className="hidden lg:block"><SiteNavigation variant="desktop" /></div>
-          <div className={`ml-auto flex min-w-0 items-center gap-1 lg:w-44 lg:flex-none ${searchOpen || autoSearch ? 'flex-1' : ''}`}>
+          <div className={`ml-auto flex min-w-0 items-center gap-1 lg:w-36 lg:flex-none xl:w-44 ${searchOpen || autoSearch ? 'flex-1' : ''}`}>
             <button
               ref={searchToggle}
               type="button"
@@ -96,7 +91,7 @@ export default function SiteHeader() {
               aria-expanded={searchOpen}
               aria-controls="header-search"
               onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-              className={`${autoSearch ? 'hidden' : 'flex'} h-10 w-8 shrink-0 items-center justify-center rounded-md text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800 lg:hidden`}
+              className={`${autoSearch ? 'hidden' : 'flex'} h-10 w-10 shrink-0 items-center justify-center rounded-md text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800 lg:hidden`}
             >
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                 {searchOpen ? (

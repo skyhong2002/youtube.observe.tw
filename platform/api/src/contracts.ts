@@ -77,6 +77,8 @@ export interface VideoRow {
     youtubeUrl: string;
 }
 export interface LiveRow extends VideoRow {
+    /** Categories of this channel that the live lists do not name. */
+    otherTags?: number;
     partialLogEvidence?: boolean;
     currentViewers: number;
     todayPeak: number;
@@ -221,6 +223,31 @@ export interface AiDaysData {
     sourceStats?: { channels: number; channelsWithEvents: number; eventRows: number; videoRefs: number };
     lineage?: { state:'immutable-snapshot'|'snapshot-unavailable';runId:string|null };
 }
+/** The daily prompt's source conditions, in the order they are checked. */
+export type PromptSourceStep = 'period' | 'data_type' | 'producer' | 'active' | 'condition' | 'source_limit' | 'title' | 'unique_title' | 'payload'
+    | 'events' | 'event_name' | 'event_unique' | 'event_description' | 'event_video_ids' | 'event_videos';
+export interface PromptSourceCheck {
+    channelId: number;
+    title: string | null;
+    included: boolean;
+    /** Steps that hold, in order, up to the first that does not. */
+    passed: PromptSourceStep[];
+    /** Null when included, or when the records changed while the preview was being read. */
+    failed: PromptSourceStep | null;
+    /** Records left after each condition, and the types stored for the period. */
+    records: { period: number; dataType: number; producer: number; active: number; dataTypes: string[] } | null;
+    /** The channel's category IDs; null for condition "all" or without a category record. */
+    conditionTags: number[] | null;
+    /** Events left after each condition; null when the summary was not read or cannot be parsed. */
+    events: { total: number; named: number; unique: number; described: number; validVideoIds: number; qualified: number; maxVideos: number } | null;
+}
+export interface PromptSourceChecks {
+    status: 'complete' | 'unavailable';
+    /** More channels had records than are listed; an absent channel is then unknown, not missing. */
+    truncated: boolean;
+    required: { dataType: string; producer: string; condition: string; sourceLimit: number; minimumVideos: number };
+    channels: PromptSourceCheck[];
+}
 export interface EventCitation {
     id:string|null;rawId:string;media:string;href:string|null;sourceChannel?:ChannelSource;
     verification:'snapshot'|'stored-reference'|'missing'|'invalid'|'outside-snapshot';
@@ -243,8 +270,12 @@ export interface AiEventData {
 }
 /** Additive /ai/events/:id/people fields: Laravel event-people's header (event, date, daily id)
  * and its people/media blocks (main subject, AI-category groups, listed media) as stored. */
-export interface AiEventPeopleFields { event:string;date:string|null;dailyId:number;people:EventPresentation['people'];media:EventPresentation['media'] }
-export interface AiEventWallVideo { videoId:string;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null }
+export interface AiEventPeopleFields { citedDetails?:{id:string;title:string;publishedAt:string|null}[];event:string;date:string|null;dailyId:number;people:EventPresentation['people'];media:EventPresentation['media'] }
+export interface AiEventWallVideo { videoId:string;publishedAt?:string|null;label:string;media:string;kind:'fact'|'opinion'|'supporting'|'opposing'|'other'|'source';title:string|null;source:ChannelSource|null;
+    /** Channel events of the daily topic whose stored citations list this video; empty when none does. */
+    channelEvents?:{channelId:number;channelTitle:string;event:string;topicId:string;source:EventEvidence['source']}[];
+    /** Title in the citing analysis' immutable input; absent for analyses without one. */
+    analysisTitle?:string }
 /** /ai/events/:id/wall. title..evidenceCoverage keep the live-wall shape; the rest is additive:
  * citedVideos is Laravel's wall, sourceVideos the uncited local source videos (newest first, at most 48). */
 export interface AiEventWallData {
@@ -361,3 +392,5 @@ export interface VideoTagEvidenceData {
         ruleVersion: string;
     }[];
 }
+/** A wall stream's stored record; null when this site has none, absent when the read failed. */
+export interface LiveWallRecord { title:string;channelId:number;channelTitle:string;liveAt:string|null;updatedAt:string|null }

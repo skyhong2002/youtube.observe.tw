@@ -1,4 +1,5 @@
 import type {AccountSession} from '../../../shared/account-contracts';
+import {VIDEO_REFRESH_VIDEO_ID} from '../../../shared/video-refresh';
 export const accountMessages:Record<string,string>={
  VIDEO_REFRESH_UNKNOWN_VIDEO:'本站尚未收錄這部影片，無法加入抓取排程。',
  PREVIEW_CHANGED:'來源或操作身分已變更，請重新載入後再預覽。',
@@ -39,12 +40,34 @@ export const accountMessages:Record<string,string>={
 PREVIEW_REQUIRED:'請先預覽異動。',WRITE_DISABLED:'目前未開放執行異動。',VERSION_CONFLICT:'來源版本已變更，請重新載入並預覽。',PREVIEW_MISMATCH:'預覽已失效，請重新預覽。',SIGN_IN_REQUIRED:'請重新登入後再試。',ADMIN_REQUIRED:'這項功能需要管理員身分。',CSRF_REJECTED:'登入狀態已更新，請重新整理後再試。',AUTH_DISABLED:'登入功能尚未開放。',ACCOUNT_UNAVAILABLE:'帳號資料暫時無法讀取，請稍後重試。',AUTH_UNAVAILABLE:'登入服務暫時無法使用。',ROLE_NOT_FOUND:'找不到這個帳號。',ROLE_FORBIDDEN:'無法修改這個角色。',INVALID_ROLE_REQUEST:'請檢查角色設定。',SESSION_AUTH_REQUIRED:'請使用 Google 管理員帳號登入。',INVALID_REQUEST:'請檢查輸入的內容。',QUEUE_FULL:'等待套用的變更太多，請等一分鐘再送出。',CHANNEL_ADMIN_UNAVAILABLE:'頻道管理暫時無法使用，請稍後重試。',INVALID_TARGET:'這個來源無法使用。',INVALID_CHANNEL:'頻道編號無法辨識。',INVALID_VIDEO:'影片編號無法辨識。',INVALID_EVENT:'事件編號無法辨識。',INVALID_TAG:'這個標籤尚未出現在維護詞彙中。',INVALID_NOTE:'註記最多 500 字，請移除特殊控制字元。',TARGET_UNAVAILABLE:'來源目前無法使用；既有追蹤或收藏仍可移除。',FOLLOW_LIMIT:'追蹤已達上限，請先取消其他追蹤。',SAVE_LIMIT:'收藏已達上限，請先移除其他收藏。',RATE_LIMITED:'操作較頻繁，請稍候再試。',ROLE_SELF:'無法修改自己的管理角色。',ROLE_CONFIG:'這個管理員由系統設定，無法在此修改。',API_KEYS_DISABLED:'個人 API 金鑰目前未開放。',API_KEY_LIMIT:'有效金鑰已達 3 把上限，請先撤銷其他金鑰。',API_KEY_LIFETIME_LIMIT:'這個帳號建立的金鑰總數已達 100 把上限，無法再建立新金鑰。',API_KEY_NOT_FOUND:'找不到這把金鑰，請重新載入清單。',INVALID_LABEL:'請填寫 1 至 64 字的金鑰名稱，勿含控制字元。'};
 export class AccountError extends Error{constructor(public readonly code:string,public readonly retryable=false){super(accountMessages[code]??'操作暫時無法完成，請稍後重試。');}}
 export const accountMessage=(error:unknown)=>error instanceof AccountError?error.message:'操作暫時無法完成，請稍後重試。';
-export function safeNext(value:string|undefined):string{if(!value||value.length>2048||!value.startsWith('/')||value.startsWith('//')||/[\\\u0000-\u0020\u007f]/.test(value)||/^\/auth(?:\/|\?|$)/i.test(value))return '/my';try{const url=new URL(value,'https://youtube.observe.tw');return url.origin==='https://youtube.observe.tw'?value:'/my';}catch{return '/my';}}
-export const loginHref=(next:string)=>'/auth/google?'+new URLSearchParams({next:safeNext(next)});
+const SITE_ORIGIN='https://youtube.observe.tw',MAX_NEXT_LENGTH=512;
+/** Same rules and same normalized result as the sign-in callback (api/src/auth/config.ts). The check runs on the
+ * resolved, decoded path: `/x/../auth/google` and `/%61uth/google` are as unsafe as `/auth/google`. */
+export function safeNext(value:string|undefined):string{
+ if(!value||value.length>MAX_NEXT_LENGTH||!value.startsWith('/')||value.startsWith('//')||/[\\\u0000-\u001f\u007f]/.test(value))return '/my';
+ try{const url=new URL(value,SITE_ORIGIN),decoded=decodeURIComponent(url.pathname);if(url.origin!==SITE_ORIGIN||decoded.startsWith('//')||/[\\\u0000-\u001f\u007f]/.test(decoded)||/^\/auth(?:\/|$)/i.test(decoded))return '/my';return url.pathname+url.search+url.hash;}catch{return '/my';}
+}
+export function loginHref(next:string){
+ // Both the header and the admin gate can start sign-in. A long bookmark title is optional.
+ if(next.length>MAX_NEXT_LENGTH&&/^\/admin\/?\?/.test(next)){
+  const url=new URL(next,SITE_ORIGIN);
+  if(url.searchParams.has('add')&&url.searchParams.has('title')){
+   url.searchParams.delete('title');
+   next=url.pathname+url.search;
+  }
+ }
+ return '/auth/google?'+new URLSearchParams({next:safeNext(next)});
+}
 export function isAccountSession(value:unknown):value is AccountSession{if(!value||typeof value!=='object')return false;const s=value as AccountSession,u=s.user;if(typeof s.enabled!=='boolean'||!(s.csrfToken===null||typeof s.csrfToken==='string'))return false;if(u===null)return s.csrfToken===null;if(!u||typeof u!=='object')return false;return s.enabled&&!!s.csrfToken&&Number.isSafeInteger(u.id)&&u.id>0&&typeof u.email==='string'&&(u.name===null||typeof u.name==='string')&&(u.picture===null||typeof u.picture==='string')&&['reader','admin'].includes(u.role)&&[null,'config','granted'].includes(u.adminSource);}
+const REFRESH_PATH='/auth/admin/video-refresh/';
+/** One video's refresh request: read it, queue it, cancel it. The ID rule is the one the API applies. */
+const videoRefreshRoute=(path:string,method:string)=>path.startsWith(REFRESH_PATH)&&VIDEO_REFRESH_VIDEO_ID.test(path.slice(REFRESH_PATH.length))&&['GET','POST','DELETE'].includes(method);
+/** A write whose answer was lost, or that the server did not explain, may still have taken effect. Every other
+ * code is a definite refusal. */
+export const outcomeUnknown=(error:unknown)=>!(error instanceof AccountError)||error.code==='ACCOUNT_UNAVAILABLE';
 export async function accountFetch<T>(path:string,session:AccountSession|null,options:{method?:'GET'|'PUT'|'POST'|'DELETE';body?:unknown;signal?:AbortSignal}={},fetcher:typeof fetch=fetch):Promise<T>{
  const adminRead=/^\/auth\/admin\/(?:content(?:\?[^#\r\n]*)?|channels\?view=(?:directory|uploads))$/.test(path)&&(options.method??'GET')==='GET';
- if(!adminRead&&!/^\/auth\/(?:me(?:\/(?:follows|saves|feed|feed-token|api-keys(?:\/[1-9]\d{0,19})?))?|users(?:\/[1-9]\d*\/role)?|admin\/(?:user-activity|channels|channel-requests|youtube-quota))$/.test(path))throw new AccountError('INVALID_REQUEST');
+ if(!adminRead&&!videoRefreshRoute(path,options.method??'GET')&&!/^\/auth\/(?:me(?:\/(?:follows|saves|feed|feed-token|api-keys(?:\/[1-9]\d{0,19})?))?|users(?:\/[1-9]\d*\/role)?|admin\/(?:user-activity|channels|channel-requests|youtube-quota))$/.test(path))throw new AccountError('INVALID_REQUEST');
  const method=options.method??'GET';if(method!=='GET'&&(!session?.user||!session.csrfToken))throw new AccountError('SIGN_IN_REQUIRED');
  let response:Response;try{response=await fetcher(path,{method,credentials:'same-origin',cache:'no-store',signal:options.signal??AbortSignal.timeout(12000),headers:{Accept:'application/json',...(method!=='GET'?{'x-csrf-token':session!.csrfToken!}:{}),...(options.body!==undefined?{'Content-Type':'application/json'}:{})},...(options.body!==undefined?{body:JSON.stringify(options.body)}:{})});}catch{throw new AccountError('ACCOUNT_UNAVAILABLE',true);}
  const value:unknown=await response.json().catch(()=>null);

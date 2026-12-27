@@ -16,9 +16,9 @@ export function mayorCoverage(rows:readonly Record<string,unknown>[]|undefined,d
   return {date,observed,pending,status:observed===null?'unknown':observed!==MAYOR_EXPECTED_BUCKETS?'partial':pending?'provisional':'complete'};});
 }
 export function coverageLabel(c:BucketCoverage|undefined){
- if(!c||c.status==='unknown')return '來源涵蓋未知（分類日桶數未提供）';
+ if(!c||c.status==='unknown')return '來源涵蓋未知（未提供每日分類紀錄數）';
  // A provisional date is fully covered; the dashed line alone marks it (the method block explains why).
- return c.status==='complete'||c.status==='provisional'?`來源涵蓋 ${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS} 個分類日桶`:`來源涵蓋 ${c.observed}/${MAYOR_EXPECTED_BUCKETS} 個分類日桶，觀測未完整`;
+ return c.status==='complete'||c.status==='provisional'?`來源涵蓋 ${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS} 筆紀錄（4 類 × 7 天）`:`來源涵蓋 ${c.observed}/${MAYOR_EXPECTED_BUCKETS} 筆紀錄（4 類 × 7 天），觀測未完整`;
 }
 /** Short per-point tag: full coverage needs none; partial and unknown are named separately. */
 export function coverageTag(c:BucketCoverage|undefined){return c?.status==='complete'||c?.status==='provisional'?'':c?.status==='partial'?'（未完整）':'（涵蓋未知）';}
@@ -28,7 +28,7 @@ export function coverageCount(c:BucketCoverage|undefined){return c&&c.observed!=
 export function incompleteCoverageNote(coverage:readonly BucketCoverage[]){
  const incomplete=coverage.filter(c=>c.status==='partial'||c.status==='unknown');
  if(!incomplete.length)return null;
- return `${incomplete.map(c=>`${c.date} ${c.observed===null?'涵蓋未知':coverageCount(c)}`).join('、')} 的七日範圍分類日桶未完整或未知；這些日期的數值可能因缺少來源而偏低或偏高，不代表聲量下降。缺少的桶不補零。實線只用於涵蓋完整（${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS}）的日期；虛線是未完整或涵蓋未知的觀測，不應與實線直接比較。`;
+ return `${incomplete.map(c=>`${c.date} ${c.observed===null?'涵蓋未知':coverageCount(c)}`).join('、')} 的七日資料不完整或紀錄數未知。每個分類每天計 1 筆，共 4 類 × 7 天。缺少的紀錄不補零，數值可能偏高或偏低，不代表聲量下降。實線只用於涵蓋完整（${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS}）的日期；虛線是未完整或涵蓋未知的觀測，不應與實線直接比較。`;
 }
 /** Per-point preparation for one line. `solid` keeps only complete dates (drawn with small solid
  * markers, so an isolated complete point, including a true 0, stays visible). `partial` flags

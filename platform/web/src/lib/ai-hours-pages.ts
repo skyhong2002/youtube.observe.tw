@@ -1,5 +1,5 @@
 import "server-only";
-import {api,type Search} from "./api";
+import {api,type ApiResponse,type Search} from "./api";
 import type {ReportData} from "./report-contract";
 import {PAGE_SIZE,pageOffsets} from "./ai-hours-board";
 
@@ -12,12 +12,16 @@ export async function readAiReportPages(apiPath:string,search:Search){
     const offset=Math.max(0,Number(typeof search.offset==="string"?search.offset:0)||0);
     const first=await api<ReportData>(apiPath,explicit?search:{...search,limit:String(PAGE_SIZE),offset:String(offset)});
     if(!first.ok||explicit||!Array.isArray(first.response.data.rows))return first;
-    const data=first.response.data,rest=await Promise.all(pageOffsets(data.total,offset).map(at=>api<ReportData>(apiPath,{...search,limit:String(PAGE_SIZE),offset:String(at)},{optional:true})));
+    return {...first,response:await withLaterPages(apiPath,search,first.response,offset)};
+}
+/** The first page plus every later page that answered in order. */
+export async function withLaterPages(apiPath:string,search:Search,first:ApiResponse<ReportData>,offset=0):Promise<ApiResponse<ReportData>>{
+    const data=first.data,rest=await Promise.all(pageOffsets(data.total,offset).map(at=>api<ReportData>(apiPath,{...search,limit:String(PAGE_SIZE),offset:String(at)},{optional:true})));
     const rows=[...data.rows],sections=(data.sections??[]).map(s=>({...s,rows:[...s.rows]}));
     for(const page of rest){
         if(!page.ok||!Array.isArray(page.response.data.rows))break;
         rows.push(...page.response.data.rows);
         page.response.data.sections?.forEach((s,i)=>sections[i]?.rows.push(...s.rows));
     }
-    return {...first,response:{...first.response,data:{...data,rows,sections,limit:Math.max(rows.length,1),offset}}};
+    return {...first,data:{...data,rows,sections,limit:Math.max(rows.length,1),offset}};
 }

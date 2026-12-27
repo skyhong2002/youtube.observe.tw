@@ -1,3 +1,5 @@
+import {taipeiCalendarDate} from './format';
+import {mayorDay as shift} from '../components/mayor-dates';
 import type { LaunchPoint, LaunchSample, VideoLaunchData } from '../../../api/src/video-launch-contracts';
 
 export const launchLink = (id: string, days: number) =>
@@ -31,10 +33,17 @@ export const launchReasons = {
     upcoming: '尚未到上架時間，暫無法比較。',
 };
 
-export function verdict(data: VideoLaunchData, point: LaunchPoint) {
+export function launchDay(data: VideoLaunchData, point: LaunchPoint, requestedAt?: string) {
+    const date=shift(taipeiCalendarDate(data.start),point.days);
+    const today=taipeiCalendarDate(requestedAt);
+    const state=point.closed?'沒有觀看紀錄':date && today && date>today?'尚未到達':'尚未結束';
+    return {date,state};
+}
+
+export function verdict(data: VideoLaunchData, point: LaunchPoint, requestedAt?: string) {
     if (data.reason) return launchReasons[data.reason] ?? '暫無法建立同頻道比較，請參考原始觀測。';
-    if (!point.closed) return '這個觀測日還沒結束，暫不比較。';
-    if (!point.target) return '這支影片當天沒有觀看紀錄，無法排名。';
+    const {date,state}=launchDay(data,point,requestedAt);
+    if (!point.closed || !point.target) return (date??'觀測日')+' '+state+(point.closed?'，無法排名。':'，暫不比較。');
     if (point.q1 == null || point.q3 == null) return '對照影片不足 ' + data.minimum + ' 支，僅列出實際觀測。';
     if (point.target.views > point.q3) return '高於頻道常態';
     if (point.target.views < point.q1) return '低於頻道常態';

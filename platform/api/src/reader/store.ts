@@ -3,7 +3,7 @@ import {AccountError,FOLLOWS_MAX,SAVES_MAX,utcSql,utc,type Follow,type FollowKin
 export interface AccountStore {
  ready():Promise<boolean>;close():Promise<void>;
  follows(id:number):Promise<Follow[]>;follow(id:number,kind:FollowKind,target:string,on:boolean,at:Date):Promise<void>;
- saves(id:number):Promise<Saved[]>;save(id:number,kind:SaveKind,target:string,on:boolean,note:string,at:Date):Promise<void>;
+ saves(id:number):Promise<Saved[]>;save(id:number,kind:SaveKind,target:string,on:boolean,note:string,at:Date,ifAbsent?:boolean):Promise<void>;
  feedStatus(id:number):Promise<string|null>;rotateFeed(id:number,hash:string,at:Date):Promise<void>;revokeFeed(id:number):Promise<void>;feedUser(hash:string):Promise<number|null>;
 }
 /** Separate bounded pool; account writes never use the public report Reader. */
@@ -23,9 +23,11 @@ export function mysqlAccountStore(databaseUrl:string):AccountStore{
    await db.execute('INSERT INTO ts_reader_follows (user_id,kind,target,created_at) VALUES (?,?,?,?)',[id,kind,value,utcSql(at)]);
   });},
   async saves(id){return (await query('SELECT kind,target,note,created_at,updated_at FROM ts_reader_saves WHERE user_id=? ORDER BY updated_at DESC,kind,target LIMIT 500',[id])).map(r=>({kind:r.kind as SaveKind,target:String(r.target),note:String(r.note),createdAt:utc(r.created_at),updatedAt:utc(r.updated_at)}));},
-  async save(id,kind,value,on,note,at){await transaction(id,async db=>{
+  async save(id,kind,value,on,note,at,ifAbsent){await transaction(id,async db=>{
    if(!on){await db.execute('DELETE FROM ts_reader_saves WHERE user_id=? AND kind=? AND target=?',[id,kind,value]);return;}
    const [rows]=await db.query<RowDataPacket[]>('SELECT target FROM ts_reader_saves WHERE user_id=? AND kind=? AND target=?',[id,kind,value]);
+   // The user row is locked for the transaction, so another tab cannot insert between this check and the write.
+   if(ifAbsent&&rows.length)return;
    if(!rows.length){const [counts]=await db.query<RowDataPacket[]>('SELECT COUNT(*) n FROM ts_reader_saves WHERE user_id=?',[id]);if(Number(counts[0]?.n)>=SAVES_MAX)throw new AccountError('SAVE_LIMIT',409);}
    await db.execute('INSERT INTO ts_reader_saves (user_id,kind,target,note,created_at,updated_at) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE note=VALUES(note),updated_at=VALUES(updated_at)',[id,kind,value,note,utcSql(at),utcSql(at)]);
   });},

@@ -21,6 +21,7 @@
 .skip:focus { top: 12px; }
 .main { max-width: 1152px; margin: auto; padding: 0; }
 .edition { font-size: 12px; line-height: 1.7; margin-top: 6px; color: var(--muted); }
+.mastheadCloudCentre .edition { font-size: 12px; font-weight: 400; color: var(--muted); }
 .mastheadTagline { font-size: 14px; line-height: 1.6; color: var(--ink); letter-spacing: .04em; }
 .columns { display: grid; grid-template-columns: minmax(180px, .85fr) minmax(0, 2fr) minmax(210px, 1fr); align-items: start; gap: 20px; }
 .left, .center, .right { min-width: 0; }
@@ -204,8 +205,6 @@
 .gapList { display: flex; flex-direction: column; gap: 10px; }
 .gapGroup { display: grid; grid-template-columns: 80px minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; }
 .liveCover { position: relative; grid-row: 1 / span 2; align-self: start; width: 80px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; }
-.liveBadge { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border-radius: 3px; background: var(--color-red-700); color: #fff; font-size: 12px; font-weight: 600; line-height: 16px; }
-.liveBadge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .gapGroupTitle { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 .gapGroupTitle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .liveTitle { font-size: 13px; line-height: 1.5; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -379,3 +378,72 @@
 /* A long channel name (「TBS NEWS DIG Powered by JNN」) stops at two lines so its figures stay level. */
 @media (min-width: 641px) { .journalistName > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } }
 .journalistName > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+
+/* Empty windows use a horizontal lockup. Keep the actual mark in the same
+   h1 for the header's scroll reveal and leave packed canvas geometry intact. */
+.editionScope, .cloudFallback { display: none; }
+.cloudMessage, .cloudFallback { color: var(--ink); font-size: 13px; }
+.mastheadCloud:has([data-keyword-window-pane]:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 48px;
+  margin-bottom: 10px;
+}
+.mastheadCloudFrame:has([data-keyword-window-pane]:empty) {
+  aspect-ratio: auto;
+  margin: 0;
+  container-type: normal;
+}
+.mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre {
+  position: static;
+  transform: none;
+  flex-flow: row wrap;
+  justify-content: center;
+  gap: 0 12px;
+  text-align: left;
+  --u: 1px;
+  --logo: 36;
+}
+.mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre :is(.mastheadTagline, .edition) { margin-top: 0; }
+.mastheadCloudFrame:has([data-keyword-window-pane]:empty) .editionScope { display: inline; }
+.mastheadCloud:has([data-keyword-window-pane]:empty) .cloudCaption {
+  /* Beside the mark from 1024px up; a wider basis would drop it to a second row and push the topics down. */
+  flex: 1 1 28rem;
+  max-width: 38rem;
+  margin: 0;
+}
+.mastheadCloud:has([data-keyword-window-pane]:empty) .cloudFallback { display: block; }
+/* A long ranked term can fit the wide canvas but miss the active one. */
+@media (max-width: 639px) {
+  .mastheadCloud:has(.mastheadCloudCompact[data-empty]) .cloudFallback { display: block; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .mastheadCloud:has(.mastheadCloudMedium[data-empty]) .cloudFallback { display: block; }
+}
+@media (min-width: 1024px) {
+  .mastheadCloud:has(.mastheadCloudWide[data-empty]) .cloudFallback { display: block; }
+}
+.heroImage:has([data-thumbnail-state="missing"]) { display: none; }
+
+@media (width < 40rem) {
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudCentre {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 12px;
+    flex-direction: row;
+  }
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .mastheadCloud:has([data-keyword-window-pane]:empty) { gap: 4px; margin-bottom: 8px; }
+  /* 完整排行 below leads to the same page. */
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadCloudLink { display: none; }
+  .mastheadCloudFrame:has([data-keyword-window-pane]:empty) .mastheadTagline { flex-basis: auto; text-align: center; font-weight: 600; }
+}

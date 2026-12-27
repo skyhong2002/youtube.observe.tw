@@ -1,6 +1,9 @@
+import {VIDEO_REFRESH_VIDEO_ID} from '../../../shared/video-refresh';
 /** Fixed same-origin development bridge. Production Fastify owns these routes. */
 export function privateRoute(path:string,method:string){
  if(path==='/auth/google'||path==='/auth/google/callback'||path==='/auth/me'||path==='/auth/users'||path==='/auth/admin/user-activity'||path==='/auth/admin/channels')return method==='GET';
+ const prefix='/auth/admin/video-refresh/';
+ if(path.startsWith(prefix))return VIDEO_REFRESH_VIDEO_ID.test(path.slice(prefix.length)) && ['GET','POST','DELETE'].includes(method);
  if(path==='/auth/keyword-trends')return method==='GET'||method==='POST';
  if(path==='/auth/logout')return method==='POST';
  if(/^\/auth\/users\/[1-9]\d{0,15}\/role$/.test(path))return method==='PUT'&&Number.isSafeInteger(Number(path.split('/')[3]));

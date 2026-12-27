@@ -9,6 +9,7 @@ import {resolveRoute} from "./routes";
 import {publicApiUrl} from "./public-data";
 import {publicRenderDecision} from "./public-render";
 import {reportLinkPrefetch, type ReportData} from "./report-contract";
+import {renderSettled} from './render-settled';
 
 test("people routes keep exact spelling and queries through public rendering",()=>{
     const path="people/"+encodeURIComponent("林 %41");
@@ -48,4 +49,23 @@ test("comparison labels, coverage, denominator and filtered channel deep links",
     assert.ok(angle.includes("angle="+encodeURIComponent("台灣")+"#channel-events"));
     assert.match(angle,/已分析 6 \/ 7 天/);
     assert.doesNotMatch(angle,/NaN|Infinity/);
+});
+
+test("empty comparisons retain their dimension across the full 90-day search",async ()=>{
+    const data={coverage:{...channel.coverage,observedDays:0},channels:[]};
+    const html=await renderSettled(createElement(ChannelComparisonView,{data,meta,search:{by:"angle"}}));
+    assert.match(html,/href="\/ai\/aspects\?by=angle&amp;date=2026-12-13&amp;days=90"/);
+    assert.match(html,/href="\/ai\/days">查閱每日議題/);
+    assert.doesNotMatch(html,/長條顯示/);
+});
+
+test("a fully unclassified dimension retains its source link without a percentage bar",()=>{
+    const only=[{label:"無法判斷",events:channel.events,videos:channel.videos}];
+    for(const by of ["angle","camp"]){
+        const data={coverage:channel.coverage,channels:[{...channel,camps:only,angles:only}]};
+        const html=renderToStaticMarkup(createElement(ChannelComparisonView,{data,meta,search:{by}}));
+        assert.match(html,/則事件均無足夠依據/);
+        assert.doesNotMatch(html,/100\.0%|style="flex:/);
+        assert.ok(html.includes(by+"="+encodeURIComponent("無法判斷")+"#channel-events"));
+    }
 });

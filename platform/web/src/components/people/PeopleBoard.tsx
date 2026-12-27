@@ -1,7 +1,9 @@
+import {defaultWindow} from "@/components/people/default-window";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import type {PeopleReport, PersonReport} from "../../../../shared/people";
 import {api, rejectMalformedPayload, type Search} from "@/lib/api";
+import {queryString} from "@/lib/query-string";
 import {reportStyle as ui} from "@/lib/report-styles";
 import {Heading, Unavailable} from "@/components/ReportUI";
 import {rankingPictures, profilePicture} from "./people-pictures";
@@ -19,7 +21,7 @@ export async function PeopleBoard({apiPath, search, title, path}: {
         if (result.status === 422) return <>
             <Heading title={title} method={false}/>
             <p className={ui.note}>這段期間的資料量過大，請縮短觀測期間。</p>
-            <Link className={ui.link} prefetch={false} href={path+"?days=7"}>查看最近 7 天 →</Link>
+            <Link className={ui.link} prefetch={false} href={path+queryString({...search, days:"7", offset:undefined})}>查看 7 天 →</Link>
         </>;
         return <Unavailable status={result.status} title={title}/>;
     }
@@ -30,6 +32,16 @@ export async function PeopleBoard({apiPath, search, title, path}: {
         rejectMalformedPayload();
         return <Unavailable status={502} title={title}/>;
     }
-    const portrait = "name" in data ? await profilePicture(data.name) : undefined;
-    return <PeopleView data={data} meta={meta} search={search} pictures={pictures} portrait={portrait}/>;
+    if ('ranking' in data && apiPath==='people') {
+        const view=await defaultWindow(api,apiPath,search,{data,meta});
+        return <PeopleView {...view} pictures={pictures}/>;
+    }
+    if ("name" in data) {
+        const [view,portrait]=await Promise.all([
+            defaultWindow(api,apiPath,search,{data,meta}),
+            profilePicture(data.name),
+        ]);
+        return <PeopleView {...view} portrait={portrait}/>;
+    }
+    return <PeopleView data={data} meta={meta} search={search} pictures={pictures}/>;
 }

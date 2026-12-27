@@ -15,6 +15,6 @@ test('upcoming streams render as a video table with thumbnail, channel and sched
   assert.match(html, /<img[^>]*Gp_gqAaKXQ4/);
   assert.match(html, /href="\/videos\/Gp_gqAaKXQ4"[^>]*>預告標題<\/a>/);
   assert.match(html, /href="\/channels\/12"/);
-  assert.match(html, /<time dateTime="2026-12-12T20:30:00.000Z">2026\/12\/13 上午04:30<\/time>/);
+  assert.match(html, /<time dateTime="2026-12-12T20:30:00.000Z">2026-12-13 04:30<\/time>/);
   assert.match(html, /<span[^>]*>舊版 API 頻道<\/span>/, 'a row without a channel id keeps its name as text');
 });

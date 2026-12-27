@@ -25,7 +25,7 @@ test('session wire validation distinguishes disabled, signed out and verified se
 });
 test('login next stays local and login/gates SSR contain no private session data',()=>{
  for(const path of ['https://outside.test','//outside.test','/\\outside.test','/auth/google','/auth/me?x=1','/a\n'])assert.equal(safeNext(path),'/my');
- assert.equal(new URL(loginHref('/keywords/交通/videos?days=7'),'https://youtube.observe.tw').searchParams.get('next'),'/keywords/交通/videos?days=7');
+ assert.equal(new URL(loginHref('/keywords/交通/videos?days=7'),'https://youtube.observe.tw').searchParams.get('next'),encodeURI('/keywords/交通/videos?days=7'));
  const gate=renderToStaticMarkup(createElement(ReaderGate,{next:'/my',children:'private account data'}));assert.match(gate,/載入中/);assert.doesNotMatch(gate,/private account data/);
  const panel=renderToStaticMarkup(createElement(LoginPanel,{error:'raw-provider-detail'}));assert.match(panel,/登入未完成/);assert.doesNotMatch(panel,/raw-provider-detail|test-csrf-token|reader@example/);
 });

@@ -35,7 +35,7 @@ export function ScrollMore({ next, shown, total, unit }: { next?: string; shown:
     return <div ref={sentinel} className="my-4 text-center text-sm text-zinc-500 dark:text-zinc-400" aria-live="polite">
         {next
             ? <a href={next} onClick={(event) => { event.preventDefault(); startTransition(() => router.replace(next, { scroll: false })); }} className="underline-offset-2 hover:underline">
-                {pending ? "載入中…" : `已顯示 ${count(shown)}${total === null ? "" : ` / ${count(total)}`} ${unit}，往下捲動載入更多`}
+                {pending ? "載入中…" : `已顯示 ${count(shown)}${total === null ? "" : ` / ${count(total)}`} ${unit} · 載入更多`}
             </a>
             : total !== null && shown >= total && `已顯示全部 ${count(total)} ${unit}`}
     </div>;

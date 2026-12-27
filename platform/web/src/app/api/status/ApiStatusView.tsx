@@ -3,16 +3,20 @@ import { useEffect, useState } from 'react';
 import TableScroller from '@/components/TableScroller';
 import { openApiPath } from '@/lib/api-docs';
 import { SERVICE_LABELS, fetchApiAvailability, type ApiAvailability } from '@/lib/api-status';
+import {dateTime as taipei} from '@/lib/format';
 import { table } from '@/lib/table-styles';
 
 const border = 'border-b border-zinc-200 align-top dark:border-zinc-800';
 const button = 'inline-flex min-h-9 items-center rounded-full border border-zinc-300 px-3 text-sm hover:border-brand-600 disabled:opacity-50 dark:border-zinc-700';
 const ok = 'rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300';
-const bad = 'rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300';
-const taipei = (value: string) => new Date(value).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'medium', timeStyle: 'medium' });
+const bad = 'rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-900 dark:bg-red-950 dark:text-red-200';
 
-/** Sticky endpoint column; at every width each cell stays on one line (long text is cut
- * with an ellipsis and a full-text title) and the table scrolls sideways. */
+const localPurpose:Record<string,string>={
+  '/api/v1/videos':'影片觀測與篩選', '/api/v1/channels':'頻道排行與篩選', '/api/v1/home':'首頁摘要與熱門標籤',
+  '/api/v1/live/current':'即時直播排行', '/api/v1/tags':'頻道分類', '/api/v1/people':'人物排行',
+  '/api/v1/ai/days':'每日公共議題', '/api/v1/keywords':'熱門標籤排行', '/api/v1/groups':'研究群組',
+};
+
 function Endpoints({ rows, purposes, label }: { rows: ApiAvailability['endpoints']; purposes: Record<string, string>; label: string }) {
   return (
     <TableScroller card label={label}>
@@ -27,7 +31,7 @@ function Endpoints({ rows, purposes, label }: { rows: ApiAvailability['endpoints
         <tbody>
           {rows.map((e) => {
             const path = openApiPath(e.path);
-            const purpose = purposes[`${e.method} ${path}`] ?? '—';
+            const purpose = localPurpose[path] ?? purposes[`${e.method} ${path}`] ?? '—';
             return (
               <tr key={`${e.method} ${e.path}`} className={table.row}>
                 <th scope="row" className={`${table.lead} ${border} text-left font-mono font-normal`}>
@@ -36,8 +40,8 @@ function Endpoints({ rows, purposes, label }: { rows: ApiAvailability['endpoints
                   </div>
                 </th>
                 <td className={`${table.cell} ${border} whitespace-nowrap font-mono text-xs`}>{e.method}</td>
-                <td className={`${table.cell} ${border} whitespace-nowrap`}>
-                  <span className={table.clip} title={purpose}>{purpose}</span>
+                <td className={`${table.cell} ${border} min-w-40 whitespace-normal!`}>
+                  <span className="[overflow-wrap:anywhere]">{purpose}</span>
                 </td>
               </tr>
             );
@@ -49,6 +53,7 @@ function Endpoints({ rows, purposes, label }: { rows: ApiAvailability['endpoints
 }
 
 export default function ApiStatusView({ purposes }: { purposes: Record<string, string> }) {
+  const [query, setQuery] = useState('');
   const [data, setData] = useState<ApiAvailability | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -68,8 +73,13 @@ export default function ApiStatusView({ purposes }: { purposes: Record<string, s
   }, [attempt]);
   // Only a completed check may be presented as current; never while a retry is in flight.
   const shown = state === 'ready' ? data : null;
-  const current = shown?.endpoints.filter((e) => !e.path.endsWith('.php')) ?? [];
-  const legacy = shown?.endpoints.filter((e) => e.path.endsWith('.php')) ?? [];
+  const term = query.trim().toLowerCase();
+  const filtered = shown?.endpoints.filter(e => {
+    const path = openApiPath(e.path);
+    return [path, e.path, localPurpose[path], purposes[`${e.method} ${path}`]].some(value => value?.toLowerCase().includes(term));
+  });
+  const current = filtered?.filter((e) => !e.path.endsWith('.php')) ?? [];
+  const legacy = filtered?.filter((e) => e.path.endsWith('.php')) ?? [];
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
@@ -91,7 +101,7 @@ export default function ApiStatusView({ purposes }: { purposes: Record<string, s
           <section aria-labelledby="availability" className="space-y-3">
             <h2 id="availability" className="text-lg font-semibold">服務可用性</h2>
             <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">
-              {shown.status === 'ok' ? '公開 API 目前可以回應。' : '公開 API 目前部分無法使用，請稍後再試。'}
+              {shown.status === 'ok' ? '公開 API 目前可以回應。' : shown.services.length>0 && shown.services.every(s=>s.status==='unavailable') ? '目前列出的服務均無法使用，請稍後重新檢查。' : '部分服務異常，請依下方各服務狀態判斷是否可用。'}
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {shown.services.map((service) => (
@@ -110,7 +120,14 @@ export default function ApiStatusView({ purposes }: { purposes: Record<string, s
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
               共 {shown.endpoints.length} 個公開 GET 端點。參數與回應欄位見 <a href="/api" className="text-brand-700 underline underline-offset-2 dark:text-brand-400">API 文件</a>。
             </p>
-            <Endpoints rows={current} purposes={purposes} label="公開 API 端點（可左右捲動）" />
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="grid min-w-0 gap-1 text-sm">搜尋端點或用途
+                <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="例如 videos"
+                  className="min-h-11 min-w-0 rounded-md border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950" />
+              </label>
+              {term && <p role="status" className="text-sm">{filtered?.length ? `符合 ${filtered.length} 個端點` : '沒有符合的端點，請更換關鍵字。'}</p>}
+            </div>
+            {current.length > 0 && <Endpoints rows={current} purposes={purposes} label="公開 API 端點（可左右捲動）" />}
             {legacy.length > 0 && (
               <details className="rounded-lg border border-zinc-300 dark:border-zinc-800">
                 <summary className="cursor-pointer px-3 py-2 text-sm font-medium">舊版 PHP 相容端點（{legacy.length}）</summary>

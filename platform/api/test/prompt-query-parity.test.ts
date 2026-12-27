@@ -13,6 +13,7 @@ function fixture(){
   if(sql.includes('SELECT u_id,LEFT(title,256) AS title,flag_del FROM urt_channel'))return [{title:'合成頻道'}];
   if(sql.includes('MAX(a.date_from)'))return [{date:params.includes('%[3]%')?'2038-04-01 00:00:00':'2038-04-03 00:00:00'}];
   if(sql.includes('MAX(publishedAt)'))return [{date:'2038-04-02 12:00:00'}];
+  if(sql.includes('AS active_records'))return [];
   if(sql.includes('COUNT('))return [{n:0}];
   if(sql.includes('SELECT a.pk')||sql.includes('SELECT v.pk'))return [];
   throw new Error('Unexpected query');
@@ -48,7 +49,8 @@ it('accepted daily scopes use exactly the generator planner source queries',asyn
    const actual=[...f.statements];f.statements.length=0;
    const db={query:async(sql:string,params:unknown[])=>[f.query(sql,params),[]]} as unknown as Pick<Connection,'query'>;
    const plan=await planAi(db,{kind:'daily',from:'2038-04-01 00:00:00',to:'2038-04-01 23:59:59',dataType:'oneday',userToken:'CLI',condition});
-   expect(actual).toEqual(f.statements);expect(r.json().data.prompt).toBe(plan.prompt);expect(r.json().data.schema).toEqual(plan.schema);
+   // The read-only per-channel check follows the planner's queries and is not one of them.
+   expect(actual.pop()!.sql).toContain('AS active_records');expect(actual).toEqual(f.statements);expect(r.json().data.prompt).toBe(plan.prompt);expect(r.json().data.schema).toEqual(plan.schema);
   }
   const omitted=await f.app.inject('/api/v1/ai/days/prompt?date=2038-04-01');
   const explicit=await f.app.inject('/api/v1/ai/days/prompt?date=2038-04-01&condition=all');expect(omitted.json().data).toEqual(explicit.json().data);

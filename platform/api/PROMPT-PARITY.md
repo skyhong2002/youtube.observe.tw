@@ -33,6 +33,16 @@ denotes one complete day. Daily generation still requires exactly one complete
 Taipei day, regardless of data-type label. Channel periods retain the planner's
 31-day bound. Preview and execution both use the fixed `CLI` user scope.
 
+Single-day previews add `sourceChecks`: for every channel with a summary for exactly
+that day, the conditions that hold and the first that does not, in this order: period,
+data type, `CLI` producer, not deleted, taxonomy condition, source limit, channel
+title, unique title, parseable payload, then the event filter one condition at a time.
+It comes from one aggregated read after the planner's own queries (3 s deadline, at most
+1000 channels, no summary text) plus the rows the planner already read, so it cannot
+change the selection or the prompt. If that read fails, `status` is `unavailable` and the
+preview is still returned. Other producers' tokens are counted, never returned. Custom
+ranges and channel previews omit the field.
+
 Channel default/max source limits are 120/500; daily default/max is 1000.
 Explicit invalid limits fail rather than clamp. A missing channel returns 404.
 

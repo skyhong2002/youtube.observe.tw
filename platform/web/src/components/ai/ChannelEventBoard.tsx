@@ -1,3 +1,5 @@
+import {Published} from "./EventSources";
+import {AnalysisTitle} from "./AnalysisTitle";
 import Link from "next/link";
 import {eventPerspective} from "../../../../shared/ai-perspective";
 import {ChannelAvatar} from "../ChannelAvatar";
@@ -12,6 +14,7 @@ import {DataNotice,Empty,Heading,Tabs} from "@/components/ReportUI";
 import {ReportMethod} from "@/components/ReportMethod";
 import {ToneDot} from "../people/ObservationControls";
 import {YouTubeFacade} from "./YouTubeFacade";
+import {DateJump} from "./AiDateControls";
 
 const termStyle=ui.tag+" min-h-10 items-center wrap-anywhere text-sm hover:bg-zinc-200 dark:hover:bg-zinc-700";
 function Terms({terms,date}:{terms:string[];date?:string}){
@@ -36,6 +39,7 @@ export function ChannelEventBoard({data,meta,path,search}:{
     const {angle,camp,focus,derived}=eventPerspective(event);
     const available=videos.filter(v=>v.title!==null);
     const unavailable=videos.filter(v=>v.title===null);
+    const recorded=available.filter(v=>v.analysisTitle).length;
     const fields=[
         {label:"報導焦點",value:focus},
         {label:"報導角度",value:angle},
@@ -72,11 +76,22 @@ export function ChannelEventBoard({data,meta,path,search}:{
                     </p>
                 </section>
                 <section id="event-videos" tabIndex={-1} className="mt-6 scroll-mt-24 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-                    <h2 className="mb-3 text-base font-semibold">引用影片 <span className="ml-1 text-sm font-normal tabular-nums text-zinc-600 dark:text-zinc-400">{count(videos.length+event.invalidReferences)} 支</span></h2>
+                    <h2 className="mb-3 text-base font-semibold">引用影片 <span className="ml-1 text-sm font-normal tabular-nums text-zinc-600 dark:text-zinc-400">{count(videos.length+event.invalidReferences)} 筆引用 · 可核對 {count(available.length)} 支</span></h2>
+                    {available.length>0&&<p className="-mt-1 mb-3 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-400">影片標題與發布時間取自本站目前收錄的資料，時間為台北時間。{recorded===available.length?"當時標題取自 AI 分析時讀取的紀錄。":"標明「未保存」的影片，標題可能與 AI 分析時不同。"}</p>}
                     {available.length>0&&<ul className={"grid gap-x-4 gap-y-5 "+(available.length>1?"sm:grid-cols-2":"max-w-xl")}>
-                        {available.map(({videoId,title})=><li key={videoId} className="min-w-0">
+                        {available.map(({videoId,title,publishedAt,analysisTitle})=><li key={videoId} className="min-w-0">
+                            <div className="mb-2 text-sm leading-relaxed">
+                                <Link href={`/videos/${videoId}`} prefetch={false} className="font-medium wrap-anywhere hover:underline">{title}</Link>
+                                {title===videoId&&<span className="ml-1 text-[13px] text-zinc-600 dark:text-zinc-400">（標題未收錄，以影片編號代替）</span>}
+                                {analysisTitle?<AnalysisTitle className="mt-0.5 block text-[13px]" current={title===videoId?null:title} original={analysisTitle}/>
+                                    :<span className="mt-0.5 block text-[13px] text-zinc-600 dark:text-zinc-400">AI 分析當時標題：未保存</span>}
+                                <span className="mt-0.5 block text-[13px] text-zinc-600 dark:text-zinc-400">來源 · {event.channelTitle} · <Published at={publishedAt??null}/></span>
+                                <span className="flex flex-wrap gap-x-4 text-[13px]">
+                                    <Link href={`/videos/${videoId}`} prefetch={false} className={ui.link+" inline-flex min-h-9 items-center"}>開啟影片頁 →<span className="sr-only">：{title}</span></Link>
+                                    <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noopener noreferrer" className={ui.link+" inline-flex min-h-9 items-center"}>在 YouTube 開啟 ↗<span className="sr-only">：{title}（另開視窗）</span></a>
+                                </span>
+                            </div>
                             <YouTubeFacade title={title!} videoId={videoId}/>
-                            <Link href={`/videos/${videoId}`} prefetch={false} className="block pt-2 text-sm leading-relaxed font-medium wrap-anywhere hover:underline">{title}</Link>
                             {event.evidence?.filter(item=>item.videoId===videoId).map(item=>
                                 <details key={item.name} className="mt-1 text-[13px] text-zinc-700 dark:text-zinc-300">
                                     <summary className="cursor-pointer py-2"><ToneDot tone={item.tone}/> {item.name} · 標題語氣{item.tone} · 信心{item.confidence}</summary>
@@ -105,6 +120,11 @@ export function ChannelEventBoard({data,meta,path,search}:{
                     </li>)}
                 </ul>:<p className="my-2 text-sm text-zinc-600 dark:text-zinc-400">這份彙整只引用這則事件。</p>}
                 <Link className={ui.link+" flex min-h-11 items-center text-sm"} href={`${path}?date=${date}`}>查看頻道當日分析 →</Link>
+                {/* Another day opens the channel's list: this event and its stored record belong to one date. */}
+                <div className="mt-1 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+                    <h2 className="mb-2 text-base font-semibold">看這個頻道的其他日期</h2>
+                    <DateJump action={path} date={date}/>
+                </div>
             </aside>
         </div>
         <ReportMethod path={path} meta={meta} notes={[

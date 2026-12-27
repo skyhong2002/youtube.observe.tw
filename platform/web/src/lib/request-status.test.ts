@@ -53,3 +53,30 @@ test('valid event names preserve dynamic private rendering including the UTF-16 
  }
  assert.equal(reportRequestStatus(new URL('http://localhost:3100/ai/days/2026-10-14/events')),null);
 });
+
+test('bad filter recovery is readable on phones, specific and never reflects unknown parameters', async()=>{
+ for(const [path,reason,href] of [
+  ['/videos?from=2026-10-11&to=2026-10-10','結束日期早於開始日期','/videos'],
+  ['/videos?hours=9000','最近幾小時須為 1 至 8760','/videos'],
+  ['/videos?limit=0','顯示筆數須為 1 至 1000','/videos'],
+  ['/boards/view?from=invalid','看板篩選條件無效','/boards'],
+ ]){
+  const response=proxy(new NextRequest('http://localhost:3100'+path+'&token=private-example'));
+  assert.equal(response.status,400);
+  const body=await response.text();
+  assert.ok(body.includes(reason) && body.includes('href="'+href+'"') && body.includes('width=device-width'));
+  assert.doesNotMatch(body,/private-example|<script/);
+  assert.match(response.headers.get('content-security-policy')!,/default-src 'none'; style-src 'sha256-/);
+ }
+});
+
+test('native correction escapes public filters and never carries credentials or private board data', async()=>{
+ const query=new URLSearchParams({from:'2026-10-11',to:'2026-10-10',q:'"><script>&交通',min:'138',offset:'30',token:'private-example'});
+ const response=proxy(new NextRequest('http://localhost:3100/videos?'+query));
+ const html=await response.text();
+ assert.match(html,/name="q" value="&quot;&gt;&lt;script&gt;&amp;交通"/);
+ assert.match(html,/name="min" value="138"/);
+ assert.doesNotMatch(html,/<script|private-example|name="offset"/);
+ assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+ assert.doesNotMatch(await proxy(new NextRequest('http://localhost:3100/boards/view?name=private-example&'+query)).text(),/private-example|交通/);
+});

@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import type { Reader } from '../db/client.js';
 import { BadQuery, NotFound, type Query } from './query.js';
 import { latest, text } from './normalize.js';
+import {charted,storedCategoryDates,storedWords} from './stored-dates.js';
 import { cacheFilters, range, table, weights, type Register } from './table.js';
 import { cacheLineageNote, publishedTagCache, unknownViewVideos, unknownViewNotes } from './cache-lineage.js';
 import { groupDefinitions } from './group-definitions.js';
@@ -49,13 +50,16 @@ export function registerComparisons(register: Register, reader: Reader, clock: (
             rows.push(row);
         }
         const keys=sources.flatMap((s,i)=>terms.map((term,j)=>({key:`series_${i}_${j}`,label:groups.length>1?`${s.name}／${term}`:term})));
+        const series=keys.map(({key,label})=>({name:label,unit:type==='tags_video'?'影片引用':type==='tags_views'?'觀看引用':'重要度',points:rows.map(r=>({time:String(r.date),value:r[key] as number|null}))}));
+        // Several groups have several scopes and no single first date; only one selection is answered.
+        const stored=!derived?.sources&&groups.length===1&&!charted(series)?await storedCategoryDates(reader,groups[0]!.filters,storedWords(type)):undefined;
         const unknownViews=sources.reduce((n,s)=>n+s.unknownViews,0);
         const filters=group&&trends?[
             {key:'view',label:'頻道分類',type:'select' as const,value:group,options:Object.entries(groupDefinitions).map(([value,d])=>({value,label:d.label}))},
             {key:'type',label:'觀測度量',type:'select' as const,value:type,options:[{value:'tags_views',label:'觀看引用'},{value:'tags_video',label:'影片引用'},{value:'tags_result',label:'重要度'}]},
             {key:'from',label:'起日',type:'date' as const,value:period.from},{key:'to',label:'迄日',type:'date' as const,value:period.to},
         ]:undefined;
-        return {filters,analysis:derived?.analysis,...table(title,[{key:'date',label:'日期',kind:'date'},...keys.flatMap(({key,label})=>[{key,label,kind:'number' as const},{key:`${key}：日數`,label:`${label} 覆蓋日`,kind:'number' as const}])],rows,q,{updatedAt:latest(...sources.flatMap(s=>s.records.flatMap(r=>[r.mtime,r.ctime]))),series:keys.map(({key,label})=>({name:label,unit:type==='tags_video'?'影片引用':type==='tags_views'?'觀看引用':'重要度',points:rows.map(r=>({time:String(r.date),value:r[key] as number|null}))})),notes:[...(derived?.notes??[cacheLineageNote]),'使用精確分類條件的日快取，累加當日與前六日。分類可以重疊；不合併不同條件的單分類快取來冒充交集。','重要度沿用舊版 ×100 量尺；詞彙屬於快取產生當時的來源，新聞文章數不參與觀看計算。',...unknownViewNotes(unknownViews,groups.length>1?'各分類採用的日快取（分類可重疊，合計可能重複）':'採用的日快取')]}),evidenceCoverage:{unknownViewVideos:unknownViews}};
+        return {filters,analysis:derived?.analysis,...table(title,[{key:'date',label:'日期',kind:'date'},...keys.flatMap(({key,label})=>[{key,label,kind:'number' as const},{key:`${key}：日數`,label:`${label} 覆蓋日`,kind:'number' as const}])],rows,q,{updatedAt:latest(...sources.flatMap(s=>s.records.flatMap(r=>[r.mtime,r.ctime]))),series,...(stored?{storedDates:stored}:{}),notes:[...(derived?.notes??[cacheLineageNote]),'使用精確分類條件的日快取，累加當日與前六日。分類可以重疊；不合併不同條件的單分類快取來冒充交集。','重要度沿用舊版 ×100 量尺；詞彙屬於快取產生當時的來源，新聞文章數不參與觀看計算。',...unknownViewNotes(unknownViews,groups.length>1?'各分類採用的日快取（分類可重疊，合計可能重複）':'採用的日快取')]}),evidenceCoverage:{unknownViewVideos:unknownViews}};
     };
     register('/tags/compare',(_p,q)=>{
         if(q.tags!==undefined&&(typeof q.tags!=='string'||q.tags.length>2048))throw new BadQuery('Invalid comparison terms.');

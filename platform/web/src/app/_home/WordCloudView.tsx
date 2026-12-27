@@ -128,6 +128,7 @@ function Canvas({
   return (
     <div
       ref={root}
+      data-empty={words.length ? undefined : true}
       onKeyDown={(event)=>{if(event.key==='Escape'&&active){event.preventDefault();event.stopPropagation();const restore=tapped;show(null);if(restore)(trigger.current as HTMLElement|null)?.focus();}}}
       className={`relative ${className}`}
       onPointerLeave={(event) => {

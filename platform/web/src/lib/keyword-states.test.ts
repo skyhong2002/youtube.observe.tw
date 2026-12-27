@@ -26,7 +26,7 @@ const summary=(patch:Partial<HomeKeywordSummary>={}):HomeKeywordSummary=>({vocab
 const today=(patch:Partial<HomeKeywordSummary>={})=>summary({from:'2026-10-11T16:00:00.000Z',...patch});
 const meta=(coverage:ReportMeta['coverage']={}):ReportMeta=>({schemaVersion:1,requestedAt:'2026-10-12T00:00:00Z',updatedAt:null,timezone:'Asia/Taipei',source:'mariadb',dataset:'live',warnings:[],coverage});
 const checkedWindow=(markup:string)=>(markup.match(/<input[^>]*>/g)??[]).filter(input=>/\schecked=""/.test(input)).map(input=>input.match(/value="(\w+)"/)?.[1]);
-const EMPTY_WORDING=/尚無收錄的發布影片|尚未出現共同詞彙/;
+const EMPTY_WORDING=/尚無收錄的發布影片|沒有符合排行條件的共同詞彙/;
 
 test('state kinds: only a confirmed successful read with no rows is empty; unknown and unread states stay distinct',()=>{
  const kind=(s:HomeKeywordSummary|null)=>homeKeywordState(s,'week').kind;
@@ -58,7 +58,7 @@ test('completion count: null, omitted or malformed freshVideos is unknown progre
  }
  // Known states keep their prior messages.
  assert.equal(state({sourceVideos:5,freshVideos:0}).kind,'not-computed');assert.match(state({sourceVideos:5,freshVideos:0}).message??'',/近七日收錄 5 支影片，尚無完成比對的影片；沒有比對資料不代表沒有相關影片/);
- assert.equal(state({sourceVideos:5,freshVideos:4}).message,'近七日已完成比對 4 支影片，尚未出現共同詞彙。');
+ assert.equal(state({sourceVideos:5,freshVideos:4}).message,'近七日已完成比對 4 支影片，沒有符合排行條件的共同詞彙。個別影片仍可能比對到未列入排行的詞。');
  assert.equal(state({sourceVideos:0,freshVideos:0}).message,'近七日尚無收錄的發布影片。');
  assert.equal(state({sourceVideos:0,freshVideos:null}).kind,'empty');
  assert.equal(state({sourceVideos:null,freshVideos:null}).message,'近七日尚無可確認的比對結果。');
@@ -91,7 +91,7 @@ test('/keywords loaded: API order, selected-period links, partial views show the
 test('/keywords today states: empty, unknown, unavailable, not synchronized and not computed are each labelled and never a table',()=>{
  const week=summary({rows:[row(1,{term:'週詞'})]});
  const cases:[unknown,string,RegExp][]=[
-  [today({sourceVideos:5,freshVideos:4}),'empty',/過去24小時已完成比對 4 支影片，尚未出現共同詞彙/],
+  [today({sourceVideos:5,freshVideos:4}),'empty',/過去24小時已完成比對 4 支影片，沒有符合排行條件的共同詞彙/],
   [today({sourceVideos:0,freshVideos:0}),'empty',/過去24小時尚無收錄的發布影片/],
   [undefined,'unknown',/尚未提供過去24小時關鍵字摘要；狀態未知，不代表沒有相關影片/],
   [today({status:'unavailable',rows:[row(2,{term:'舊資料詞'})]}),'unavailable',/過去24小時關鍵字觀測目前無法完整讀取/],

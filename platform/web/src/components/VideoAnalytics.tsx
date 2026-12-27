@@ -49,7 +49,7 @@ export async function VideoAnalytics({apiPath,search,path}:{apiPath:string;searc
      <td className={table.num}><ObservationValue value={r.views}/></td><td className={table.num}><ObservationValue value={r.likes}/></td><td className={table.num}><ObservationValue value={r.comments}/></td>
     </tr>)}</tbody>
    </table>
-  </TableScroller> : <Empty title="尚無有效影片統計歷史"/>}
+  </TableScroller> : <Empty title="尚無有效影片統計歷史" description="本站還沒有這部影片的每日統計紀錄，不代表沒有人觀看。"/>}
   {COMMENTS_PUBLISHED&&<>
   <div className="analytics-grid"><Chart title="逐時留言與回覆" points={c.hourly} unit="則"/><Chart title="逐日留言與回覆" points={c.daily} unit="則"/></div>
   <SectionHeading title="最多留言與回覆的帳號"/>

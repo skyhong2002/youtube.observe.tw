@@ -55,6 +55,7 @@ test('a profile listing counted results passes its real counts to the coverage n
  const rows=[row('AbCdEfGh123','第一部',10),row('BbCdEfGh123','第二部',null)];
  const html=renderToStaticMarkup(createElement(ImageConfigContext.Provider,{value:{...imageConfigDefault,...config.images}},createElement(KeywordProfile,{keyword:'交通',description:'範圍說明',data:{rows,total:1137,limit:50,offset:0,hasNext:true,totalStatus:'exact'},meta,notice:null,tabs:null,filters:null,pagination:null})));
  assert.match(html,/目前條件共 1,137 部符合・本頁顯示 2 部。/);
+ assert.match(html,/<details class="[^"]*"><summary[^>]*>.*篩選影片與日期<\/summary>.*<\/details>.*<details class="[^"]*"><summary[^>]*>.*標籤圖片與關聯<\/summary>.*data-relations-state=.*<\/details>.*符合共同標籤的影片/s);
  assert.doesNotMatch(html,/空列表|沒有符合這個共同標籤|目前沒有可呈現的符合影片/);
  // Coverage metrics the API did not send stay unknown.
  assert.ok(html.includes('<dt>符合標籤</dt><dd>未提供</dd>'));
@@ -75,4 +76,17 @@ test('keyword profile never converts an uncounted or unavailable video total to 
   const html=renderToStaticMarkup(createElement(KeywordProfile,{keyword:'交通',description:'範圍說明',data:{rows:[],total:null,limit:50,offset:0,hasNext:false,totalStatus},meta,notice:null,tabs:null,filters:null,pagination:null}));
   assert.ok(html.includes(totalStatus==='not-computed'?'總數未計算':'總數暫時無法取得'));assert.doesNotMatch(html,/0 部|— 部/);
  }
+});
+
+import {keywordTextSearch} from './keyword-text-search';
+test('text search carries shared filters but starts a separate result set and keeps the exact window',()=>{
+ const requestedAt='2026-10-11T16:01:00Z';
+ const search={q:'先前',channelIds:'1,2',not:'6',min:'150',column:'viewCount',offset:'50',cursor:'ignored',rankingPool:'early',since:'2026-10-10T12:34:00.000Z',until:'2026-10-11T12:34:00.000Z'};
+ const next=new URL(keywordTextSearch('交通&路況',search,requestedAt)!,'https://example.invalid');
+ assert.equal(next.pathname,'/videos');
+ assert.deepEqual(Object.fromEntries(next.searchParams),{q:'交通&路況',channelIds:'1,2',not:'6',min:'150',column:'viewCount',since:search.since,until:search.until});
+ assert.equal(keywordTextSearch('測'.repeat(101),{},requestedAt),null);
+ assert.equal(keywordTextSearch('交通',{days:'7'},requestedAt),'/videos?q=%E4%BA%A4%E9%80%9A&from=2026-10-05&to=2026-10-12');
+ assert.equal(keywordTextSearch('交通',{days:'7',from:'2026-10-08',to:'2026-10-10'},requestedAt),'/videos?from=2026-10-08&to=2026-10-10&q=%E4%BA%A4%E9%80%9A');
+ for(const rest of [{cursor:'opaque'},{to:'2026-09-01'}])assert.equal(keywordTextSearch('交通',{days:'7',...rest},requestedAt),null);
 });

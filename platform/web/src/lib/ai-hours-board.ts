@@ -17,7 +17,7 @@ export function taipeiHour(value:string):{date:string;hour:string}{
  const iso=new Date(at+8*3600000).toISOString();return {date:iso.slice(0,10),hour:iso.slice(11,13)};
 }
 export function aiHoursTitle(date:string|null,condition:string){
- if(!date)return '當日分時事件整理';
+ if(!date)return '分時事件整理';
  return ({green:`泛綠媒體在 ${date} 每小時主要報導`,blue:`泛藍媒體在 ${date} 每小時主要報導`,neutral:`較無偏媒體在 ${date} 每小時主要報導`,world:`${date} 國際新聞每小時報導`,finance:`${date} 財經新聞每小時報導`} as Record<string,string>)[condition]??`${date} 當日分時事件整理`;
 }
 export function shiftDate(date:string,days:number){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}

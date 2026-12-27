@@ -34,14 +34,14 @@ test('gate notices cover login-disabled, sign-in, permission, disabled, schema a
  for(const [state,expected] of cases)assert.match(html(createElement(GateNotice,{state})),expected,state.kind);
  const retry=html(createElement(GateNotice,{state:{kind:'session-error',message:'x'},action:createElement('button',null,'重試')}));assert.match(retry,/重試/);
  const summary=html(createElement(GateSummary,{info:parseStatus({enabled:true,writeEnabled:false,schemaReady:true,status:'ready',phase:'review-record-only',applied:false,applicationStatus:'not-applied',rankingOverlayEnabled:false})}));
- assert.match(summary,/未開放（僅能預覽）/);assert.match(summary,/排行疊加關閉/);
+ assert.match(summary,/只能查看與預覽，不能送出決定/);assert.match(summary,/不可以<\/span>[\s\S]*送出/);assert.match(summary,/不會改變熱門標籤排行/);assert.doesNotMatch(summary,/疊加|寫入開關/);
 });
 test('current ranking-overlay status renders the available review console gate',()=>{
  const info=parseStatus({enabled:true,writeEnabled:true,schemaReady:true,status:'ready',phase:'ranking-display-applied',applied:false,applicationStatus:'not-applied',rankingOverlayEnabled:true});
  const out=html(createElement(GateSummary,{info}));
- assert.match(out,/覆核功能：可讀取/);assert.match(out,/寫入：已開放/);
- assert.match(out,/排行顯示決定已啟用/);assert.match(out,/文字比對只記錄/);
- assert.doesNotMatch(out,/排行疊加關閉|回應格式無法驗證/);
+ assert.match(out,/也可以送出決定/);assert.match(out,/核准或駁回提案、恢復顯示/);
+ assert.match(out,/「排行顯示」決定正在影響熱門標籤排行/);assert.match(out,/「文字比對」只記錄/);
+ assert.doesNotMatch(out,/不可以|疊加|回應格式無法驗證/);
 });
 test('detail escapes stored term/reason, shows selected provenance and audit, and never dumps payload',()=>{
  const detail=parseDetail({review:raw(),audit:[{sequence:'5',request_id:REQ,actor:'user:7',action:'submit',reason:XSS_REASON,before:null,after:raw(),created_at:'2026-10-01T00:00:00.000Z'}]});
@@ -60,8 +60,8 @@ test('list renders empty state and approved rows without the record-only label',
 test('preview shows server-resolved term, write-gate state, and never claims application',()=>{
  const after=parseReview(raw()),preview:ReviewPreview={command:{requestId:REQ,id:ID,action:'submit',reason:'r',vocabularyVersion:'v2026_10',termKey:KEY,ruleVersion:'exact-text-v1',context:'youtube-text-matching',decision:'keep'},before:null,after,previewHash:HASH,warnings:['覆核只記錄提案與決策，尚未套用排行或文字比對；原始詞彙與命中證據保留。'],writes:0,applied:false,applicationStatus:'not-applied'};
  const gated=html(createElement(PreviewView,{preview,writeEnabled:false}));
- assert.match(gated,/寫入開關未開放：可以預覽，但無法執行/);assert.match(gated,/&lt;img src=x/);assert.match(gated,new RegExp(NOT_APPLIED_NOTICE));assert.match(gated,new RegExp(REQ));assert.doesNotMatch(gated,APPLIED_CLAIM);
- assert.doesNotMatch(html(createElement(PreviewView,{preview,writeEnabled:true})),/無法執行/);
+ assert.match(gated,/現在只能預覽，不能送出/);assert.match(gated,/&lt;img src=x/);assert.match(gated,new RegExp(NOT_APPLIED_NOTICE));assert.match(gated,new RegExp(REQ));assert.doesNotMatch(gated,APPLIED_CLAIM);
+ assert.doesNotMatch(html(createElement(PreviewView,{preview,writeEnabled:true})),/不能送出/);
  const decide=html(createElement(PreviewView,{preview:{...preview,command:{requestId:REQ,id:ID,action:'approve',reason:'r',expectedRevision:2},before:parseReview(raw()),after:parseReview(raw({status:'approved',revision:3}))},writeEnabled:true}));
  assert.match(decide,/待覆核（修訂 2）→ 已核准（修訂 3）/);assert.doesNotMatch(decide,APPLIED_CLAIM);
 });

@@ -4,10 +4,10 @@ import {dateTime,share,taipeiCalendarDate} from './format';
 import {shareColumn} from './report-table';
 test('UTC Z instants from the v1 API render in Asia/Taipei, including across Taipei midnight',()=>{
  assert.equal(dateTime('2026-10-11T16:00:00.000Z'),dateTime('2026-10-12T00:00:00+08:00'));
- assert.match(dateTime('2026-10-11T16:00:00.000Z'),/^2026\/10\/12\D*12:00$/);
- assert.match(dateTime('2026-10-11T15:59:00.000Z'),/^2026\/10\/11\D*11:59$/);
- assert.equal(dateTime('2026-10-11T16:00:00.000Z',true),'2026/10/12');
- assert.equal(dateTime('2026-10-12',true),'2026/10/12');
+ assert.match(dateTime('2026-10-11T16:00:00.000Z'),/^2026-10-12 00:00$/);
+ assert.match(dateTime('2026-10-11T15:59:00.000Z'),/^2026-10-11 23:59$/);
+ assert.equal(dateTime('2026-10-11T16:00:00.000Z',true),'2026-10-12');
+ assert.equal(dateTime('2026-10-12',true),'2026-10-12');
  assert.equal(dateTime('not-a-date'),'未記錄');
 });
 test('calendar dates derived from UTC instants use the Taipei day, date-only values pass through',()=>{

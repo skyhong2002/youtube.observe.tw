@@ -4,6 +4,7 @@ import {publishedTagCache,cacheLineageNote,cacheWindowNotes,unknownViewVideos,un
 import {ReportReadBound} from './cache-weights.js';
 import {BadQuery,NotFound,bounded,dateFilter,type Query} from './query.js';
 import {text,latest,taipeiDate} from './normalize.js';
+import {storedDates,storedWords} from './stored-dates.js';
 import {table,range,type Register} from './table.js';
 import {cities,candidateAliases,CANDIDATE_LIST_VERSION} from './city-definitions.js';
 export const MAYOR_TAGS=['3','4','5','6'] as const;
@@ -40,6 +41,8 @@ export function foldCandidateAliases(words:Map<string,number>){
  for(const[name,aliases]of Object.entries(candidateAliases))for(const alias of aliases){const n=words.get(alias);if(n===undefined)continue;words.delete(alias);words.set(name,(words.get(name)??0)+n);}
  return words;
 }
+/** One city differs from another only in its candidate list, so the four categories' dates serve every city page. */
+export const storedMayorDates=(reader:Reader,metric:Metric)=>storedDates(reader,sql`the_date`,sql`urt_show_tag_date WHERE ${selection} AND ${storedWords(metric)}`);
 const lineageIdentity=(row:Row)=>JSON.stringify([row._cacheLineage??null,row._cacheWindow??null]);
 export const mayorReadBudget=()=>({remaining:TOTAL_BYTES});
 /** Shared city/person reader: exact date interval, newest revision and bounded verified bodies. */
@@ -80,9 +83,10 @@ export function registerMayor(register:Register,reader:Reader,clock:()=>Date){
  const hasData=()=>rows.some(row=>candidates.some(candidate=>Number(row[candidate])>0.000001));
  if(!hasData()&&!period.explicit){const newest=(await reader.rows(sql`SELECT MAX(the_date) AS latest_date FROM urt_show_tag_date WHERE ${selection} AND ${sql.identifier(metric)} IS NOT NULL`))[0],date=text(newest?.latest_date).slice(0,10);if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&date!==period.to){period=mayorPeriod(q,requestClock,date);source=await readBuckets(reader,period,metric,taipeiDate(now));rows=mayorObservations(period.dates,candidates,source);fallbackDate=date;}}
  if(!hasData()&&!text(q.type)&&metric==='tags_views'){const alternative=await readBuckets(reader,period,'tags_video',taipeiDate(now)),alternativeRows=mayorObservations(period.dates,candidates,alternative);if(alternativeRows.some(row=>candidates.some(candidate=>Number(row[candidate])>0.000001))){metric='tags_video';source=alternative;rows=alternativeRows;}}
+ const stored=rows.some(row=>candidates.some(candidate=>row[candidate]!==null))?undefined:await storedMayorDates(reader,metric);
  const incomplete=rows.filter(row=>Number(row.observedBuckets)<28).length;
  return{...table(city.label+'人物提及觀測',[{key:'date',label:'日期',kind:'date'},...candidates.flatMap(c=>[{key:c,label:c,kind:'number' as const},{key:`${c}：占比`,label:`${c} 占比 %`,kind:'number' as const}]),{key:'observedBuckets',label:'已觀測分類日桶',kind:'number'},{key:'pendingBuckets',label:'累積中分類日桶',kind:'number'}],rows,q,{
- updatedAt:latest(...source.records.flatMap(r=>[r.mtime,r.ctime])),bucketCoverage:rows.map(r=>({date:String(r.date),observedBuckets:Number(r.observedBuckets),pendingBuckets:Number(r.pendingBuckets)})),series:candidates.map(c=>({name:c,unit:METRICS[metric],points:rows.map(r=>({time:String(r.date),value:r[c] as number|null}))})),
+ updatedAt:latest(...source.records.flatMap(r=>[r.mtime,r.ctime])),...(stored?{storedDates:stored}:{}),bucketCoverage:rows.map(r=>({date:String(r.date),observedBuckets:Number(r.observedBuckets),pendingBuckets:Number(r.pendingBuckets)})),series:candidates.map(c=>({name:c,unit:METRICS[metric],points:rows.map(r=>({time:String(r.date),value:r[c] as number|null}))})),
  filters:[{key:'type',label:'觀測度量',type:'select',value:metric,options:Object.entries(METRICS).map(([value,label])=>({value,label}))},{key:'from',label:'開始日期',type:'date',value:period.from},{key:'to',label:'結束日期',type:'date',value:period.to},{key:'days',label:'預設天數',type:'number',value:String(period.days)},{key:'today',label:'回溯天數',type:'number',value:q.today===undefined?'':String(period.today)}],
  notes:[cacheLineageNote,...cacheWindowNotes(source.records),...(metric==='tags_views'?unknownViewNotes(source.coverage.unknownViewVideos,'各分類採用的日快取（分類可重疊，合計可能重複）'):[]),`人物名單為中選會 ${CANDIDATE_LIST_VERSION} 審定的縣市長候選人；同名者的提及無法區分，二字姓名也可能命中其他詞。`,'顯示四類頻道的七日原始提及量，分類可重疊；這不是支持度、民調或不重複觀眾。占比為該人物的原始量除以名單中所有人物的原始量；沿用目前 Laravel 計算，不套用政治立場權重。',`觀測期間 ${period.from}～${period.to}；${incomplete} 個日期未具備完整 28 個分類日桶。快取缺值、無效或發布暫停均保留空缺。`,`每個日桶在該日起 ${MAYOR_SETTLE_DAYS} 天內會反覆重算，觀看數與影片數仍在累積；七日範圍含這類日桶的日期畫成虛線，數值之後會再變動，偏低不代表聲量下降。`,...(fallbackDate?[`預設期間無人物提及，改用最新快取日期 ${fallbackDate}。`]:[]),...(metric!==requestedMetric?['觀看引用缺少人物提及，依原報表改用影片引用；度量已同步更新。']:[])]
  }),evidenceCoverage:{...source.coverage,from:period.from,to:period.to,metric,requestedMetric,fallbackDate,partialWindowDates:incomplete,dataAvailable:hasData()}};

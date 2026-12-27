@@ -58,11 +58,11 @@ const FAMILY_ROOTS: Record<string, Crumb> = {
   mayor: { name: '地方人物觀測', path: '/mayor' },
 };
 // Section labels mirror the report tabs in report-navigation.ts.
-const CHANNEL_SECTIONS: Record<string, string> = { insights: '報導分析', videos: '影片', comments: '留言', cloud: '關鍵詞', trends: '趨勢', people: '人物', ai: 'AI 議題', 'ai/days': '每日分析', prompt: '提示詞預覽' };
+const CHANNEL_SECTIONS: Record<string, string> = { insights: '報導分析', videos: '影片', comments: '留言', cloud: '關鍵詞', trends: '趨勢', people: '人物', ai: 'AI 議題', 'ai/days': 'AI 重點整理', prompt: 'AI 讀取資料' };
 const TAG_SECTIONS: Record<string, string> = { channels: '頻道', videos: '影片', comments: '留言', cloud: '關鍵詞', days: '逐日', trends: '趨勢', compare: '詞彙比較', 'live/videos': '直播影片' };
 const KEYWORD_SECTIONS: Record<string, string> = { videos: '影片', cloud: '關鍵詞', days: '逐日', 'groups/trends': '群組趨勢', 'live/trends': '直播趨勢' };
 const LIVE_SECTIONS: Record<string, string> = { current: '即時直播', days: '每日直播', periods: '期間', hours: '逐時', channels: '頻道', tags: '分類', continuous: '連續直播', 'trends/daily': '每日趨勢', 'walls/news': '新聞直播電視牆', 'walls/china': '中國直播電視牆', 'walls/alternate': '其他直播電視牆' };
-const AI_SECTIONS: Record<string, string> = { days: '每日公共議題', hours: '每小時議題', periods: '跨日議題', aspects: '觀點比較', 'days/prompt': '提示詞預覽', people: '人物觀點', wall: '來源影片牆', history: '跨日來源脈絡' };
+const AI_SECTIONS: Record<string, string> = { days: '每日公共議題', hours: '分時事件', periods: '跨日議題', aspects: '觀點比較', 'days/prompt': 'AI 讀取資料', people: '人物觀點', wall: '來源影片牆', history: '跨日來源脈絡' };
 const GROUP_SECTIONS: Record<string, string> = { ranking: '排行', trends: '趨勢', live: '直播' };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -102,7 +102,7 @@ export function reportTitle(route: ReportRoute, segments: string[], subject: Rep
   if (family === 'ai' && id) {
     if (id === 'days' && DATE.test(rest[0] ?? '')) {
       const condition = rest[1] && rest[1] !== 'prompt' ? `｜${clip(rest[1], 40)}` : '';
-      return `每日公共議題 ${rest[0]}${condition}${rest.at(-1) === 'prompt' ? '｜提示詞預覽' : ''}`;
+      return `每日公共議題 ${rest[0]}${condition}${rest.at(-1) === 'prompt' ? '｜AI 讀取資料' : ''}`;
     }
     if (id === 'days' && /^\d+$/.test(rest[0] ?? '')) return `每日彙整 #${rest[0]}｜${rest[2] === 'history' ? '跨日來源脈絡' : '議題來源與分析'}`;
     if (id === 'events' && /^\d+$/.test(rest[0] ?? '')) return `AI 議題 #${rest[0]}｜${AI_SECTIONS[rest[1] ?? ''] ?? '議題來源與分析'}`;
