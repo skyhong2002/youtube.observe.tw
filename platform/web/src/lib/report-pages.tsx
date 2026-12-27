@@ -228,7 +228,7 @@ async function ReportBody({
         return (
             <>
                 <Heading
-                    lead={!Object.keys(search).length && data.offset===0 && <LiveSummary stream={data.rows[0]}/>}
+                    lead={!Object.keys(search).length && data.offset===0 && <LiveSummary stream={data.rows[0]} asOf={meta.requestedAt}/>}
                     title={data.rows.length ? <LiveHeading stamp={meta.updatedAt} requestedAt={meta.requestedAt} title={route.title}/> : route.title}
                     meta={meta}
                 />

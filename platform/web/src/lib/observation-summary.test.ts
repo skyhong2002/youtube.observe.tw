@@ -20,8 +20,9 @@ test('channel comparison calculates the gap, handles ties and omits unavailable 
  assert.equal(render(h(ChannelSummary,{rows:[]})),'');
 });
 test('live comparison uses the same stream and omits partial or inconsistent peaks',()=>{
- const stream={id:'Video000001',channelTitle:'甲',currentViewers:3200,todayPeak:4000};
- assert.match(render(h(LiveSummary,{stream})),/href="\/videos\/Video000001".*3,200 人在線.*少 800 人/);
- assert.match(render(h(LiveSummary,{stream:{...stream,todayPeak:3200}})),/達到觀測日峰值/);
- for(const change of [{partialLogEvidence:true},{todayPeak:2000}])assert.equal(render(h(LiveSummary,{stream:{...stream,...change}})),'');
+ const asOf='2026-12-27T16:05:00Z';
+ const stream={updatedAt:'2026-12-27T16:01:00Z',id:'Video000001',channelTitle:'甲',currentViewers:3200,todayPeak:4000};
+ assert.match(render(h(LiveSummary,{asOf,stream})),/href="\/videos\/Video000001".*3,200 人在線.*少 800 人/);
+ assert.match(render(h(LiveSummary,{asOf,stream:{...stream,todayPeak:3200}})),/達到觀測日峰值/);
+ for(const change of [{partialLogEvidence:true},{todayPeak:2000},{updatedAt:null},{updatedAt:'2026-12-27T15:59:59Z'}])assert.equal(render(h(LiveSummary,{asOf,stream:{...stream,...change}})),'');
 });
