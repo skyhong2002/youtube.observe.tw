@@ -1,6 +1,7 @@
 import {defaultWindow} from "@/components/people/default-window";
 import {EmptyVideoResults} from '@/components/EmptyVideoResults';
 import Link from 'next/link';
+import {ChannelSummary,LiveSummary} from '@/components/ObservationSummary';
 import {shortDateTime} from '@/lib/format';
 import {LiveHeading,ObservationAge} from '@/components/ObservationAge';
 import {readKeywordMetadata} from './keyword-metadata-server';
@@ -159,6 +160,7 @@ async function ReportBody({
             <>
                 <Heading
                     title={category ? `${category} · 分類頻道` : route.title}
+                    lead={path==='/channels' && !Object.keys(search).length && data.offset===0 && data.ranking.column==='view_week' && <ChannelSummary rows={data.rows}/>}
                     meta={meta}
                 />
                 <DataNotice meta={meta} />
@@ -226,6 +228,7 @@ async function ReportBody({
         return (
             <>
                 <Heading
+                    lead={!Object.keys(search).length && data.offset===0 && <LiveSummary stream={data.rows[0]}/>}
                     title={data.rows.length ? <LiveHeading stamp={meta.updatedAt} requestedAt={meta.requestedAt} title={route.title}/> : route.title}
                     meta={meta}
                 />

@@ -19,3 +19,13 @@ export function trackResponses(app: FastifyInstance) {
   });
   return { get size() { return size; } };
 }
+
+export function registerDrainGuard(app: FastifyInstance, stopping: () => boolean) {
+  app.addHook('onRequest', async (request, reply) => {
+    if (!stopping() || request.url === '/up') return;
+    // The gateway can still serve the static policy without using a retiring UI or database.
+    if (request.routeOptions.url === '/robots.txt' && ['GET','HEAD'].includes(request.method)) return;
+    if (['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress ?? '')) return;
+    return reply.code(503).send({ status: 'draining' });
+  });
+}

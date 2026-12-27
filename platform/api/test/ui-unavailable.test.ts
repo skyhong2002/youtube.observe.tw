@@ -36,7 +36,10 @@ it('serves owned fallback for plain or HTML 5xx, broken streams and rejected scr
     }
     const head=await app.inject({method:'HEAD',url:'/channels/plain'});expect(head.statusCode).toBe(503);expect(head.body).toBe('');
     const flight=await app.inject({url:'/channels/plain',headers:{rsc:'1'}});expect(flight.statusCode).toBe(503);expect(flight.body).not.toContain('<html>');
-    for(const url of ['/robots.txt','/manifest.webmanifest','/brand/generation.json','/feeds/videos.xml','/feeds/opaque','/media/opaque','/_next/static/a.js','/image.jpg','/image.webp','/image.avif','/font.ttf','/font.woff2','/bundle.js.map']){
+    const policy=await app.inject('/robots.txt');
+    expect(policy.statusCode).toBe(200);
+    expect(policy.body).toContain('Sitemap: https://youtube.observe.tw/sitemap.xml');
+    for(const url of ['/manifest.webmanifest','/brand/generation.json','/feeds/videos.xml','/feeds/opaque','/media/opaque','/_next/static/a.js','/image.jpg','/image.webp','/image.avif','/font.ttf','/font.woff2','/bundle.js.map']){
       const response=await app.inject(url);expect(response.statusCode).toBe(503);expect(response.headers['content-type']).toBe('text/plain; charset=utf-8');expect(response.body).not.toContain('<html>');expect(response.body).not.toContain('private diagnostic');
     }
     for(const url of ['/channels?q=x.css','/groups/topic.json','/ai/days/2026-10-12/topic.txt']){

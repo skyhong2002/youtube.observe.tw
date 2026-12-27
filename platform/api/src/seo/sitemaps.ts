@@ -17,6 +17,12 @@ const staticPaths = [
     '/ai/days', '/ai/hours', '/ai/periods', '/ai/aspects', '/live/current', '/live/channels',
     '/live/hours', '/live/tags', '/live/periods', '/live/trends/daily', '/compare/titles', '/about', '/observe', '/api',
 ] as const;
+// Source changes after the original launch. No request, worker or build timestamps.
+const coreSummaryDate = '2026-12-27T16:37:23.000Z';
+const staticRevisions: Partial<Record<typeof staticPaths[number],string>> = {
+    '/people':'2026-12-14T15:48:15.000Z',
+    '/':coreSummaryDate, '/channels':coreSummaryDate, '/live/current':coreSummaryDate,
+};
 /** Mirrors web/src/lib/seo.ts: a video page with fewer daily points is noindex. */
 export const INDEXABLE_VIDEO_OBSERVATIONS = 2;
 // Limit submissions across the entire video family, independently of XML pagination.
@@ -159,7 +165,15 @@ export function createSitemaps(reader:Reader,options:SitemapOptions={}){
             };
         }
         const staticDate=absoluteDate(options.staticLastModified,now());
-        if(staticDate){const out=pages('static');for(const path of staticPaths)await out.add({path,lastmod:staticDate});await out.flush();}
+        if(staticDate){
+            const out=pages('static');
+            for(const path of staticPaths){
+                const revision=absoluteDate(staticRevisions[path],now());
+                if(path==='/people'&&!revision)continue;
+                await out.add({path,lastmod:revision && revision>staticDate?revision:staticDate});
+            }
+            await out.flush();
+        }
         // Snapshot ceiling is one indexed endpoint lookup, not a bucket inventory.
         // It keeps concurrent inserts from extending a generation indefinitely.
         for(const kind of ['channels','videos','tags'] as const){

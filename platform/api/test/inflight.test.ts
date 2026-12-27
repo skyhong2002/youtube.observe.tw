@@ -71,3 +71,27 @@ it('cancels a stalled HTML stream when the downstream response closes', async ()
     await ui.close();
   }
 });
+
+it('keeps the public robots policy available while Next is down and the gateway drains', async () => {
+  const app = Fastify();
+  const {registerDrainGuard} = await import('../../runtime/inflight.js');
+  let stopping = false;
+  registerDrainGuard(app, () => stopping);
+  await registerUiProxy(app, {origin:'http://127.0.0.1:1',htmlSecurity:{assets:new Map(),themeScript:'theme()'}});
+  const remoteAddress = '192.0.2.1';
+  try {
+    for (stopping of [false,true]) {
+      const response=await app.inject({url:'/robots.txt',remoteAddress,headers:{host:'example.invalid'}});
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('text/plain');
+      expect(response.body).toContain('User-Agent: *\nAllow: /\nDisallow: /auth\n');
+      expect(response.body).toContain('Disallow: /*&q=\n\nSitemap: https://youtube.observe.tw/sitemap.xml\n');
+      expect((await app.inject({method:'HEAD',url:'/robots.txt',remoteAddress})).statusCode).toBe(200);
+    }
+    for(const url of ['/channels','/robots.txt/extra','/robots.txt%2fextra']){
+      const response=await app.inject({url,remoteAddress});
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({status:'draining'});
+    }
+  } finally {await app.close();}
+});

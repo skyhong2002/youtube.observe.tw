@@ -205,3 +205,14 @@ describe('sitemap snapshot transport',()=>{
   try{expect((await app.inject('/sitemap.xml')).statusCode).toBe(503);await tick();const reads=f.queries.length;const r=await app.inject('/sitemap.xml');expect(r.statusCode).toBe(503);expect(r.body).toBe('{"error":"Sitemap unavailable."}');expect(r.headers['cache-control']).toBe('no-store');expect(f.queries).toHaveLength(reads);}finally{await app.close();}
  });
 });
+
+it('uses source-specific dates for the people report and core summaries without redating older reports',async()=>{
+ const maps=createSitemaps(fixture().reader,{...options,now:()=>Date.parse('2026-12-29T00:00:00Z')});
+ await maps.prepare();
+ const body=await maps.read('static','1');
+ const stamps=new Map(urls(body).map((url,i)=>[new URL(url).pathname,dates(body)[i]]));
+ expect(stamps.get('/people')).toBe('2026-12-14T15:48:15.000Z');
+ for(const path of ['/','/channels','/live/current'])expect(stamps.get(path)).toBe('2026-12-27T16:37:23.000Z');
+ expect(stamps.get('/about')).toBe('2026-10-11T01:02:03.000Z');
+ expect(dates(await maps.read())).toEqual(['2026-12-27T16:37:23.000Z']);
+});
