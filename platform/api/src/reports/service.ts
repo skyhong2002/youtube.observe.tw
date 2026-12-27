@@ -127,10 +127,24 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const adminExcluded=await rankingDisplayExclusions(reader);
             identities=identities.filter(identity=>qualified.has(identity.term)&&!tagDisplayExclusion(identity.term)&&!adminExcluded.has(identity.key));
         }
-        // The candidate IDs already prove exact term, rule and vocabulary membership.
-        // Match rows are unique per video and vocabulary. Keep the source PK, digest
-        // and latest-video checks, without a second evidence lookup per candidate.
-        const where = sql `${scope} ${keyword ? sql `AND ${fresh} AND ${latestKeywordVideo()}` : sql ``}`;
+        // For common terms a short calendar window is cheaper than reading
+        // the entire evidence history. This probe chooses a plan, never a count.
+        const wideKeyword=async()=>identities.length>0 && (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
+            WHERE vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})
+            LIMIT 1 OFFSET 8192`)).length>0;
+        const shortWindow=(days!==null && days<=7) || (from && to && Date.parse(to)-Date.parse(from)<=7*86400000);
+        const byDate=keyword && shortWindow && await wideKeyword();
+        // The match key is unique. EXISTS avoids duplicates across aliases,
+        // fields and offsets. Check the digest only after an exact evidence hit.
+        const marker=sql`STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
+            AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
+            AND m.rule_version=${rule} AND m.source_pk=v.pk`;
+        const verified=sql`CASE WHEN EXISTS(SELECT 1 FROM ts_video_tag_evidence e
+            WHERE e.video_id=m.video_id AND BINARY e.video_id=BINARY m.video_id
+              AND e.vocabulary_version=${version} AND e.rule_version=${rule}
+              AND ${keywordIdentityPredicate(identities)})
+            THEN (${fresh} AND ${latestKeywordVideo()}) ELSE FALSE END`;
+        const where = sql`${scope} ${byDate ? sql`AND ${verified}` : keyword ? sql`AND ${fresh} AND ${latestKeywordVideo()}` : sql``}`;
         // Keep the index boundary and membership queries unchanged. Only a text
         // search needs description context. LOCATE uses the raw needle (not the
         // escaped LIKE pattern). The UI verifies the literal text before marking it.
@@ -139,17 +153,15 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             ELSE '' END AS description` : sql``;
         const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
-        const source=keyword ? keywordCandidateSource(version!,identities,rule) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
+        const source=byDate ? sql`FROM urt_video v ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id`
+            : keyword ? keywordCandidateSource(version!,identities,rule) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
         const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
         let prefixPage:{rows:Row[];hasNext:true;total:null;totalStatus:'not-computed'}|undefined;
         // A bounded covering-index probe only chooses the plan. Repeated
         // evidence is not a count of videos. Rare terms keep the exact path.
         if(keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
            channelId===null && !ids.length && !exactWindow && !from && !to &&
-           hours===null && min===null && dayFrom===null && offset+limit<=512 && identities.length &&
-           (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
-               WHERE vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})
-               LIMIT 1 OFFSET 8192`)).length){
+           hours===null && min===null && dayFrom===null && offset+limit<=512 && await wideKeyword()){
             // The newest PKs in exactly the requested order form a prefix
             // of the whole archive. Resolve all membership predicates in the
             // same statement before the real offset. An older row cannot
@@ -158,14 +170,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 SELECT STRAIGHT_JOIN v.pk
                 FROM (SELECT pk FROM urt_video ORDER BY publishedAt DESC,pk DESC LIMIT 8192) recent_keys
                 STRAIGHT_JOIN urt_video v ON v.pk=recent_keys.pk
-                STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
-                  AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
-                  AND m.rule_version=${rule} AND m.source_pk=v.pk
-                WHERE CASE WHEN EXISTS(SELECT 1 FROM ts_video_tag_evidence e
-                    WHERE e.video_id=m.video_id AND BINARY e.video_id=BINARY m.video_id
-                      AND e.vocabulary_version=${version} AND e.rule_version=${rule}
-                      AND ${keywordIdentityPredicate(identities)})
-                  THEN (${fresh} AND ${latestKeywordVideo()}) ELSE FALSE END
+                ${marker} WHERE ${verified}
                 ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
             ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
             LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`);
@@ -181,9 +186,8 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // order then filesorts every full-width row (~2 s in Production).
             const after=!cursor?null:cursor.publishedAt===null?sql`v.publishedAt IS NULL AND v.pk<${cursor.pk}`:sql`(v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}) OR v.publishedAt IS NULL)`;
             const filter=after?sql`${where} AND (${after})`:where;
-            // Keyword reads start from distinct evidence IDs, so the metric index
-            // cannot stop the boundary scan early. Sort narrow PKs once, including
-            // the tie-break, then fetch just this page in the same statement.
+            // Sort narrow PKs with the tie-break, then hydrate only this page.
+            // The short date plan may also stop at the requested page boundary.
             if(keyword){
                 const rows=await reader.rows(sql`SELECT ${fields} FROM (
                     SELECT STRAIGHT_JOIN v.pk ${source} WHERE ${filter}
@@ -231,7 +235,17 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const coverage=async():Promise<Row[]|null>=>{
             if(!keyword)return [];
             if(omitHistoricalCoverage)return null;
-            try{return await reader.rows(sql `SELECT COUNT(*) AS sourceVideos,COALESCE(SUM(m.video_id IS NULL),0) AS unprocessedVideos,COALESCE(SUM(m.video_id IS NOT NULL AND (${fresh})),0) AS freshVideos,COALESCE(SUM(m.video_id IS NOT NULL AND NOT(${fresh})),0) AS staleVideos FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version} WHERE ${scope} AND ${latestKeywordVideo()}`);}
+            // Group by the single freshness check, preserving SQL NULL separately
+            // from both a stale match (0) and an absent marker (-1).
+            try{return await reader.rows(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
+                COALESCE(SUM(IF(match_state=-1,n,0)),0) AS unprocessedVideos,
+                COALESCE(SUM(IF(match_state=1,n,0)),0) AS freshVideos,
+                COALESCE(SUM(IF(match_state=0,n,0)),0) AS staleVideos
+                FROM (SELECT CASE WHEN m.video_id IS NULL THEN -1 ELSE (${fresh}) END AS match_state,COUNT(*) AS n
+                    FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id
+                    LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
+                      AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
+                    WHERE ${scope} AND ${latestKeywordVideo()} GROUP BY match_state) coverage_counts`);}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
         // Do not launch a full count in parallel with a bounded prefix.
