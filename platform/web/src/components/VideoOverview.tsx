@@ -74,7 +74,7 @@ export function VideoOverview({data,meta,path,description}:{data:VideoData;meta:
   {COMMENTS_PUBLISHED&&<VideoCommentSummary summary={data.commentSummary} id={v.id}/>}
   <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-x-12">
    <div className="min-w-0">
-    {observedPoints(live).length>0&&<section><SectionHeading title="直播同時在線"/><ObservationChart points={live} label="直播同時在線觀測" unit="人"/></section>}
+    {observedPoints(live).length>0&&<section><SectionHeading title="直播同時在線"/><ObservationChart videoId={v.id} points={live} label="直播同時在線觀測" unit="人"/></section>}
     {observedPoints(views).length>1&&<section><SectionHeading title="觀看數走勢"/><ObservationChart points={views} label="影片累計觀看數觀測" unit="次"/></section>}
     <section>
      <SectionHeading title="每日統計"/>

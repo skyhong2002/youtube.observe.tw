@@ -46,3 +46,12 @@ test('coverage splits the line and its tooltip names the bucket coverage', () =>
  assert.match(text,/^2026-10-02　來源涵蓋 12\/28/);
  assert.match(text,/人物提及：10（未完整）$/);
 });
+
+test('a theme redraw in a short zoom window keeps long series markers disabled on zoom-out',()=>{
+ const data=points(5001);
+ for(const window of [chartWindow(data.length),chartWindow(data.length,4971,5000)]){
+  const option=timeChartOption({points:data,label:'觀測',unit:'人',compact:false,window,theme});
+  assert.equal((option.series[0] as {showSymbol:boolean}).showSymbol,false);
+  assert.equal(option.series[0]!.data.length,data.length);
+ }
+});

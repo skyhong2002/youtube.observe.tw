@@ -182,3 +182,25 @@ it('passes one Location through when the UI repeats it, instead of crashing the 
     expect((await fetch(`http://127.0.0.1:${gateway.port}/page`)).status).toBe(200);
   } finally { await app.close(); await new Promise(resolve => ui.close(resolve)); }
 });
+
+it('keeps the keyword retry page but returns an uncacheable 503 only for a marked primary failure',async()=>{
+  const ui=Fastify(),app=Fastify();
+  const marker='<span hidden data-report-unavailable="true"></span>';
+  ui.get('/*',(req,reply)=>{
+    const body=req.url.includes('success')?'&lt;span data-report-unavailable="true"&gt;':marker;
+    return reply.header('cache-control','public, s-maxage=60').header('x-youtube-board-public-render','report')
+      .type('text/html').send('<!doctype html><html><body>'+body+'retry</body></html>');
+  });
+  const origin=await ui.listen({host:'127.0.0.1',port:0});
+  try{
+    await registerUiProxy(app,{origin,htmlSecurity:{assets:new Map(),themeScript:'theme()'}});
+    for(const url of ['/keywords/%E4%BA%A4%E9%80%9A/videos','/keywords/sample/videos?days=7','/keywords/a%2Fb/%76ideos']){
+      const result=await app.inject(url);
+      expect(result.statusCode).toBe(503);
+      expect(result.headers['cache-control']).toContain('no-store');
+      expect(result.body).toContain('retry');
+    }
+    expect((await app.inject('/keywords/success/videos')).statusCode).toBe(200);
+    expect((await app.inject('/keywords/sample/days')).statusCode).toBe(200);
+  }finally{await app.close();await ui.close();}
+});

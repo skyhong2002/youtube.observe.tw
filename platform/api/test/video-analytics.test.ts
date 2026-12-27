@@ -22,3 +22,21 @@ describe('video analytics bounded source interpretation',()=>{
  it('overview live peak keeps a recorded daily peak above every stored sample',async()=>{const dialect=new MySqlDialect(),live=[{the_date:'2026-10-11',max_current:30,log_json:JSON.stringify({'17:00':20,'17:30':25})},{the_date:'2026-10-10',max_current:null,log_json:JSON.stringify({'09:00':12})}];const app=buildApp({reader:{rows:async(query)=>{const q=dialect.sqlToQuery(query).sql;return (q.includes('FROM urt_video WHERE')?[{videoId:'LivePeak001',title:'source'}]:q.includes('FROM urt_video_live_log')?live:[]) as any;},close:async()=>{}}});try{const result=await app.inject('/api/v1/videos/LivePeak001');expect(result.statusCode).toBe(200);const data=result.json().data;expect(data.livePeak).toBe(30);expect(Math.max(...data.liveHistory.map((p:{viewers:number})=>p.viewers))).toBe(25);}finally{await app.close();}});
  it('overview live peak counts same-time duplicate samples and ignores non-count values',async()=>{const dialect=new MySqlDialect(),live=[{the_date:'2026-10-11',max_current:null,log_json:JSON.stringify({'17:00':10,'18:00':true})},{the_date:'2026-10-11',max_current:null,log_json:JSON.stringify({'17:00':200})}];const app=buildApp({reader:{rows:async(query)=>{const q=dialect.sqlToQuery(query).sql;return (q.includes('FROM urt_video WHERE')?[{videoId:'LivePeak002',title:'source'}]:q.includes('FROM urt_video_live_log')?live:[]) as any;},close:async()=>{}}});try{expect((await app.inject('/api/v1/videos/LivePeak002')).json().data.livePeak).toBe(200);const only=[{the_date:'2026-10-11',max_current:null,log_json:JSON.stringify({'18:00':true})}];live.splice(0,live.length,...only);const booleanOnly=(await app.inject('/api/v1/videos/LivePeak002')).json().data;expect(booleanOnly.livePeak).toBeNull();expect(booleanOnly.liveHistory).toEqual([]);}finally{await app.close();}});
 });
+
+it('reads long-running live histories without spreading every sample into the metadata call',async()=>{
+ const dialect=new MySqlDialect();
+ const samples=Object.fromEntries(Array.from({length:400},(_,i)=>[String(Math.floor(i/60)).padStart(2,'0')+':'+String(i%60).padStart(2,'0'),i]));
+ const live=Array.from({length:366},(_,i)=>({the_date:new Date(Date.UTC(2024,0,i+1)).toISOString().slice(0,10),max_current:500,log_json:samples}));
+ const app=buildApp({reader:{rows:async query=>{
+  const q=dialect.sqlToQuery(query).sql;
+  return (q.includes('FROM urt_video WHERE')?[{videoId:'Fixture0001',title:'source',mtime:'2025-01-01 08:00:00'}]:q.includes('FROM urt_video_live_log')?live:[]) as never;
+ },close:async()=>{}}});
+ try{
+  const response=await app.inject('/api/v1/videos/Fixture0001');
+  expect(response.statusCode).toBe(200);
+  const {meta,data}=response.json();
+  expect(meta.updatedAt).toBe('2025-01-01T00:00:00.000Z');
+  expect(data.liveHistory).toHaveLength(146400);
+  expect(data.livePeak).toBe(500);
+ }finally{await app.close();}
+});

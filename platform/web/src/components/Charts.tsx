@@ -39,7 +39,7 @@ export function hourlyChartOption(option:ReturnType<typeof timeChartOption>,poin
  * line into solid complete and dashed/hollow incomplete parts and adds the coverage notes.
  * `compact` is for small multiples under their own heading: a shorter plot without the
  * one-entry legend that would repeat that heading. */
-export function TimeChart({points,label,unit,coverage,compact=false,hourly=false}:{points:ChartPoint[];label:string;unit:string;coverage?:BucketCoverage[];compact?:boolean;hourly?:boolean}){
+export function TimeChart({points,label,unit,coverage,compact=false,hourly=false,values}:{values?:React.ReactNode;points:ChartPoint[];label:string;unit:string;coverage?:BucketCoverage[];compact?:boolean;hourly?:boolean}){
  const note=coverage?incompleteCoverageNote(coverage):null,coverageKey=coverage?JSON.stringify(coverage):'';
  const ref=useRef<HTMLDivElement>(null),chartRef=useRef<ECharts|undefined>(undefined),[failed,setFailed]=useState(false),[range,setRange]=useState<ChartWindow>(()=>chartWindow(points.length)),current=useRef(range);
  current.current=range;
@@ -103,10 +103,10 @@ export function TimeChart({points,label,unit,coverage,compact=false,hourly=false
    <span className="mt-1 block text-zinc-600 dark:text-zinc-300">唯一有效觀測，無法判讀趨勢。</span>
   </figcaption>
   {coverage&&<CoverageDisclosure coverage={coverage}/>}
-  <ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>
+  {values??<ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>}
  </figure>;
  return <figure className="m-0 space-y-3">{observed>0?<>{sizes.length>1&&<div className="flex flex-wrap items-center justify-between gap-2"><div className="inline-flex rounded-md bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label="圖表顯示範圍">{sizes.map(size=><button type="button" key={size} aria-pressed={width===size&&range.end===points.length-1} className={button+' '+(width===size&&range.end===points.length-1?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')} onClick={()=>setRange(chartWindow(points.length,points.length-size,points.length-1))}>{size===points.length?'全部':`最近 ${size} 點`}</button>)}</div><div className="flex items-center gap-2 text-xs text-zinc-500"><button type="button" className={button} aria-label="較早：顯示更早的觀測區間" disabled={range.start===0} onClick={()=>setRange(moveChartWindow(points.length,range,-1))}>← 較早</button><button type="button" className={button} aria-label="較新：顯示較新的觀測區間" disabled={range.end>=points.length-1} onClick={()=>setRange(moveChartWindow(points.length,range,1))}>較新 →</button></div></div>}<div ref={ref} className={compact?'h-56 w-full sm:h-60':'h-72 w-full sm:h-80'} role="img" aria-label={note?`${label}。${note}`:label}/><figcaption className="space-y-1 text-xs text-zinc-500"><p>{points[range.start]&&chartTimeLabel(points[range.start]!.time)} ～ {points[range.end]&&chartTimeLabel(points[range.end]!.time)}</p>{coverage&&<CoverageDisclosure coverage={coverage}/>}</figcaption></>:<p className="text-sm text-zinc-500">這個期間尚無有效觀測值。</p>}{failed&&<p role="status" className="text-sm text-zinc-500">圖表暫時無法顯示，請展開下方數值表格。</p>}
- <ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>
+ {values??<ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>}
  </figure>;
 }
 

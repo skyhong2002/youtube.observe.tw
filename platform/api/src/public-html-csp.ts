@@ -77,7 +77,7 @@ function clientRenderDigest(value:string):boolean{
 export function securePublicHtml(
   html: Buffer,
   options: { assets: ReadonlyMap<string, string>; themeScript: string; analytics?: boolean },
-): { body: Buffer; csp: string; clientRenderFailed: boolean } {
+): { body: Buffer; csp: string; clientRenderFailed: boolean; reportUnavailable: boolean } {
   if (html.byteLength > MAX_HTML_BYTES) reject('HTML_TOO_LARGE');
   let source: string;
   try { source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(html); }
@@ -97,6 +97,7 @@ export function securePublicHtml(
   let boundaryDeclared = false;
   let segmentDeclared = false;
   let clientRenderFailed = false;
+  let reportUnavailable = false;
   let themeSeen = false;
   let shellSeen = false;
 
@@ -166,6 +167,7 @@ export function securePublicHtml(
         if (/^on/i.test(attr.name)) reject('INLINE_EVENT_HANDLER');
         if (['href', 'src', 'action', 'formaction'].includes(attr.name) && /^javascript:/i.test(attr.value.replace(/[\u0000-\u0020]/g, ''))) reject('JAVASCRIPT_URL');
       }
+      if (node.tagName === 'span' && attrs.get('data-report-unavailable') === 'true' && attrs.has('hidden')) reportUnavailable = true;
       if (node.tagName === 'base') reject('BASE_ELEMENT');
       if (node.tagName === 'link') {
         const rel = (attrs.get('rel') ?? '').toLowerCase().split(/[\t\n\f\r ]+/);
@@ -234,5 +236,5 @@ export function securePublicHtml(
   parts.push(source.slice(cursor));
   const body = Buffer.from(parts.join(''), 'utf8');
   if (body.byteLength > MAX_HTML_BYTES) reject('HTML_TOO_LARGE');
-  return { body, csp, clientRenderFailed };
+  return { body, csp, clientRenderFailed, reportUnavailable };
 }

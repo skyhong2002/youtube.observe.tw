@@ -286,8 +286,15 @@ export function buildApp(options: AppOptions = {}) {
 function deepUpdatedAt(value: unknown): string | null {
     if (!value || typeof value !== 'object')
         return null;
-    if (Array.isArray(value))
-        return latest(...value.map(deepUpdatedAt));
+    if (Array.isArray(value)) {
+        // Continuous streams can have more samples than V8 allows arguments.
+        let newest: string | null = null;
+        for (const item of value) {
+            const at = deepUpdatedAt(item);
+            if (at && (!newest || Date.parse(at) > Date.parse(newest))) newest = at;
+        }
+        return newest;
+    }
     const row = value as Record<string, unknown>;
     return latest(row.updatedAt, ...Object.entries(row).filter(([k]) => k !== 'updatedAt').map(([, v]) => deepUpdatedAt(v)));
 }
