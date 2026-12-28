@@ -2,13 +2,17 @@ import {it,expect} from 'vitest';
 import type {SQL} from 'drizzle-orm';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import {DataQueryFailed,DataSourceUnavailable,type Reader,type Row} from '../src/db/client.js';
+import {readerOperation} from '../src/db/observation.js';
 import {reports} from '../src/reports/service.js';
 import {buildApp} from '../src/app.js';
 import {keywordCandidateSource} from '../src/reports/keyword-candidates.js';
 const dialect=new MySqlDialect();
 function fixture(options:{coverageError?:Error;selectionError?:Error;empty?:boolean;quality?:boolean;recent?:Row[]}={}){
- const queries:Array<ReturnType<typeof dialect.sqlToQuery>>=[];
- const reader:Reader={async rows<T extends Row>(q:SQL){const query=dialect.sqlToQuery(q);queries.push(query);let rows:Row[]=[];
+ const queries:Array<ReturnType<typeof dialect.sqlToQuery> & {operation:string;statementMs?:number}>=[];
+ const reader:Reader={async rows<T extends Row>(q:SQL,settings?:Parameters<Reader['rows']>[1]){
+  const query=dialect.sqlToQuery(q);
+  queries.push({...query,operation:readerOperation(query.sql,settings?.operation),statementMs:settings?.statementMs});
+  let rows:Row[]=[];
   if(query.sql.includes('SELECT c.run_id'))rows=[{run_id:'published-v1',...(options.quality?{matching_rule:'youtube-quality-v2'}:{})}];
   else if(query.sql.includes('AS alias_snapshot_bytes'))rows=[{alias_snapshot_bytes:500,separate_terms:'true'}];
   else if(query.sql.includes('SELECT term_key,term FROM ts_vocabulary_terms'))rows=[{term_key:'a'.repeat(64),term:'AI'},{term_key:'b'.repeat(64),term:'ai'},{term_key:'c'.repeat(64),term:'rare'}];
@@ -22,6 +26,22 @@ function fixture(options:{coverageError?:Error;selectionError?:Error;empty?:bool
  },async close(){}};
  return {reader,queries};
 }
+it('distinguishes keyword listing work without logging a search term or changing deadlines',async()=>{
+ const f=fixture();
+ await reports(f.reader).videos({keyword:'rare',days:'7'});
+ for(const [fragment,label] of [
+  ['AS keyword_page','keyword-video-page'],
+  ['SELECT COUNT(*) AS total','keyword-video-count'],
+  ['AS sourceVideos','keyword-video-coverage'],
+  ['keyword_snippets','keyword-video-snippets'],
+ ] as const){
+  const matches=f.queries.filter(q=>q.sql.includes(fragment));
+  expect(matches,fragment).toHaveLength(1);
+  expect(matches[0]!.operation).toBe(label);
+  expect(matches[0]!.statementMs).toBeUndefined();
+ }
+ expect(f.queries.map(q=>q.operation).join(' ')).not.toContain('rare');
+});
 it('materializes distinct exact term evidence before indexed byte-exact video lookup without truncating candidates',()=>{
  const query=dialect.sqlToQuery(keywordCandidateSource('v1',[{key:'a'.repeat(64),term:"新聞' OR 1=1 --"}],'exact-text-v1'));
  expect(query.sql).toContain('SELECT e.video_id FROM ts_video_tag_evidence e WHERE e.vocabulary_version=? AND e.rule_version=? AND ((e.term_key=? AND BINARY e.term=BINARY ?)) GROUP BY e.video_id ORDER BY NULL');
@@ -51,6 +71,7 @@ it('zero-match no-date listing remains exact without a separate boundary query',
 it('keeps non-keyword video source and metric boundary logic unchanged',async()=>{
  const f=fixture();await reports(f.reader).videos({column:'viewCount',limit:'5',offset:'10'});
  expect(f.queries.some(q=>q.sql.includes('keyword_candidates'))).toBe(false);
+ expect(f.queries.filter(q=>q.sql.includes('urt_video')).every(q=>q.operation==='video-read')).toBe(true);
  const boundary=f.queries.find(q=>q.sql.includes('MIN(boundary'))!;expect(boundary.sql).toContain('SELECT STRAIGHT_JOIN `v`.`viewCount`');expect(boundary.params.at(-1)).toBe(16);
 });
 it('returns usable results with null/unavailable coverage after deadline and retries coverage instead of caching partial success',async()=>{
@@ -91,6 +112,8 @@ it('requires a verified extra row before omitting the total, then resumes by cur
  expect(page).toMatchObject({total:null,totalStatus:'not-computed',hasNext:true,nextCursor:expect.any(String),evidenceCoverage:{keywordMatchedVideos:null,totalStatus:'not-computed'}});
  expect(f.queries.some(q=>q.sql.startsWith('SELECT COUNT(*) AS total')||q.sql.includes('AS keyword_page'))).toBe(false);
  const recent=f.queries.find(q=>q.sql.includes('recent_keys'))!;
+ expect(recent.operation).toBe('keyword-video-page');
+ expect(f.queries.find(q=>q.sql.includes('AS cursor_max_pk'))?.operation).toBe('keyword-video-cursor');
  expect(recent.sql).toContain('ORDER BY publishedAt DESC,pk DESC LIMIT 8192');
  for(const predicate of ['BINARY m.video_id=BINARY v.videoId','m.source_pk=v.pk','BINARY e.video_id=BINARY m.video_id','e.rule_version=?','BINARY e.term=BINARY ?','BINARY m.source_text_sha256=BINARY SHA2','newer.pk>v.pk'])expect(recent.sql).toContain(predicate);
  expect(recent.params.slice(-2)).toEqual([2,0]);
