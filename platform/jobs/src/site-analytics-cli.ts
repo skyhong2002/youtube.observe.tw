@@ -87,7 +87,9 @@ export async function fetchGa(google: GoogleFetch, propertyId: string, start: st
     (['views', 'sessions', 'users'] as const).forEach((metric, i) => out.push({ day: r.day, source: 'ga', metric, item: '', value: r.values[i] ?? 0 }));
   // Paths only: GA's page title is the fixed site name (SiteAnalytics), so it is never requested.
   const pages = await report(['pagePath'], ['screenPageViews', 'activeUsers']);
-  out.push(...pageRows(pages.map(r => ({ day: r.day, path: r.dims[0] ?? '', views: r.values[0] ?? 0, users: r.values[1] ?? 0 }))));
+  // A single GA page can produce 200,000 metrics, exceeding the JS argument limit for push(...rows).
+  const metrics = pageRows(pages.map(r => ({ day: r.day, path: r.dims[0] ?? '', views: r.values[0] ?? 0, users: r.values[1] ?? 0 })));
+  for (const metric of metrics) out.push(metric);
   for (const [metric, dimension] of [['channel', 'sessionDefaultChannelGroup'], ['device', 'deviceCategory']] as const)
     for (const r of await report([dimension], ['sessions'])) out.push({ day: r.day, source: 'ga', metric, item: (r.dims[0] ?? '').slice(0, 64), value: r.values[0] ?? 0 });
   const events = { filter: { fieldName: 'eventName', inListFilter: { values: [...TRACKED_EVENTS] } } };

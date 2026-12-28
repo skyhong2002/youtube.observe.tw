@@ -127,6 +127,30 @@ describe('GA and Search Console reads', () => {
     ]);
     expect(mergeRows([...rows, ...rows]).find(r => r.metric === 'page_users')!.value).toBe(20);
   });
+  it('keeps both metrics across a full GA path page and the following page', async () => {
+    const offsets: number[] = [];
+    const row = (path: string) => ({
+      dimensionValues: [{ value: '20261101' }, { value: path }],
+      metricValues: [{ value: '3' }, { value: '2' }],
+    });
+    const rows = await fetchGa(async (_url, body) => {
+      const report = body as { dimensions?: { name: string }[]; offset: number } | undefined;
+      if (report?.dimensions?.[1]?.name !== 'pagePath') return {};
+      offsets.push(report.offset);
+      return {
+        rowCount: 100_002,
+        rows: report.offset === 0
+          ? Array.from({ length: 100_000 }, (_, i) => row(`/channels/${i + 1}`))
+          : [row('/channels/1/'), row('/channels/100001')],
+      };
+    }, config.propertyId, '2026-11-01', '2026-11-01');
+
+    expect(offsets).toEqual([0, 100_000]);
+    expect(rows).toHaveLength(200_002);
+    expect(rows.filter(r => r.item === '/channels/1').map(r => [r.metric, r.value])).toEqual([['page_views', 6], ['page_users', 2]]);
+    expect(rows.filter(r => r.item === '/channels/100001').map(r => [r.metric, r.value])).toEqual([['page_views', 3], ['page_users', 2]]);
+  });
+
   it('filters every GA report to this hostname, never asks for titles, and reads vitals only when the custom dimensions exist', async () => {
     const { google, calls } = fakeGoogle();
     const rows = await fetchGa(google, '558497452', '2026-10-25', '2026-11-01');
