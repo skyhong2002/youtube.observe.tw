@@ -1,7 +1,9 @@
+import { redisCapacityMonitor } from '../jobs/src/redis-capacity.js';
 import { createServer } from 'node:http';
 import { observeScheduleCycle, readScheduleConfig, runScheduleCycle, scheduleFailureLabel, type WorkflowStatus } from '../jobs/src/scheduler.js';
 import { requestWorkflowShutdown } from '../shared/shutdown.js';
 
+const monitor = redisCapacityMonitor();
 const config = await readScheduleConfig(process.env.TS_SCHEDULE_CONFIG ?? 'runtime/schedules.json');
 if (!config.schedules.length) throw new Error('No explicit recurring schedules configured');
 let stopping = false, lastReady = 0;
@@ -15,7 +17,8 @@ const server = createServer((req, res) => {
 });
 async function tick() {
   try {
-    const cycle = await runScheduleCycle(config, process.env);
+    const { capacity, ...cycle } = await runScheduleCycle(config, process.env, new Date(), undefined, undefined, monitor);
+    if (capacity) process.stdout.write(JSON.stringify(capacity) + '\n');
     ({ readyAt: lastReady, workflowStatus } = observeScheduleCycle(cycle, Date.now()));
     if (cycle.runs.length || cycle.missedWindow || cycle.persistenceError || cycle.aborted || cycle.clockSkew || cycle.baseline === 'unobserved') process.stdout.write(JSON.stringify({ event: cycle.healthy ? 'schedule-tick' : 'schedule-attention', ...cycle }) + '\n');
   } catch (error) { if (!stopping) { ({ readyAt: lastReady, workflowStatus } = observeScheduleCycle({ thrown: error }, Date.now())); process.stderr.write(`Scheduler tick failed (${scheduleFailureLabel(error)}); configuration, gates and queue health require inspection\n`); } }

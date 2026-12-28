@@ -89,6 +89,16 @@ The recurring producer now opens a fresh bounded Redis connection per cycle, so 
 
 The scheduler watermark means **attempted slots**, not successful jobs. It survives configuration changes and key reordering; all concurrent producers for this queue must use the same reviewed configuration. Stop/drain old producers before deploying a changed configuration. First startup logs `baseline:unobserved`, which makes no claim about time before installation. Audit-persistence failures and shutdown return partial run IDs in stdout and mark the cycle unhealthy; interrupted plans do not advance the watermark. Unresolved events require external log retention/alerting and reconciliation; readiness may subsequently recover. Keep producer clocks synchronized.
 
+### Redis capacity and rejected writes
+
+The scheduler emits a `scheduler-redis-capacity` JSON event to stdout at most once per minute, including idle cycles. The Redis 7 probe reads `INFO memory errorstats` after scheduling. It never tests writes or changes readiness. Route these events to retained log alerts.
+
+- `warning` begins at 80% and `critical` at 90% of `limitBytes` (Redis maxmemory). `countedBytes` excludes memory Redis discounts for eviction. Check container headroom separately for RSS, persistence and copy-on-write.
+- A positive `oomDelta` is critical even after capacity recovers. It counts new Redis-wide OOM replies, including other clients. The first sample and a counter decrease have no delta. Treat `unknown`, null counters or missing samples as gaps in coverage. Verify INFO permissions and a nonzero memory limit.
+- Alert immediately on `schedule-attention` with `runs[].rejection`, `auditRejection` or `watermarkRejection` (`OOM`, `MISCONF`, `READONLY`). A successful PING can coexist with rejected writes. Keep alerts on generic persistence failures too.
+
+For capacity exhaustion, verify the AOF backup and restore path, then size both Redis and its container with headroom. Keep noeviction and permanent input bindings. Verify fresh attempts, audit persistence when due, advancing watermark, completed jobs and no new rejections across natural slots. Reconcile the missed window against retained queue IDs and durable results before considering any replay.
+
 ## Per-batch worker topology
 
 Production runs one worker process per handoff batch (`shared/worker-batches.ts`: `cache`, `youtube-source`, `comments`, `ai-daily`, `ai-hourly`, `ai-mayor`, `telegram`). `tags.videos.match.recent` and `channels.avatars.refresh` belong to `cache`: they derive TS-owned data without quota and already share one host lock. Their `ts-worker.py` systemd timers stop at the batch-1 cutover, when scheduler entries replace them. The `cache` worker then needs the writable media volume.

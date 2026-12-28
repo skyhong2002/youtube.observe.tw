@@ -87,3 +87,12 @@ it('a repeated scheduler tick cannot implicitly retry a failed vocabulary checkp
  const existing={data:input,getState:vi.fn().mockResolvedValue('failed'),retry:vi.fn(),updateData:vi.fn()};mocks.getJob.mockResolvedValue(existing);
  await expect(enqueueWorkflow('tags.vocabulary.sync',input.id,{options:{since:input.window.since,until:input.window.until}},env)).rejects.toMatchObject({code:'FAILED_REQUIRES_RESUME'});expect(existing.retry).not.toHaveBeenCalled();expect(existing.updateData).not.toHaveBeenCalled();
 });
+
+it('keeps a rejected queue add ambiguous and exposes only the Redis category', async () => {
+  mocks.add.mockRejectedValueOnce(new Error('OOM private'));
+  const sourceEnv = { ...env, TS_INGESTION_OWNERS: 'youtube.videos.stats' };
+  const add = enqueueWorkflow('youtube.videos.stats', 'oom-run', { options: { limit: 1 } }, sourceEnv);
+  await expect(add).rejects.toMatchObject({ code: 'SUBMISSION_UNOBSERVED', queueId: expect.any(String), rejection: 'OOM' });
+  await expect(add).rejects.not.toThrow('private');
+  expect(mocks.add).toHaveBeenCalledTimes(1);
+});

@@ -1,3 +1,4 @@
+import { redisRejection, type redisCapacityMonitor } from './redis-capacity.js';
 import {VOCABULARY_JOB} from './vocabulary.js';
 import {schedulerNamespace,partitionedQueues,queueMode,workflowQueueName} from './queue-scope.js';
 import {workflowBatch} from '../../shared/worker-batches.js';
@@ -115,7 +116,7 @@ export async function tickSchedules(config: ScheduleConfig, env: NodeJS.ProcessE
     assertExecute(schedule.workflow, executionPolicy(env, 'execute', true));
     if (schedule.workflow === 'ai.daily') assertExecute('ai.channel', executionPolicy(env, 'execute', true));
   }
-  const output: Array<{ schedule: string; scheduledAt: string; workflow: string; queue: string; runId: string; queueId?: string; state: string }> = [];
+  const output: Array<{ schedule: string; scheduledAt: string; workflow: string; queue: string; runId: string; queueId?: string; state: string; rejection?: ReturnType<typeof redisRejection> }> = [];
   for (const run of planSchedules(validated, now, lookbackMinutes)) {
     const queue = queues.get(run.schedule)!;
     if (workflowShutdownSignal().aborted) {
@@ -129,7 +130,8 @@ export async function tickSchedules(config: ScheduleConfig, env: NodeJS.ProcessE
       // A retained failed or ambiguous run is never silently re-added; later
       // configured catch-up slots get new IDs and consult durable source state.
       const queueId = error instanceof QueueInputConflict ? error.queueId : undefined;
-      output.push({ schedule: run.schedule, scheduledAt: run.scheduledAt, workflow: run.workflow, queue, runId: run.runId, ...(queueId ? { queueId } : {}), state: error instanceof QueueInputConflict ? error.code : 'ENQUEUE_ERROR' });
+      const rejection = error instanceof QueueInputConflict ? error.rejection : redisRejection(error);
+      output.push({ schedule: run.schedule, scheduledAt: run.scheduledAt, workflow: run.workflow, queue, runId: run.runId, ...(queueId ? { queueId } : {}), ...(rejection ? { rejection } : {}), state: error instanceof QueueInputConflict ? error.code : 'ENQUEUE_ERROR' });
     }
   }
   return output;
@@ -158,7 +160,7 @@ export function scheduleFailureLabel(error: unknown) {
 }
 
 /** A fresh bounded connection each cycle recovers after a Redis restart even in plain Compose. */
-export async function runScheduleCycle(config: ScheduleConfig, env: NodeJS.ProcessEnv, now = new Date(), connect = redisConnection, enqueue = enqueueWorkflow) {
+export async function runScheduleCycle(config: ScheduleConfig, env: NodeJS.ProcessEnv, now = new Date(), connect = redisConnection, enqueue = enqueueWorkflow, monitor?: ReturnType<typeof redisCapacityMonitor>) {
   const validated = validateScheduleConfig(config);
   const namespace = schedulerNamespace(env)+':scheduler:attempted-minute';
   const redis = connect(env);
@@ -176,14 +178,15 @@ export async function runScheduleCycle(config: ScheduleConfig, env: NodeJS.Proce
     const attention = runs.filter(run => !['waiting', 'active', 'delayed', 'completed', 'prioritized', 'waiting-children'].includes(run.state));
     const aborted = workflowShutdownSignal().aborted;
     let auditError = false, watermarkError = false;
+    let auditRejection, watermarkRejection;
     try {
       if (baseline === 'unobserved' || clockSkew || missedWindow || attention.length) await redis.xadd(namespace + ':attention', 'MAXLEN', '~', '1000', '*', 'event', JSON.stringify({ at: now.toISOString(), baseline, clockSkew, missedWindow, runs: attention }));
-    } catch { auditError = true; }
+    } catch (error) { auditError = true; auditRejection = redisRejection(error); }
     try {
       // This records attempts, not success. Audit failure must not erase that fact.
       // Never mark a shutdown-truncated plan attempted or silently repair a future clock.
       if (!aborted && !clockSkew) await redis.eval("local n=tonumber(ARGV[1]); local p=tonumber(redis.call('GET',KEYS[1]) or '-1'); if n>p then redis.call('SET',KEYS[1],ARGV[1]) end; return 1", 1, namespace, minute);
-    } catch { watermarkError = true; }
+    } catch (error) { watermarkError = true; watermarkRejection = redisRejection(error); }
     const persistenceError = auditError || watermarkError;
     // Per-run outcomes (retained failures, submission uncertainty, enqueue errors)
     // need operator attention, not scheduler replacement: a replacement re-plans the
@@ -191,7 +194,8 @@ export async function runScheduleCycle(config: ScheduleConfig, env: NodeJS.Proce
     // `healthy`, the attention stream and logs. Clock skew, persistence failure and
     // shutdown remain unready.
     const ready = !clockSkew && !persistenceError && !aborted;
+    const capacity = await monitor?.(redis, now.getTime());
     // Preserve accepted queue IDs even if the audit sink failed after enqueue.
-    return { ready, healthy: baseline === 'known' && !clockSkew && !missedWindow && attention.length === 0 && !persistenceError && !aborted, runs, missedWindow, attention, persistenceError, auditError, watermarkError, clockSkew, aborted, baseline };
+    return { ready, healthy: baseline === 'known' && !clockSkew && !missedWindow && attention.length === 0 && !persistenceError && !aborted, runs, missedWindow, attention, persistenceError, auditError, watermarkError, auditRejection, watermarkRejection, clockSkew, aborted, baseline, capacity };
   } finally { await redis.quit().catch(() => { redis.disconnect(); }); }
 }

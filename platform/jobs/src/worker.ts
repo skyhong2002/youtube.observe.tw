@@ -1,3 +1,4 @@
+import { redisRejection } from './redis-capacity.js';
 import {tagHttpOptions} from './tag-http.js';
 import {assertQueueJob,consumerQueue,statusQueues,workflowQueueName} from './queue-scope.js';
 import {batchWorkflows} from '../../shared/worker-batches.js';
@@ -75,7 +76,9 @@ export async function enqueueVocabulary(input: VocabularyJobInput, env: NodeJS.P
       return await snapshotSubmission(existing);
     }
     if (!created) throw new QueueInputConflict('Submission pending or queue record no longer retained; inspect this run ID and durable history before retrying', 'SUBMISSION_UNOBSERVED', jobId);
-    const added = await queue.add(VOCABULARY_JOB, input, { jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(() => { throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId); });
+    const added = await queue.add(VOCABULARY_JOB, input, { jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(error => {
+      throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId, redisRejection(error));
+    });
     return await snapshotSubmission(added);
   } finally {
     if (acquired) await redis.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end", 1, retryLock, owner).catch(() => {});
@@ -84,7 +87,7 @@ export async function enqueueVocabulary(input: VocabularyJobInput, env: NodeJS.P
 }
 
 export class QueueInputConflict extends Error {
-  constructor(message = 'Run ID conflicts with retained history', readonly code = 'RUN_ID_CONFLICT', readonly queueId?: string) { super(message); }
+  constructor(message = 'Run ID conflicts with retained history', readonly code = 'RUN_ID_CONFLICT', readonly queueId?: string, readonly rejection?: ReturnType<typeof redisRejection>) { super(message); }
 }
 export async function submissionState(job: { getState(): Promise<string> }): Promise<string> {
   try { return await job.getState(); } catch { return 'unknown'; }
@@ -118,7 +121,9 @@ export async function enqueueWorkflow(name: string, runId: string, raw: unknown,
       return await snapshotSubmission(existing);
     }
     if (!created) throw new QueueInputConflict('Submission pending or queue record no longer retained; inspect this run ID and durable history before retrying', 'SUBMISSION_UNOBSERVED', jobId);
-    const added = await queue.add(name, input, { jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(() => { throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId); });
+    const added = await queue.add(name, input, { jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(error => {
+      throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId, redisRejection(error));
+    });
     return await snapshotSubmission(added);
   } finally { await queue.close().catch(() => {}); await redis.quit().catch(() => { redis.disconnect(); }); }
 }
