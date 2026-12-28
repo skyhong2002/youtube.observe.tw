@@ -89,6 +89,34 @@ The recurring producer now opens a fresh bounded Redis connection per cycle, so 
 
 The scheduler watermark means **attempted slots**, not successful jobs. It survives configuration changes and key reordering; all concurrent producers for this queue must use the same reviewed configuration. Stop/drain old producers before deploying a changed configuration. First startup logs `baseline:unobserved`, which makes no claim about time before installation. Audit-persistence failures and shutdown return partial run IDs in stdout and mark the cycle unhealthy; interrupted plans do not advance the watermark. Unresolved events require external log retention/alerting and reconciliation; readiness may subsequently recover. Keep producer clocks synchronized.
 
+### Scheduler Redis capacity check (offline)
+
+Redis can answer PING while refusing writes. If the scheduler reports `persistenceError`,
+check `auditError` (attention stream XADD) and `watermarkError` (watermark script)
+alongside a snapshot from the same time. Either write failure makes that tick unready.
+Replacing the scheduler leaves the persisted queue data in Redis.
+
+From `platform/` in a local checkout with Node 24, supply one previously captured plain-text
+Redis 7.4 `INFO memory commandstats errorstats` response on stdin. Keep the input
+private and share only the JSON summary. The command opens no connections, needs
+no credentials or dependency installation and accepts no arguments.
+
+```sh
+node tools/redis-capacity.mjs < redis-info.txt
+```
+
+- `headroomBytes` estimates `maxmemory - (used_memory - mem_not_counted_for_evict)`.
+  A negative value with `over_limit_noeviction` indicates risk of OOM write refusals.
+  Other policies may evict keys. Zero headroom means exactly at the limit.
+  `maxmemory=0` means no Redis limit and gives null headroom.
+- `cumulative` holds server-wide counts since startup or statistics reset. PING calls,
+  OOM replies and rejected SET/XADD calls cannot identify the cause or time of a
+  particular failure. Missing or invalid counters are null. No result proves writability.
+- Exit 0 means the snapshot was classified, including over-limit cases. Exit 2 means
+  `unknown` (missing, repeated or invalid capacity inputs) or invalid input (64 KiB
+  maximum, three seconds to EOF). Never use this as a health check or clear input
+  tombstones to recover space.
+
 ## Per-batch worker topology
 
 Production runs one worker process per handoff batch (`shared/worker-batches.ts`: `cache`, `youtube-source`, `comments`, `ai-daily`, `ai-hourly`, `ai-mayor`, `telegram`). `tags.videos.match.recent` and `channels.avatars.refresh` belong to `cache`: they derive TS-owned data without quota and already share one host lock. Their `ts-worker.py` systemd timers stop at the batch-1 cutover, when scheduler entries replace them. The `cache` worker then needs the writable media volume.
