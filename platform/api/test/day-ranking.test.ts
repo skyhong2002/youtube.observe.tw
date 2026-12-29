@@ -40,3 +40,40 @@ it('distinguishes empty after exclusions from malformed data for the fallback ga
  expect(result).toMatchObject({rows:[],comparable:false,diff:false,malformedDates:['b']});
  expect(result.metrics.map(r=>r.status)).toEqual(['malformed-terms','available','withheld']);
 });
+
+it('keeps fresh rows and exact values as late entries displace the cutoff',()=>{
+ const values=Object.fromEntries(Array.from({length:72},(_,i)=>['t'+i,i-71.25]));
+ const byDate=new Map([['a',{tags_result:{...values,zero:-0}}]]);
+ const {rows}=dayRanking(['a','a'],byDate,'tags_result',false,new Set(),false);
+ expect(new Set(rows).size).toBe(62);
+ expect(rows.slice(31)).toStrictEqual(rows.slice(0,31));
+ expect(rows[0]).toStrictEqual({date:'a',rank:1,term:'zero',dailyValue:-0,periodTotal:0,total:0,value:-0});
+ expect(rows[30]).toStrictEqual({date:'a',rank:31,term:'t42',dailyValue:-29.25,periodTotal:-29.25,total:-29.25,value:-29.25});
+});
+
+it('selects by difference and preserves insertion order within a tied group across the boundary',()=>{
+ const first='é',second='e\u0301',third='e\u0341';
+ const low=Object.fromEntries(Array.from({length:40},(_,i)=>['low'+i,10]));
+ const leaders=Object.fromEntries(Array.from({length:29},(_,i)=>['lead'+i,5]));
+ const a={...low,[first]:1,[second]:1,[third]:1,...leaders};
+ const byDate=new Map([['a',{tags_result:a}],['b',{tags_result:low}]]);
+ const {rows}=dayRanking(['a','b'],byDate,'tags_result',true,new Set(),false);
+ expect(rows.slice(29,31).map(r=>[r.rank,r.term,r.value])).toEqual([[30,first,0.5],[31,second,0.5]]);
+ expect(rows[31].date).toBe('b');
+});
+
+it('encodes only terms that reach the matrix',()=>{
+ const leaders=Object.fromEntries(Array.from({length:31},(_,i)=>['ok'+i,1]));
+ const rank=(bad:number)=>dayRanking(['a'],new Map([['a',{tags_result:{...leaders,'\ud800':bad}}]]),'tags_result',false,new Set(),false);
+ expect(rank(0).matrix).toHaveLength(31);
+ expect(()=>rank(2)).toThrow(URIError);
+});
+
+it('matches a stable full sort when insertions repeat and then move across the list',()=>{
+ const values=Object.fromEntries(Array.from({length:160},(_,i)=>[
+  'term'+i,i<15?200+i:i<95?i:(i*37)%241-20
+ ]));
+ const expected=Object.entries(values).sort(([a,x],[b,y])=>y-x||a.localeCompare(b)).slice(0,31);
+ const {rows}=dayRanking(['a'],new Map([['a',{tags_result:values}]]),'tags_result',false,new Set(),false);
+ expect(rows.map(r=>[r.term,r.value])).toEqual(expected);
+});

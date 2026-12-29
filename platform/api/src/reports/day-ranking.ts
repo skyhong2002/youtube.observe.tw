@@ -8,6 +8,10 @@ import type {Stopwords} from './stopwords.js';
 const detailFormat=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:3});
 export const detailNumber=(value:number)=>detailFormat.format(value).replace(/^-(0)$/,'$1');
 export function diffEnabled(value:unknown){if(value===undefined)return true;if(typeof value!=='string')throw new BadQuery('Invalid diff flag');const v=value.trim().toLowerCase();if(['1','true','on','yes'].includes(v))return true;if(['0','false','off','no',''].includes(v))return false;throw new BadQuery('Invalid diff flag');}
+// A strict comparison preserves insertion order for locale-equivalent terms.
+function outranks(value:number,term:string,row:{value:number;term:string}){
+ return (row.value-value||term.localeCompare(row.term))<0;
+}
 export function dayRanking(dates:string[],byDate:Map<string,Row>,field:string,requestedDiff:boolean,stop:Stopwords,keyword:boolean,withheld:ReadonlySet<string>=new Set()){
  const decoded=new Map(dates.map(date=>[date,cacheWeights(byDate.get(date)?.[field],{positiveOnly:false,countFirst:true})])),malformedDates=dates.filter(date=>byDate.has(date)&&decoded.get(date)?.status==='malformed');
  // cacheWeights owns a fresh Map per decode. Only the last filter pass for a repeated date wins.
@@ -25,12 +29,40 @@ export function dayRanking(dates:string[],byDate:Map<string,Row>,field:string,re
  });
  const rows:{date:string;rank:number;term:string;dailyValue:number;periodTotal:number|null;total:number|null;value:number}[]=[],ranked=new Map<string,typeof rows>();
  for(const date of dates){
-  const candidates:typeof rows=[];
+  const items:typeof rows=[];
+  let previous=-1;
   decoded.get(date)!.words.forEach((dailyValue,term)=>{
-   const total=comparable?totals.get(term)!:null;
-   candidates.push({date,rank:0,term,dailyValue,periodTotal:total,total,value:diff?dailyValue-total!/dates.length:dailyValue});
+   const total=comparable?totals.get(term)!:null,value=diff?dailyValue-total!/dates.length:dailyValue;
+   const tail=items.length===31?items[30]:undefined;
+   let lo=0,hi=tail?items.length-1:items.length;
+   // On ordered runs the previous insertion often bounds the next one.
+   if(previous>=0&&outranks(value,term,items[previous])){
+    hi=previous;
+    if(hi>0&&!outranks(value,term,items[hi-1]))lo=hi;
+   }else if(tail&&!outranks(value,term,tail)){
+    previous=-1;
+    return;
+   }else lo=previous+1;
+   // Find the first row strictly outranked by this term.
+   while(lo<hi){
+    const mid=(lo+hi)>>>1;
+    if(outranks(value,term,items[mid]))hi=mid;
+    else lo=mid+1;
+   }
+   previous=lo;
+   // The displaced row is still private to this date.
+   if(tail){
+    items.pop();
+    tail.term=term;tail.dailyValue=dailyValue;tail.value=value;
+    tail.periodTotal=tail.total=total;
+   }
+   const row=tail??{date,rank:0,term,dailyValue,periodTotal:total,total,value};
+   if(lo===0)items.unshift(row);
+   else{
+    for(let i=items.length;i>lo;i--)items[i]=items[i-1];
+    items[lo]=row;
+   }
   });
-  const items=candidates.sort((a,b)=>b.value-a.value||a.term.localeCompare(b.term)).slice(0,31);
   items.forEach((row,i)=>row.rank=i+1);
   ranked.set(date,items);rows.push(...items);
  }
