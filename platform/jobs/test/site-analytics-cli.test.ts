@@ -151,6 +151,72 @@ describe('GA and Search Console reads', () => {
     expect(rows.filter(r => r.item === '/channels/100001').map(r => [r.metric, r.value])).toEqual([['page_views', 3], ['page_users', 2]]);
   });
 
+  // Model a full response for pagination while iterating only the interesting rows.
+  // The preceding test also exercises a real 100,000-element array.
+  const fullPage = <T>(...rows: T[]) => ({ length: 100_000, [Symbol.iterator]: () => rows[Symbol.iterator]() });
+  const gaRow = (dims: string[], ...metrics: string[]) => ({
+    dimensionValues: dims.map(value => ({ value })), metricValues: metrics.map(value => ({ value })),
+  });
+
+  it('preserves first-seen order and merges aliases across three pages between duplicate totals and channels', async () => {
+    const offsets: number[] = [], day = '20261031', next = '20261101';
+    const rows = await fetchGa(async (_url, body) => {
+      const report = body as { dimensions: { name: string }[]; offset: number } | undefined;
+      if (!report) return {};
+      const dimension = report.dimensions[1]?.name;
+      if (!dimension) return { rows: [gaRow([day], '2', '1', '3'), gaRow([day], '5', '3', '2')] };
+      if (dimension === 'sessionDefaultChannelGroup') return { rows: [gaRow([day, 'Direct'], '1'), gaRow([day, 'Direct'], '2')] };
+      if (dimension !== 'pagePath') return {};
+      offsets.push(report.offset);
+      const rowCount = 200_003;
+      if (!report.offset) return { rowCount, rows: fullPage(
+        gaRow([day, '/channels/2/'], '4', '2'), gaRow([next, '/channels/2'], '5', '3'), gaRow([day, '/my/settings'], '6', '6'),
+      ) };
+      if (report.offset === 100_000) return { rowCount, rows: fullPage(
+        gaRow([day, '/channels/%32'], '13', '8'), gaRow([day, '/'], 'NaN', '-1'), gaRow(['bad', '/channels/3'], '7', '4'),
+      ) };
+      return { rowCount, rows: [
+        gaRow([day, 'https://youtube.observe.tw/channels/2?x=1'], '6', '1'), gaRow([day, '/channels/1']), gaRow([day]),
+      ] };
+    }, config.propertyId, '2026-10-31', '2026-11-01');
+    expect(offsets).toEqual([0, 100_000, 200_000]);
+    expect(rows.map(r => [r.day, r.metric, r.item, r.value])).toEqual([
+      ['2026-10-31', 'views', '', 7], ['2026-10-31', 'sessions', '', 4], ['2026-10-31', 'users', '', 5],
+      ['2026-10-31', 'page_views', '/channels/2', 23], ['2026-10-31', 'page_users', '/channels/2', 8],
+      ['2026-11-01', 'page_views', '/channels/2', 5], ['2026-11-01', 'page_users', '/channels/2', 3],
+      ['2026-10-31', 'page_views', '/', 0], ['2026-10-31', 'page_users', '/', 0],
+      ['2026-10-31', 'page_views', '/channels/1', 0], ['2026-10-31', 'page_users', '/channels/1', 0],
+      ['2026-10-31', 'channel', 'Direct', 3],
+    ]);
+  });
+
+  it('checks the GA cap on raw page lengths even when every path merges into one pair', async () => {
+    for (const rowCount of [1_000_000, 1_000_001]) {
+      const offsets: number[] = [];
+      const result = fetchGa(async (_url, body) => {
+        const report = body as { dimensions: { name: string }[]; offset: number } | undefined;
+        if (report?.dimensions[1]?.name !== 'pagePath') return {};
+        offsets.push(report.offset);
+        if (offsets.length > 10) throw new Error('unexpected eleventh page');
+        return { rowCount, rows: fullPage(gaRow(['20261101', '/'], '3', '2')) };
+      }, config.propertyId, '2026-11-01', '2026-11-01');
+      if (rowCount === 1_000_000) expect((await result).map(r => r.value)).toEqual([30, 2]);
+      else await expect(result).rejects.toThrow('GA report exceeds the row cap');
+      expect(offsets).toEqual(Array.from({ length: 10 }, (_, i) => i * 100_000));
+    }
+  });
+
+  it('does not replace any rows if a later GA path page fails', async () => {
+    const store = fakeDb();
+    await expect(runSiteAnalyticsSync(store.db, config, async (_url, body) => {
+      const report = body as { dimensions: { name: string }[]; offset: number } | undefined;
+      if (report?.dimensions[1]?.name !== 'pagePath') return {};
+      if (report.offset) throw new Error('second page failed');
+      return { rowCount: 100_001, rows: fullPage(gaRow(['20261101', '/'], '3', '2')) };
+    }, { now: () => NOW })).rejects.toThrow('second page failed');
+    expect(store.statements).toEqual(['SELECT 1 AS present FROM ts_site_metrics WHERE source=? LIMIT 1']);
+  });
+
   it('filters every GA report to this hostname, never asks for titles, and reads vitals only when the custom dimensions exist', async () => {
     const { google, calls } = fakeGoogle();
     const rows = await fetchGa(google, '558497452', '2026-10-25', '2026-11-01');
