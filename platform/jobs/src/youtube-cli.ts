@@ -93,7 +93,7 @@ export function validateYoutubeArguments(args: string[]) {
   if (parsed.has('from') && parsed.has('to')) { const days = (Date.parse(parsed.get('to')!) - Date.parse(parsed.get('from')!)) / 86400000 + 1; if (days < 1 || days > 31) throw new Error('Backfill range must be 1–31 days'); }
   return { command, job, execute: parsed.has('execute') };
 }
-export async function executeYoutubeWorkflow(args: string[], env: NodeJS.ProcessEnv, scheduled = false) {
+export async function executeYoutubeWorkflow(args: string[], env: NodeJS.ProcessEnv, scheduled = false, source?: 'scheduled-general') {
   const { job, execute } = validateYoutubeArguments(args);
   const policy = executionPolicy(env, execute ? 'execute' : 'dry-run', scheduled);
   if (execute) assertExecute(job, policy);
@@ -135,8 +135,15 @@ export async function executeYoutubeWorkflow(args: string[], env: NodeJS.Process
     };
     // Shared lock serializes overlapping source/cache writes among the reviewed TS YouTube jobs.
     if (!execute) return await work(async () => {});
+    const wait = scheduled && source === 'scheduled-general' && job === 'youtube.channels.videos.general';
     return await withWriterLock(db, job==='youtube.comments.reset'?'youtube.comments.fetch':job, async assertTsOwnership => withLaravelSourceLock(db,job==='youtube.comments.reset'?'youtube.comments.fetch':job,env,async assertLaravelOwnership => {
-      const assertOwnership=async()=>{workflowShutdownSignal().throwIfAborted();await assertTsOwnership();await assertLaravelOwnership();};
+      const assertOwnership = async () => {
+        workflowShutdownSignal().throwIfAborted();
+        await assertTsOwnership();
+        await assertLaravelOwnership();
+        if (wait) workflowShutdownSignal().throwIfAborted();
+      };
+      if (wait) workflowShutdownSignal().throwIfAborted();
       const execution = randomUUID();
       await db.execute('INSERT INTO ts_job_runs (job_key,execution_key,status) VALUES (?,?,?)', [job, execution, 'running']);
       try {
@@ -148,7 +155,7 @@ export async function executeYoutubeWorkflow(args: string[], env: NodeJS.Process
         await db.execute('UPDATE ts_job_runs SET status=?,result=? WHERE job_key=? AND execution_key=?', ['failed', JSON.stringify({ error: error instanceof Error && error.name === 'YoutubeError' ? error.message : 'source-workflow-failed', apiAttempts: youtube.attemptsMade }), job, execution]).catch(() => undefined);
         throw error;
       }
-    }));
+    }), wait);
   } finally { await db.end(); }
 }
 

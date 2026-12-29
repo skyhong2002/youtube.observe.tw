@@ -103,7 +103,7 @@ export function planSchedules(config: ScheduleConfig, now: Date, lookbackMinutes
   }
   return runs;
 }
-export async function tickSchedules(config: ScheduleConfig, env: NodeJS.ProcessEnv, now = new Date(), lookbackMinutes = 2, enqueue = enqueueWorkflow) {
+export async function tickSchedules(config: ScheduleConfig, env: NodeJS.ProcessEnv, now = new Date(), lookbackMinutes = 2, enqueue = enqueueWorkflow, automatic = false) {
   const validated = validateScheduleConfig(config);
   // Validate every configured owner and queue route before making any queue mutation.
   const queues = new Map<string, string>();
@@ -123,7 +123,11 @@ export async function tickSchedules(config: ScheduleConfig, env: NodeJS.ProcessE
       continue;
     }
     try {
-      const job = await enqueue(run.workflow, run.runId, run.input, env);
+      // Manual ticks can generate the same run ID. Only the daemon marks this job.
+      const automaticGeneral = automatic && run.schedule === 'batch2-videos-general-v1' && run.workflow === 'youtube.channels.videos.general';
+      const job = automaticGeneral
+        ? await enqueue(run.workflow, run.runId, run.input, env, 'scheduled-general')
+        : await enqueue(run.workflow, run.runId, run.input, env);
       output.push({ schedule: run.schedule, scheduledAt: run.scheduledAt, workflow: run.workflow, queue, runId: run.runId, queueId: job.id, state: job.state });
     } catch (error) {
       // A retained failed or ambiguous run is never silently re-added; later
@@ -172,7 +176,7 @@ export async function runScheduleCycle(config: ScheduleConfig, env: NodeJS.Proce
     const missedWindow = previous !== null && minute - previous > 2 ? {
       from: new Date((previous + 1) * 60000).toISOString(), to: new Date((minute - 2) * 60000).toISOString(),
     } : null;
-    const runs = await tickSchedules(validated, env, now, 2, enqueue);
+    const runs = await tickSchedules(validated, env, now, 2, enqueue, true);
     const attention = runs.filter(run => !['waiting', 'active', 'delayed', 'completed', 'prioritized', 'waiting-children'].includes(run.state));
     const aborted = workflowShutdownSignal().aborted;
     let auditError = false, watermarkError = false;
