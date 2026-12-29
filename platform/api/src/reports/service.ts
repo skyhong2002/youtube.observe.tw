@@ -244,20 +244,30 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const coverage=async():Promise<Row[]|null>=>{
             if(!keyword)return [];
             if(omitHistoricalCoverage)return null;
-            // Join newer rows after the channel filter so MariaDB can skip
-            // duplicate probes for excluded sources. Only v is scoped.
+            // Only consider grouping IDs for a dense, unfiltered 90-day read.
+            // Integer PK span bounds the archive size even when IDs have gaps.
+            // This test selects a plan only. Never scope newer copies by date or cursor.
+            const wide=days===90 && !tagScoped && channelId===null && !ids.length &&
+                !term && !exactWindow && !from && !to && hours===null && min===null;
+            const versions=wide?sql`WITH versions AS (SELECT pk,videoId FROM urt_video) `:sql``;
+            // Byte-identical IDs always collide under the column collation.
+            // Recheck collisions byte-for-byte, including PAD SPACE ties.
+            const latest=wide?sql`(((SELECT COUNT(*) FROM urt_video v WHERE ${scope})*2 >=
+                (SELECT MAX(pk)-MIN(pk)+1 FROM urt_video)
+                AND v.videoId NOT IN (SELECT a.videoId FROM urt_video a GROUP BY a.videoId HAVING COUNT(*)>1))
+                OR NOT EXISTS (SELECT 1 FROM versions newer WHERE ${newerKeywordVideo}))`:sql`newer.pk IS NULL`;
             // Group by the single freshness check, preserving SQL NULL separately
             // from both a stale match (0) and an absent marker (-1).
             try{return await reader.rows(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
                 COALESCE(SUM(IF(match_state=-1,n,0)),0) AS unprocessedVideos,
                 COALESCE(SUM(IF(match_state=1,n,0)),0) AS freshVideos,
                 COALESCE(SUM(IF(match_state=0,n,0)),0) AS staleVideos
-                FROM (SELECT CASE WHEN m.video_id IS NULL THEN -1 ELSE (${fresh}) END AS match_state,COUNT(*) AS n
+                FROM (${versions}SELECT CASE WHEN m.video_id IS NULL THEN -1 ELSE (${fresh}) END AS match_state,COUNT(*) AS n
                     FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id
-                    LEFT JOIN urt_video newer ON ${newerKeywordVideo}
+                    ${wide?sql``:sql`LEFT JOIN urt_video newer ON ${newerKeywordVideo}`}
                     LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
                       AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
-                    WHERE ${scope} AND newer.pk IS NULL GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
+                    WHERE ${scope} AND ${latest} GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
         // Do not launch a full count in parallel with a bounded prefix.

@@ -257,6 +257,34 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   const day=await reports(reader,clock).videos({keyword:term,from:'2026-10-11',to:'2026-10-11',tagid:'1'});
   expect(day.rows.map(r=>r.id)).toEqual([ids[6],ids[1]]);
   expect(day.evidenceCoverage).toMatchObject({sourceVideos:5,freshVideos:3,staleVideos:2,unprocessedVideos:0});
+  // The dense plan must still inspect a newer copy outside the window,
+  // and a PAD SPACE collision must not suppress the byte-distinct video.
+  const read=()=>reports(reader,clock).videos({keyword:term,days:'90',limit:'1'});
+  const dense=await read();
+  expect(dense.evidenceCoverage).toMatchObject({sourceVideos:12005,freshVideos:3,staleVideos:2,unprocessedVideos:12000});
+  expect(dense.rows.map(r=>r.id)).toEqual([ids[6]]);
+  const next=await reports(reader,clock).videos({keyword:term,days:'90',limit:'1',cursor:dense.nextCursor});
+  expect(next.rows.map(r=>r.id)).toEqual([ids[1]]);
+  expect(next.evidenceCoverage).toEqual(dense.evidenceCoverage);
+  // A later insert cannot enter a continuation, but it still supersedes the old row.
+  await db.beginTransaction();
+  try{
+   await db.query(replace(`INSERT INTO urt_video(ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount)
+    SELECT ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount
+    FROM urt_video WHERE pk=2`));
+   const changedPage=await reports(reader,clock).videos({keyword:term,days:'90',limit:'1',cursor:dense.nextCursor});
+   expect(changedPage.rows).toEqual([]);
+   expect(changedPage.evidenceCoverage).toMatchObject({sourceVideos:12004,freshVideos:2,staleVideos:2,unprocessedVideos:12000});
+  }finally{await db.rollback();}
+  // Widen the PK span without adding an in-scope row. Both plans must agree.
+  await db.beginTransaction();
+  try{
+   await db.query(replace('UPDATE urt_video SET pk=90000 WHERE pk=3'));
+   const sparse=await read();
+   expect(sparse.rows).toEqual(dense.rows);
+   expect(sparse.total).toBe(dense.total);
+   expect(sparse.evidenceCoverage).toEqual(dense.evidenceCoverage);
+  }finally{await db.rollback();}
   const result=await reports(reader,clock).videos({keyword:term});expect(result.rows.map(r=>r.id)).toEqual([ids[6],ids[1],ids[2]]);expect(result.total).toBe(3);
  });
 });
