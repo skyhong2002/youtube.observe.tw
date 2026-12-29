@@ -209,7 +209,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // Include every tie at that boundary before applying the original pk
             // tie-break; sorting only the first N metric rows would lose ties.
             const metric=sql`${sql.identifier('v')}.${sql.identifier(column)}`;
-            const boundary=(await reader.rows(sql`SELECT MIN(boundary.sort_value) AS cutoff,COUNT(*) AS selected,COALESCE(SUM(boundary.sort_value IS NULL),0) AS nulls FROM (SELECT STRAIGHT_JOIN ${metric} AS sort_value ${source} WHERE ${filter} ORDER BY ${metric} DESC LIMIT ${offset+limit+1}) boundary`))[0];
+            const boundary=(await reader.rows(sql`SELECT MIN(boundary.sort_value) AS cutoff,COUNT(*) AS selected,COALESCE(SUM(boundary.sort_value IS NULL),0) AS nulls FROM (SELECT STRAIGHT_JOIN ${metric} AS sort_value ${source} WHERE ${filter} ORDER BY ${metric} DESC LIMIT ${offset+limit+1}) boundary`,{operation:term?'video-search-boundary':'video-list-boundary'}))[0];
             const selected=integer(boundary?.selected),nulls=integer(boundary?.nulls);
             if(selected===null||nulls===null||selected<0||selected>offset+limit+1||nulls<0||nulls>selected)throw new DataQueryFailed('INVALID_VIDEO_BOUNDARY');
             if(selected<=offset)return {rows:[],hasNext:false};
@@ -220,7 +220,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const range=cutoff===null?sql`${metric} IS NULL`:nulls?sql`(${metric}>=${cutoff} OR ${metric} IS NULL)`:sql`${metric}>=${cutoff}`;
             // Recheck source text/taxonomy/evidence: Laravel may update between
             // statements. No cross-statement source snapshot is claimed.
-            const rows=await reader.rows(sql`SELECT ${fields} ${source} WHERE ${filter} AND ${range} ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}`);
+            const rows=await reader.rows(sql`SELECT ${fields} ${source} WHERE ${filter} AND ${range} ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}`,{operation:term?'video-search-page':'video-list-page'});
             return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
         };
         const count=async():Promise<{total:number|null;totalStatus:VideoCollection['totalStatus']}>=>{
@@ -233,7 +233,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // total is still an index scan on InnoDB, so it comes from cachedArchiveTotal.
             const countSource=keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
-            const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`,keyword?{operation:'keyword-video-count'}:undefined))[0]?.total)??0;
+            const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`,{operation:keyword?'keyword-video-count':'video-list-count'}))[0]?.total)??0;
             try{return {total:unfiltered?await cachedArchiveTotal({},undefined,total):await total(),totalStatus:'exact'};}
             catch(error){if(error instanceof DataSourceUnavailable)return {total:null,totalStatus:'unavailable'};throw error;}
         };
@@ -269,7 +269,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // Capture a cheap global PK ceiling only when a first continuation
             // exists. Exhausted/empty offset pages need no additional SQL. This
             // bounds later inserts, not updates or a transactionally frozen snapshot.
-            const maxPk=cursor?.maxPk??(await reader.rows(sql`SELECT CAST(MAX(pk) AS CHAR) AS cursor_max_pk FROM urt_video`,keyword?{operation:'keyword-video-cursor'}:undefined))[0]?.cursor_max_pk;
+            const maxPk=cursor?.maxPk??(await reader.rows(sql`SELECT CAST(MAX(pk) AS CHAR) AS cursor_max_pk FROM urt_video`,{operation:keyword?'keyword-video-cursor':'video-list-cursor'}))[0]?.cursor_max_pk;
             try{
                 // Already-returned rows may have been deleted before MAX(pk).
                 const ceiling=rows.reduce((max,row)=>{const pk=cursorPk(row.pk);return BigInt(pk)>BigInt(max)?pk:max;},cursorPk(maxPk??last.pk));

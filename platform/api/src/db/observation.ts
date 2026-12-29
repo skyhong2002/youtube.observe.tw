@@ -1,6 +1,7 @@
 /** Fixed diagnostic names only. Never retain SQL, parameters, URLs or row values. */
 export const READER_OPERATIONS = [
   'other', 'video-read', 'channel-read', 'count-read', 'live-read', 'ai-read',
+  'video-list-boundary', 'video-list-page', 'video-list-count', 'video-list-cursor', 'video-search-boundary', 'video-search-page',
   'keyword-video-page', 'keyword-video-count', 'keyword-video-coverage', 'keyword-video-cursor', 'keyword-video-snippets',
   'vocabulary-read', 'evidence-read', 'report-cache-read', 'lineage-read',
   'readiness', 'api-status', 'home-summary', 'home-category-counts', 'home-category-names',
