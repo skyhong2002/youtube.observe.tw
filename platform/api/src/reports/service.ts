@@ -4,7 +4,7 @@ import {homeResultCache} from './home-result-cache.js';
 import {matchingRuleForSnapshot,tagDisplayExclusion} from '../../../shared/youtube-match-policy.js';
 import {maintainedKeywordIdentities} from './keyword-alias.js';
 import {enrichKeywordEvidence} from './keyword-evidence.js';
-import {keywordCandidateSource, keywordIdentityPredicate, latestKeywordVideo} from './keyword-candidates.js';
+import {keywordCandidateSource, keywordIdentityPredicate, latestKeywordVideo, newerKeywordVideo} from './keyword-candidates.js';
 import {keywordVideoCache} from './keyword-video-cache.js';
 import {cursorPk,cursorTimestamp,decodeVideoCursor,encodeVideoCursor,videoFilterDigest} from '../public-api/cursor.js';
 import {eventReport} from './event-report.js';
@@ -244,6 +244,8 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const coverage=async():Promise<Row[]|null>=>{
             if(!keyword)return [];
             if(omitHistoricalCoverage)return null;
+            // Join newer rows after the channel filter so MariaDB can skip
+            // duplicate probes for excluded sources. Only v is scoped.
             // Group by the single freshness check, preserving SQL NULL separately
             // from both a stale match (0) and an absent marker (-1).
             try{return await reader.rows(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
@@ -252,9 +254,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 COALESCE(SUM(IF(match_state=0,n,0)),0) AS staleVideos
                 FROM (SELECT CASE WHEN m.video_id IS NULL THEN -1 ELSE (${fresh}) END AS match_state,COUNT(*) AS n
                     FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id
+                    LEFT JOIN urt_video newer ON ${newerKeywordVideo}
                     LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
                       AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
-                    WHERE ${scope} AND ${latestKeywordVideo()} GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
+                    WHERE ${scope} AND newer.pk IS NULL GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
             catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
         };
         // Do not launch a full count in parallel with a bounded prefix.
