@@ -24,6 +24,7 @@ export function keywordCandidateSource(version:string,identities:KeywordIdentity
         LEFT JOIN urt_count n ON n.u_id=v.u_id`;
 }
 /** A match marker for an older duplicate must never resurrect an obsolete video. */
+export const newerKeywordVideo=sql`newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk`;
 export function latestKeywordVideo(){
-    return sql`NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk)`;
+    return sql`NOT EXISTS (SELECT 1 FROM urt_video newer WHERE ${newerKeywordVideo})`;
 }

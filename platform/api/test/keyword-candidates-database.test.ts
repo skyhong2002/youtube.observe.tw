@@ -87,6 +87,16 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
    const newer=plan.find(row=>row.table==='newer');expect(newer,JSON.stringify(plan)).toBeDefined();expect(newer!.key).toBe('videoId');expect(['ref','eq_ref']).toContain(newer!.type);
   }
  });
+ it('skips newer-video lookups for sources excluded by the coverage tag filter',async()=>{
+  // All 12,006 videos in this window belong to tag 1. Only the older video has tag 2.
+  const start=queries.length;
+  const result=await reports(reader,clock).videos({keyword:term,days:'7',tagid:'2'});
+  expect(result.evidenceCoverage).toMatchObject({coverageStatus:'available',sourceVideos:0,freshVideos:0,staleVideos:0,unprocessedVideos:0});
+  const coverage=queries.slice(start).find(q=>q.sql.includes('AS sourceVideos'))!;
+  const [plan]=await db.query<RowDataPacket[]>('ANALYZE '+replace(coverage.sql),coverage.params);
+  // MariaDB reports NULL actual rows for a lookup that was never executed.
+  expect(plan.find(r=>r.table==='newer')?.r_rows,JSON.stringify(plan)).toBeNull();
+ });
  it('retains exact selected rows after a real server coverage deadline and does not cache unavailable counts',async()=>{
   coverageTimeout=true;const service=reports(reader,clock);
   try{const result=await service.videos({keyword:term,from:'2020-01-01'});expect(observedDeadline).toBe(true);expect(result.total).toBe(4);expect(result.rows).toHaveLength(4);expect(result.evidenceCoverage).toMatchObject({coverageStatus:'unavailable',sourceVideos:null,freshVideos:null,staleVideos:null,unprocessedVideos:null});}
@@ -187,7 +197,14 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
  });
  it('does not resurrect an old duplicate whose marker is still fresh for the older source PK',async()=>{
   await db.query(replace('ALTER TABLE urt_video DROP INDEX videoId, ADD INDEX videoId(videoId)'));
-  await db.query(replace('INSERT INTO urt_video(ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount) SELECT ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount FROM urt_video WHERE pk=1'));
+  // The newer row wins even outside the requested date and tag. A padded
+  // ID compares equal under PAD SPACE but must not shadow the other video.
+  await db.query(replace(`INSERT INTO urt_video(ctime,mtime,u_id,id,publishedAt,channelId,title,thumbnails,channelTitle,playlistId,position,videoId,description,viewCount)
+   SELECT ctime,mtime,2,id,'2020-01-01',channelId,title,thumbnails,channelTitle,playlistId,position,IF(pk=1,videoId,CONCAT(videoId,' ')),description,viewCount
+   FROM urt_video WHERE pk IN (1,2)`));
+  const day=await reports(reader,clock).videos({keyword:term,from:'2026-10-11',to:'2026-10-11',tagid:'1'});
+  expect(day.rows.map(r=>r.id)).toEqual([ids[6],ids[1]]);
+  expect(day.evidenceCoverage).toMatchObject({sourceVideos:5,freshVideos:3,staleVideos:2,unprocessedVideos:0});
   const result=await reports(reader,clock).videos({keyword:term});expect(result.rows.map(r=>r.id)).toEqual([ids[6],ids[1],ids[2]]);expect(result.total).toBe(3);
  });
 });
