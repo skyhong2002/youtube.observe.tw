@@ -4,12 +4,21 @@ import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {PathnameContext} from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js';
+import SiteHeader from '../components/SiteHeader';
 import Wordmark from '../components/Wordmark';
 import manifest from '../app/manifest';
 import {BRAND_VERSION,siteMetadata} from './site';
 import {homeMetadata} from './seo';
 
 const PUBLIC=join(import.meta.dirname,'../../public');
+
+test('the compact home wordmark scales around its center to keep both insets equal',()=>{
+ const html=renderToStaticMarkup(createElement(PathnameContext.Provider,{value:'/'},createElement(SiteHeader)));
+ const svg=html.match(/<a [^>]*data-home-link="compact"[^>]*>(<svg [^>]*>)/)?.[1] ?? '';
+ assert.match(svg,/\bscale-90\b/);
+ assert.match(svg,/\borigin-center\b/);
+});
 
 test('the wordmark is one inline SVG with an accessible name, theme ink and the red mark',()=>{
  const html=renderToStaticMarkup(createElement(Wordmark,{className:'h-8 w-auto'}));
