@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { randomUUID,createHash } from 'node:crypto';
 import type { Connection, RowDataPacket } from 'mysql2/promise';
+import type { SQL } from 'drizzle-orm';
+import { MySqlDialect } from 'drizzle-orm/mysql-core';
+import type { Row } from '../../api/src/db/client.js';
+import { videoTagEvidence } from '../../api/src/reports/vocabulary.js';
 import { isolatedTestEnv } from '../../shared/test-database.js';
 import { connectDatabase, withWriterLock } from '../src/database.js';
 import { SOURCE, aggregateTerms, type VocabularySnapshot } from '../src/vocabulary.js';
@@ -109,6 +113,33 @@ dbIt('new published vocabulary restarts the full window and shares an immutable 
   const blocked = await run({ dailyLimit: 20000 }); expect(blocked.status).toBe('daily-budget-exhausted'); expect(blocked.processed).toBe(0);
   const nextDay = await run({ dailyLimit: 20000 }, new Date('2090-01-10T16:00:00.000Z')); expect(nextDay.status).toBe('complete'); expect(nextDay.window).toEqual(second.window); expect(nextDay.budget?.reserved).toBe(1); expect(nextDay.results?.[0]?.pk).toBe(base + 1);
 }));
+dbIt('repairs a rebuilt video with identical text once and restores API freshness', async () => fixture(async ({ db, add, run, version, base }) => {
+  const videoId = 'Rebuilt0001', publishedAt = '2090-01-09 10:00:00';
+  const dialect = new MySqlDialect();
+  const evidence = () => videoTagEvidence({
+    async rows<T extends Row>(query: SQL) {
+      const { sql, params } = dialect.sqlToQuery(query);
+      const [rows] = await db.query<(RowDataPacket & T)[]>(sql, params);
+      return rows;
+    },
+    async close() {},
+  }, videoId);
+  await add(1, publishedAt, videoId);
+  expect((await run()).budget?.reserved).toBe(1);
+  const original = await evidence();
+  expect(original).toMatchObject({ status: 'matched', version, rows: [{ term: '台灣' }] });
+
+  await db.execute('DELETE FROM urt_video WHERE pk=?', [base + 1]);
+  await add(2, publishedAt, videoId);
+  expect((await evidence()).status).toBe('stale');
+  const repaired = await run({}, new Date(+now + 10 * 60_000));
+  expect(repaired).toMatchObject({ action: 'new-window', status: 'complete', results: [{ pk: base + 2, count: 1 }], budget: { reserved: 2 } });
+  expect(await evidence()).toMatchObject({ status: 'matched', version, rows: original.rows });
+  for (const minutes of [20, 30]) {
+    const idle = await run({}, new Date(+now + minutes * 60_000));
+    expect(idle).toMatchObject({ action: 'new-window', status: 'complete', processed: 0, budget: { reserved: 2 } });
+  }
+}));
 dbIt('does not let older duplicate source copies overwrite current evidence and preserves byte-exact IDs', async () => fixture(async ({ db, add, run, version, base }) => {
   // Source clones may contain duplicate identities; this connection-local table
   // models them without changing the shared fixture's unique source index.
@@ -118,6 +149,17 @@ dbIt('does not let older duplicate source copies overwrite current evidence and 
   await add(1, '2090-01-09 10:00:00', 'DuPlic00001'); await add(2, '2090-01-09 10:00:00', 'DuPlic00001'); await add(3, '2090-01-09 10:00:00', 'duplic00001');
   const result = await run({ limit: 10 }); expect(result.results?.map(r => r.pk)).toEqual([base + 3, base + 2]);
   const [rows] = await db.query<RowDataPacket[]>('SELECT video_id,source_pk FROM ts_video_tag_matches WHERE vocabulary_version=? ORDER BY BINARY video_id', [version]); expect(rows.map(r => [r.video_id, Number(r.source_pk)])).toEqual([['DuPlic00001', base + 2], ['duplic00001', base + 3]]);
+  // A higher PK wins even if it was published on an earlier day. Neither
+  // superseded copy may become a candidate again on subsequent sweeps.
+  await add(4, '2090-01-07 10:00:00', 'DuPlic00001');
+  const repaired = await run({ limit: 1 }, new Date(+now + 10 * 60_000));
+  expect(repaired).toMatchObject({ status: 'complete', results: [{ pk: base + 4, status: 'unchanged' }], budget: { reserved: 3 } });
+  for (const minutes of [20, 30]) {
+    const idle = await run({}, new Date(+now + minutes * 60_000));
+    expect(idle).toMatchObject({ action: 'new-window', status: 'complete', processed: 0, budget: { reserved: 3 } });
+  }
+  const [latest] = await db.query<RowDataPacket[]>('SELECT source_pk FROM ts_video_tag_matches WHERE vocabulary_version=? AND video_id=?', [version, 'DuPlic00001']);
+  expect(Number(latest[0]?.source_pk)).toBe(base + 4);
 }));
 dbIt('resumes after an evidence failure without skipping rows or refunding reserved work', async () => fixture(async ({ db, add, run, base }) => {
   await add(1, '2090-01-09 10:00:00'); await add(2, '2090-01-09 11:00:00'); await add(3, '2090-01-09 12:00:00');
@@ -193,12 +235,12 @@ it('isolates candidate checkpoints while sharing the ordinary daily reservation 
 });
 
 it('scans sparse windows in contiguous one-day statements, keeping the 5s deadline', async () => {
-  const slices: string[][] = [];
+  const slices: string[][] = [], statements: string[] = [];
   const snapshot = { id: 'candidate', source: SOURCE, terms: [], matchingRule: 'youtube-quality-v2' };
   const db = { query: async (sql: string, params: string[]) => {
     if (sql.includes('SELECT snapshot')) return [[{ snapshot: JSON.stringify(snapshot) }]];
     if (sql.includes('FROM urt_video v')) {
-      expect(sql).toContain('SET STATEMENT max_statement_time=5 FOR');
+      statements.push(sql);
       const [from, until] = params;
       expect(Date.parse(until + 'Z') - Date.parse(from + 'Z')).toBe(86400000);
       if (slices.length) expect(until).toBe(slices.at(-1)![0]);
@@ -209,6 +251,10 @@ it('scans sparse windows in contiguous one-day statements, keeping the 5s deadli
   const result = await continueRecentMatching(db, { ...input, execute: false, version: snapshot.id }, now, async () => {});
   expect(result.status).toBe('complete');
   expect(slices).toHaveLength(15);
+  for (const statement of statements) {
+    expect(statement).toContain('SET STATEMENT max_statement_time=5 FOR');
+    expect(statement).toMatch(/\bm\.source_pk\s*=\s*v\.pk\b/);
+  }
   expect(slices[0][1]).toBe('2090-01-10 12:00:00');
   expect(slices.at(-1)![0]).toBe('2089-12-26 12:00:00');
 });
