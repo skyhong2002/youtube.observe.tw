@@ -4,6 +4,8 @@ import mysql,{type Connection,type RowDataPacket} from 'mysql2/promise';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import {beforeAll,afterAll,it,describe,expect} from 'vitest';
 import {DataSourceUnavailable,type Reader} from '../src/db/client.js';
+import {videoTextDigest} from '../src/reports/video-digest.js';
+import {videoTagEvidence} from '../src/reports/vocabulary.js';
 import {reports} from '../src/reports/service.js';
 import {sourceTextFingerprint} from '../../shared/video-fingerprint.js';
 import {assertTestDatabaseUrl} from '../../shared/test-database.js';
@@ -102,6 +104,56 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
   try{const result=await service.videos({keyword:term,from:'2020-01-01'});expect(observedDeadline).toBe(true);expect(result.total).toBe(4);expect(result.rows).toHaveLength(4);expect(result.evidenceCoverage).toMatchObject({coverageStatus:'unavailable',sourceVideos:null,freshVideos:null,staleVideos:null,unprocessedVideos:null});}
   finally{coverageTimeout=false;}
   expect((await service.videos({keyword:term,from:'2020-01-01'})).evidenceCoverage?.coverageStatus).toBe('available');
+ });
+ it('matches worker JSON bytes for control escapes next to literal backslashes in either field',async()=>{
+  const digest=dialect.sqlToQuery(videoTextDigest()).sql;
+  const controls=Array.from({length:32},(_,i)=>String.fromCharCode(i)).join('');
+  const check=async(title:string|null,description:string|null)=>{
+   const [rows]=await db.execute<RowDataPacket[]>(`SELECT ${digest} AS digest FROM (SELECT ? AS title,? AS description) v`,[title,description]);
+   expect(rows[0]?.digest).toBe(sourceTextFingerprint(title??'',description??''));
+  };
+  await check(null,null);
+  await check('中文 / English 🎬 e\u0301',null);
+  await check(null,'line 1\n第二行\r\nline 3');
+  await check('先"後','title and description');
+  await check('literal','\\'.repeat(5000)+'\u000b\\u000B');
+  for(const control of controls)await check('',control);
+  for(const length of [4998,4999]){
+   await check('台灣', '\\'.repeat(length)+'\u000b');
+   await check('\u001f', '\\'.repeat(length)+'u000B');
+  }
+  for(let n=0;n<=5;n++){
+   const slashes='\\'.repeat(n);
+   const title=`台灣🎬"Ée\u0301${slashes}\u000b${slashes}\\u000B${controls}`;
+   const description=`日本語 / [] , ${slashes}\u001f${slashes}\\u001F\\u001f"${controls}`;
+   await check(title,'');
+   await check('',description);
+   await check(title,description);
+   await check(String.raw`\u000B`,slashes+'u001F');
+  }
+ });
+ it('keeps worker markers and snippets current but invalidates literal escape edits on the same PK',async()=>{
+  await db.beginTransaction();
+  try{
+   const id=ids[0]!,title=term+'🎬\u000b',description='\\u000B「News」\u001a';
+   await db.execute(replace('UPDATE urt_video SET title=?,description=? WHERE videoId=?'),[title,description,id]);
+   await db.execute(replace('UPDATE ts_video_tag_matches SET source_text_sha256=? WHERE video_id=?'),[sourceTextFingerprint(title,description),id]);
+   const read=()=>reports(reader,clock).videos({keyword:term,days:'7'});
+   const before=await read();
+   expect(before.evidenceCoverage).toMatchObject({freshVideos:4,staleVideos:2,keywordMatchedVideos:3});
+   expect(before.rows.find(r=>r.id===id)?.keywordEvidence?.[0]?.snippet).toBe(term);
+   expect((await videoTagEvidence(reader,id)).status).toBe('matched');
+   await db.execute(replace('UPDATE urt_video SET description=? WHERE videoId=?'),[description.replace('000B','000b'),id]);
+   const after=await read();
+   expect(after.evidenceCoverage).toMatchObject({freshVideos:3,staleVideos:3,keywordMatchedVideos:2});
+   expect(after.rows.map(r=>r.id)).not.toContain(id);
+   expect((await videoTagEvidence(reader,id)).status).toBe('stale');
+   // Never accept MariaDB's old uppercase escape digest as a second valid fingerprint.
+   await db.execute(replace('UPDATE urt_video SET description=? WHERE videoId=?'),[description,id]);
+   const wrong=JSON.stringify([title,description]).replace('\\u000b','\\u000B').replace('\\u001a','\\u001A');
+   await db.execute(replace('UPDATE ts_video_tag_matches SET source_text_sha256=? WHERE video_id=?'),[createHash('sha256').update(wrong).digest('hex'),id]);
+   expect((await read()).rows.map(r=>r.id)).not.toContain(id);
+  }finally{await db.rollback();}
  });
  it('rejects an evidence rule mismatch and a marker pointing at a different video, even with a matching digest',async()=>{
   await db.beginTransaction();

@@ -187,6 +187,8 @@ dbIt('records empty-window completion and refreshes only at a later eligible swe
 }));
 dbIt('refreshed windows skip current markers and charge only new or edited videos', async () => fixture(async ({ db, add, run, base }) => {
   await add(1, '2090-01-09 10:00:00'); await add(2, '2090-01-09 11:00:00');
+  // A current Node fingerprint containing both a literal escape and a control must still skip the budget.
+  await db.execute('UPDATE urt_video SET description=? WHERE pk=?', ['\\u000B 台灣🎬\u000b', base + 2]);
   expect((await run({ limit: 10 })).status).toBe('complete');
   await add(3, '2090-01-10 11:00:00');
   await db.execute('UPDATE urt_video SET title=? WHERE pk=?', ['台灣新聞更新', base + 1]);
