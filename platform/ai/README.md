@@ -45,6 +45,15 @@ their own projections for replay. Default channel input is
 1000; hourly cap is 5000 and truncation blocks inference. Default user token is
 `CLI` for channel/daily/event/period, and `cli` for hourly, matching Laravel.
 
+After channel output passes validation or is reused, a publication error emits
+one best-effort stderr warning, e.g. `{"event":"ai.channel.publication_failed","stage":"source_recheck"}`.
+Stages are `save_validated`, `authorization`, `lock_check`, `source_recheck`,
+`target_lookup`, `record_target`, `projection_write` and `publish_journal`.
+The stage identifies the operation in progress. A source recheck can fail to
+read or detect a change. At `publish_journal` the business write already returned.
+The warning contains no identifiers and cannot be joined to an individual run.
+Journal codes, retry policy and CLI results stay unchanged.
+
 Omitted hourly condition excludes channel tags 31 and 41. Explicit `all` selects
 tag 102. Both legacy modes store `condition_type=all`; new TS runs refuse to
 replace a published opposite-mode TS snapshot at the same business key

@@ -8,6 +8,8 @@ import { FAST_ALIAS,RetryableProviderError,type Provider } from './provider.js';
 export function sourceIdentity(plan:Plan,model:string,version:string=promptVersion(plan.input.kind)){return aiSourceHash(plan,model,version);}
 const now=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace('T',' ');
 export interface RunOptions { execute:boolean; assertAuthorized:()=>void; provider:Provider; modelAlias:string; retryFailed?:boolean; scheduledRecovery?:boolean; missingOnly?:boolean; sourceCapture?:unknown; reserveCall?:()=>void }
+type PublicationStage = 'save_validated' | 'authorization' | 'lock_check' | 'source_recheck'
+  | 'target_lookup' | 'record_target' | 'projection_write' | 'publish_journal';
 /** Connection-owned key covers all revisions. Legacy MyISAM writes are recoverable projections:
  * persist the validated output first, then idempotently upsert the business key, then mark published.
  */
@@ -16,11 +18,13 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
   let plan=await planAi(db,input);
   if(!options.execute)return {mode:'dry-run',workflow:`ai.${input.kind}`,sourceCount:plan.sourceCount,omitted:plan.omitted,blocked:plan.blocked,externalCalls:0,writes:0};
   if(options.modelAlias!=='sky-quality')throw new Error('AI model alias required');
-  const modelAlias=input.kind==='channel'?FAST_ALIAS:options.modelAlias;
+  const isChannel=input.kind==='channel';
+  const modelAlias=isChannel?FAST_ALIAS:options.modelAlias;
   const businessKey=aiBusinessKey(plan.table,plan.key); const lock=laravelAiLock(plan.table,plan.key);
   const [locks]=await db.query<RowDataPacket[]>('SELECT GET_LOCK(?,0) acquired',[lock]);
   if(Number(locks[0]?.acquired)!==1)throw new Error('AI business key is locked');
   let runId:string|undefined;let attemptStarted=false;
+  let publicationStage:PublicationStage|undefined;
   try{
     plan=await planAi(db,input);
     if(options.missingOnly){const complete=await existingAi(db,plan);if(complete)return {status:'unchanged',targetPk:String(complete.pk),sourceCount:plan.sourceCount,omitted:plan.omitted,reason:complete.legacyUnvalidated?'legacy_present_unvalidated':'existing_valid',scopeUnverified:!!complete.legacyUnvalidated&&input.kind==='hourly'};}
@@ -55,11 +59,16 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
       result=JSON.stringify(validated);
       if(Buffer.byteLength(result)>60000)throw new Error('AI projection exceeds TEXT capacity');
       providerMeta=JSON.stringify({requestedModel:completion.requestedModel,servedAlias:completion.servedAlias,model:completion.model,usage:usageSummary(completion.usage),attempts:completion.attempts??1,generationAttempts:generationAttempts(prior[0])+1});
+      publicationStage='save_validated';
       await db.execute("UPDATE ts_ai_runs SET status='validated',result_json=?,provider_json=?,updated_at=? WHERE run_id=?",[result,providerMeta,now(),runId]);
     }
+    publicationStage='authorization';
     options.assertAuthorized();
+    publicationStage='lock_check';
     const [owners]=await db.query<RowDataPacket[]>('SELECT IS_USED_LOCK(?)=CONNECTION_ID() owned',[lock]);if(Number(owners[0]?.owned)!==1)throw new Error('AI writer lock lost');
+    publicationStage='source_recheck';
     const fresh=await verifySelectedSource(db,plan);if(sourceIdentity(fresh,modelAlias)!==sourceHash)throw new Error('AI source changed during generation');
+    publicationStage='target_lookup';
     const keys=Object.keys(plan.key),values=Object.values(plan.key);
     const [existing]=await db.query<RowDataPacket[]>(`SELECT pk,result_json,ai_type FROM ${plan.table} WHERE ${legacyKeyPredicate(plan.key)} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`,values);
     const aiType=provenanceModel(providerMeta,modelAlias);
@@ -67,13 +76,23 @@ export async function runAi(db:Connection,input:Input,options:RunOptions){
     if(plan.table==='urt_ai_date')projection.channel_id=JSON.stringify(Object.fromEntries((plan.source as {title:string;u_id:number}[]).map(s=>[String(s.u_id),s.title])));
     let targetPk=existing[0]?.pk;
     if(prior[0]?.status==='published'&&existing[0]?.result_json===result&&existing[0]?.ai_type===aiType)return {status:'unchanged',runId,targetPk:String(targetPk),sourceCount:plan.sourceCount,omitted:plan.omitted};
-    if(targetPk)await db.execute("UPDATE ts_ai_runs SET target_pk=? WHERE run_id=?",[targetPk,runId]);
+    if(targetPk){
+      publicationStage='record_target';
+      await db.execute("UPDATE ts_ai_runs SET target_pk=? WHERE run_id=?",[targetPk,runId]);
+    }
+    publicationStage='projection_write';
     if(targetPk){const [written]=await db.execute<ResultSetHeader>(`UPDATE ${plan.table} SET ${Object.keys(projection).map(k=>`${k}=?`).join(',')} WHERE pk=? AND del_flag IS NULL`,[...Object.values(projection),targetPk]);if(written.affectedRows!==1)throw new Error('AI projection target changed');}
     else{projection.ctime=now();const [insert]=await db.execute<ResultSetHeader>(`INSERT INTO ${plan.table}(${Object.keys(projection).join(',')}) VALUES(${Object.keys(projection).map(()=>'?').join(',')})`,Object.values(projection));targetPk=insert.insertId;}
+    publicationStage='publish_journal';
     await db.execute("UPDATE ts_ai_runs SET status='published',target_pk=?,failure_code=NULL,updated_at=? WHERE run_id=?",[targetPk,now(),runId]);
     return {status:'published',runId,targetPk:String(targetPk),sourceCount:plan.sourceCount,omitted:plan.omitted};
   }catch(error){
     if(runId&&attemptStarted)await db.execute("UPDATE ts_ai_runs SET status=IF(result_json IS NULL,'failed','validated'),failure_code=?,updated_at=? WHERE run_id=? AND status<>'published'",[error instanceof RetryableProviderError?'provider_transient':'generation_or_projection_failed',now(),runId]).catch(()=>undefined);
+    // Scheduled jobs discard failed channel rows. Keep stderr independent of the exception and journal.
+    if(isChannel && publicationStage){
+      try { console.warn(JSON.stringify({event:'ai.channel.publication_failed',stage:publicationStage})); }
+      catch { /* Diagnostics must never replace the original failure. */ }
+    }
     throw error;
   }finally{await db.query('SELECT RELEASE_LOCK(?)',[lock]).catch(()=>undefined);}
 }
