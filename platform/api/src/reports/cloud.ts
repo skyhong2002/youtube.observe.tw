@@ -28,7 +28,11 @@ export function registerCloud(register:Register,reader:Reader,clock:()=>Date){
    const metadata=(await reader.rows(sql`SELECT pk,OCTET_LENGTH(${sql.identifier(field)}) AS payload_bytes FROM ${sql.identifier(name)} WHERE ${where} ORDER BY pk DESC LIMIT 1`))[0];
    if(Number(metadata?.payload_bytes)>CACHE_PAYLOAD_BYTES)throw new ReportReadBound('Cloud cache exceeds read budget');
    const row=metadata?(await reader.rows(sql`SELECT pk,ctime,mtime,${sql.identifier(field)} AS words FROM ${sql.identifier(name)} WHERE pk=${metadata.pk} LIMIT 1`))[0]:undefined;
-   return (await inspectReportRows(reader,name,[{keys,row}]))[0]!;
+   const read=(await inspectReportRows(reader,name,[{keys,row}]))[0]!;
+   // The channel writer stamps each period independently. Only a matching payload belongs to this publication.
+   if(scope.channel&&read.status==='published'&&(typeof row?.mtime!=='string'||row.mtime!==object(read.row?._cacheWindow).observedUntil))
+    return {status:'missing' as const,lineage:read.lineage};
+   return read;
   })();memo.set(period,cached);return cached;};
   const evaluate=(days:number,short:CacheRead,long:CacheRead)=>{const longDays=longPeriod(days),a=cacheWeights(short.row?.words),b=cacheWeights(long.row?.words),baseline=cloudBaseline(short,long,days,longDays);
    const malformed=a.status==='malformed'||b.status==='malformed',raw=(m:Map<string,number>)=>[...m].filter(([term])=>!stop.has(term)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,200).map(([term,weight])=>({term,weight}));

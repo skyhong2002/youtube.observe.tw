@@ -40,10 +40,48 @@ describe.skipIf(!url)('cloud/day source contracts with isolated MariaDB',()=>{
  const genericLineage=async(days:number,v=version,status='published',table='urt_show_cloud',keys:Record<string,unknown>={u_id:uid,days})=>db.execute("INSERT INTO ts_report_cache_lineage(cache_table,cache_key,vocabulary_version,coverage,rule_version,status,generated_at,unknown_view_videos,window_from,window_to,window_closed) VALUES(?,?,?,'observed-article-window','r1',?,'2026-10-12 12:00:00',0,?,'2026-10-12',0) ON DUPLICATE KEY UPDATE vocabulary_version=VALUES(vocabulary_version),status=VALUES(status)",[table,reportCacheKey(keys),v,status,days===3?'2026-10-10':'2026-10-06']);
  const get=async(path:string)=>{const response=await app.inject('/api/v1'+path);expect(response.statusCode,response.body).toBe(200);return response.json();};
  beforeAll(async()=>{db=await mysql.createConnection({uri:url!,dateStrings:true});await db.execute("INSERT INTO urt_channel(u_id,youtube_id,title,ctime) VALUES(?,?,?,'2026-10-12')",[uid,'UC'+keyword,'雲圖合成頻道']);channelCreated=true;await db.execute("INSERT INTO tags(tag,ctime,mtime,max_count,hours_count,max_hours,no_tag) VALUES(?,'2026-10-12','2026-10-12',1,1,'2026-10-12',1)",[localStop]);});
- beforeEach(async()=>{await clear();for(const [days,words]of [[3,{交通:100,新聞:999,[localStop]:999}],[7,{交通:70}]] as const)await db.execute("INSERT INTO urt_show_cloud(u_id,days,ctime,mtime,keywords_json) VALUES(?,?,'2026-10-12','2026-10-12',?)",[uid,days,JSON.stringify({keywords:words})]);for(const [days,words]of [[3,{}],[7,{交通:60,建設:40}],[30,{}],[90,{}]] as const)await db.execute("INSERT INTO urt_show_tag_cloud(tagid,days,ctime,tags_count,tags_result) VALUES(?,?,'2026-10-12',2,?)",[tag,days,JSON.stringify({tags_result:words})]);for(const [date,words]of [['2026-10-10',{交通:20,新聞:999,[localStop]:999}],['2026-10-11',{交通:40,建設:10}]] as const)await db.execute("INSERT INTO urt_show_tag_date(tagid,the_date,ctime,count_channels,count_videos,total_views,tags_result,tags_video,tags_views) VALUES(?,?,'2026-10-12',2,3,100,?,?,?)",[tag,date,JSON.stringify({result:words}),JSON.stringify({交通:3}),JSON.stringify({交通:100})]);await db.execute("INSERT INTO urt_show_video_tag_date(tag,the_date,ctime,count_channels,count_videos,tags_json) VALUES(?,'2026-10-11','2026-10-12',2,3,'{\"tags_json\":{\"交通\":3}}')",[keyword]);});
+ beforeEach(async()=>{await clear();for(const [days,words]of [[3,{交通:100,新聞:999,[localStop]:999}],[7,{交通:70}]] as const)await db.execute("INSERT INTO urt_show_cloud(u_id,days,ctime,mtime,keywords_json) VALUES(?,?,'2026-10-12','2026-10-12 12:00:00',?)",[uid,days,JSON.stringify({keywords:words})]);for(const [days,words]of [[3,{}],[7,{交通:60,建設:40}],[30,{}],[90,{}]] as const)await db.execute("INSERT INTO urt_show_tag_cloud(tagid,days,ctime,tags_count,tags_result) VALUES(?,?,'2026-10-12',2,?)",[tag,days,JSON.stringify({tags_result:words})]);for(const [date,words]of [['2026-10-10',{交通:20,新聞:999,[localStop]:999}],['2026-10-11',{交通:40,建設:10}]] as const)await db.execute("INSERT INTO urt_show_tag_date(tagid,the_date,ctime,count_channels,count_videos,total_views,tags_result,tags_video,tags_views) VALUES(?,?,'2026-10-12',2,3,100,?,?,?)",[tag,date,JSON.stringify({result:words}),JSON.stringify({交通:3}),JSON.stringify({交通:100})]);await db.execute("INSERT INTO urt_show_video_tag_date(tag,the_date,ctime,count_channels,count_videos,tags_json) VALUES(?,'2026-10-11','2026-10-12',2,3,'{\"tags_json\":{\"交通\":3}}')",[keyword]);});
  afterAll(async()=>{await app.close();if(db){await clear();await db.execute('DELETE FROM tags WHERE BINARY tag=BINARY ?',[localStop]);if(channelCreated)await db.execute('DELETE FROM urt_channel WHERE u_id=?',[uid]);await db.end();}});
  it('channel default3 unwraps words and applies independent fixed/local exclusions',async()=>{const r=await get(`/channels/${uid}/cloud`);expect(r.meta.coverage.days).toBe(3);expect(r.data.rows).toEqual([{term:'交通',short:100,long:70,score:65}]);expect(r.meta.coverage.shortVocabulary).toBeNull();});
- it('published cloud pair uses actual windows and exposes its vocabulary/rule',async()=>{await genericLineage(3);await genericLineage(7);await db.execute("UPDATE ts_report_cache_lineage SET generated_at='2026-10-12 13:00:00' WHERE cache_key=? AND vocabulary_version=?",[reportCacheKey({u_id:uid,days:7}),version]);const r=await get(`/channels/${uid}/cloud`);expect(r.data.rows[0].score).toBe(70);expect(r.meta.coverage).toMatchObject({divisor:7/3,shortVocabulary:version,shortRule:'r1'});expect(r.data.notes.join(' ')).toContain('2026-10-12 12:00:00');expect(r.data.notes.join(' ')).toContain('2026-10-12 13:00:00');});
+ it('published cloud pair uses actual windows and exposes its vocabulary/rule',async()=>{await genericLineage(3);await genericLineage(7);
+  // The two periods may be published an hour apart. Each payload carries its own publication stamp.
+  await db.execute("UPDATE ts_report_cache_lineage l JOIN urt_show_cloud c ON c.u_id=? AND c.days=7 SET l.generated_at=?,c.mtime=? WHERE l.cache_table='urt_show_cloud' AND l.cache_key=? AND l.vocabulary_version=?",
+   [uid,'2026-10-12 13:00:00','2026-10-12 13:00:00',reportCacheKey({u_id:uid,days:7}),version]);
+  const r=await get(`/channels/${uid}/cloud`);expect(r.data.rows[0].score).toBe(70);expect(r.meta.coverage).toMatchObject({divisor:7/3,shortVocabulary:version,shortRule:'r1'});expect(r.data.notes.join(' ')).toContain('2026-10-12 12:00:00');expect(r.data.notes.join(' ')).toContain('2026-10-12 13:00:00');});
+ const advancePublication=async(days:number)=>{
+  await genericLineage(3);await genericLineage(7);
+  await db.execute("UPDATE ts_report_cache_lineage SET generated_at='2026-10-12 14:00:00',unknown_view_videos=9 WHERE cache_table='urt_show_cloud' AND cache_key=? AND vocabulary_version=?",[reportCacheKey({u_id:uid,days}),version]);
+ };
+ const alignPayload=(days:number)=>db.execute("UPDATE urt_show_cloud SET mtime='2026-10-12 14:00:00' WHERE u_id=? AND days=?",[uid,days]);
+ it('legacy channel cloud drops a superseded payload until its publication stamp matches',async()=>{
+  await advancePublication(3);
+  const route='/api/cloud.php?uid='+uid+'&days=3';
+  const legacy=await app.inject(route);
+  expect(legacy.statusCode).toBe(200);
+  expect(legacy.json().meta).toMatchObject({available:false,mtime:null,cache_window:null});
+  expect(legacy.json().result).toEqual({});
+  expect(legacy.json().meta).not.toHaveProperty('unknown_view_videos');
+  await alignPayload(3);
+  const aligned=await app.inject(route);
+  expect(aligned.statusCode).toBe(200);
+  expect(aligned.json().meta).toMatchObject({available:true,mtime:'2026-10-12 14:00:00',unknown_view_videos:9});
+ });
+ it.each([3,7])('v1 channel cloud with a superseded %i-day payload keeps only the other period',async days=>{
+  await advancePublication(days);
+  const route='/channels/'+uid+'/cloud',r=await get(route);
+  const stale=days===3?'short':'long',current=days===3?'long':'short';
+  expect(r.meta.coverage).toMatchObject({status:days===3?'missing-short':'missing-baseline',divisor:null,
+   [stale+'Status']:'missing',[current+'Status']:'published',[stale+'UnknownViewVideos']:0});
+  expect(r.data.periods[stale]).toBeNull();
+  expect(r.data.periods[current]).not.toBeNull();
+  expect(r.data.notes.join(' ')).not.toContain('14:00:00');
+  expect(r.data.rows).toEqual([]);
+  expect(r.data.sections.map((s:{rows:unknown[]})=>s.rows)).toEqual(days===3?[[],[{term:'交通',weight:70}]]:[[{term:'交通',weight:100}],[]]);
+  await alignPayload(days);
+  const aligned=await get(route);
+  expect(aligned.meta.coverage).toMatchObject({status:'published-comparable',[stale+'UnknownViewVideos']:9});
+  expect(aligned.data.rows).toEqual([{term:'交通',short:100,long:70,score:70}]);
+ });
  it('incompatible versions or pending baseline show raw evidence without invented relative ranking',async()=>{await genericLineage(3);await genericLineage(7,version+'b');let r=await get(`/channels/${uid}/cloud`);expect(r.data.rows).toEqual([]);expect(r.meta.coverage.status).toBe('incompatible-lineage');expect(r.data.sections[0].rows).toHaveLength(1);await genericLineage(7,version,'pending');r=await get(`/channels/${uid}/cloud`);expect(r.meta.coverage.status).toBe('withheld');expect(r.data.sections[1].rows).toEqual([]);});
  it('only implicit empty category windows can fall back to7 with at least two positive words',async()=>{const implicit=await get(`/tags/${uid}/cloud`);expect(implicit.meta.coverage.days).toBe(7);expect(implicit.data.rows).toHaveLength(2);expect((await get(`/tags/${uid}/cloud?days=3`)).data.rows).toEqual([]);await db.execute("UPDATE urt_show_tag_cloud SET tags_result='{\"交通\":1}' WHERE tagid=? AND days=7",[tag]);expect((await get(`/tags/${uid}/cloud`)).meta.coverage.days).toBe(3);});
  it('implicit tag fallback tries30 after a7day candidate with fewer than two positive words',async()=>{await db.execute("UPDATE urt_show_tag_cloud SET tags_result='{\"獨詞\":1}' WHERE tagid=? AND days=7",[tag]);await db.execute("UPDATE urt_show_tag_cloud SET tags_result='{\"交通\":20,\"建設\":40}' WHERE tagid=? AND days=30",[tag]);const r=await get(`/tags/${uid}/cloud`);expect(r.meta.coverage.days).toBe(30);expect(r.data.rows).toHaveLength(2);});
