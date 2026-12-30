@@ -71,7 +71,8 @@ it('zero-match no-date listing remains exact without a separate boundary query',
 it('keeps non-keyword video source and metric boundary logic unchanged',async()=>{
  const f=fixture();await reports(f.reader).videos({column:'viewCount',limit:'5',offset:'10'});
  expect(f.queries.some(q=>q.sql.includes('keyword_candidates'))).toBe(false);
- expect(f.queries.filter(q=>q.sql.includes('urt_video')).every(q=>q.operation==='video-read')).toBe(true);
+ expect(f.queries.find(q=>q.sql.includes('MIN(boundary'))?.operation).toBe('video-list-boundary');
+ expect(f.queries.find(q=>q.sql.startsWith('SELECT COUNT(*) AS total'))?.operation).toBe('video-list-count');
  const boundary=f.queries.find(q=>q.sql.includes('MIN(boundary'))!;expect(boundary.sql).toContain('SELECT STRAIGHT_JOIN `v`.`viewCount`');expect(boundary.params.at(-1)).toBe(16);
 });
 it('returns usable results with null/unavailable coverage after deadline and retries coverage instead of caching partial success',async()=>{

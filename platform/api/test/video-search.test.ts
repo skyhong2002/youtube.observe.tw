@@ -1,5 +1,6 @@
 import {it,expect} from 'vitest';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
+import {readerOperation} from '../src/db/observation.js';
 import {reports} from '../src/reports/service.js';
 import {DataQueryFailed,DataSourceUnavailable,type Reader} from '../src/db/client.js';
 const dialect=new MySqlDialect();
@@ -9,6 +10,23 @@ it('search selects a metric boundary then all ties with exact pk order, and neve
  expect(result).toMatchObject({total:null,totalStatus:'not-computed',hasNext:true,evidenceCoverage:{totalStatus:'not-computed'}});expect(result.rows.map(row=>row.id)).toEqual(['ExactAa01','Exactaa01']);expect(queries).toHaveLength(2);
  expect(queries[0]!.sql).toContain('SELECT STRAIGHT_JOIN `v`.`viewCount` AS sort_value');expect(queries[0]!.sql).toContain('ORDER BY `v`.`viewCount` DESC LIMIT ?');expect(queries[0]!.params).toEqual(['%=%=_==%','%=%=_==%',4]);
  expect(queries[1]!.params).toEqual(['%_=','%_=','%=%=_==%','%=%=_==%','90',3,1]);expect(queries[1]!.sql).toContain('AND `v`.`viewCount`>=? ORDER BY `v`.`viewCount` DESC,v.pk DESC');
+});
+it.each(['', 'private search'])('labels non-keyword listing work without exporting the query or changing deadlines (%s)',async q=>{
+ const reads:Record<string,string>={};
+ const reader:Reader={rows:async(query,options)=>{
+  const {sql}=dialect.sqlToQuery(query);
+  expect(options?.statementMs).toBeUndefined();
+  const step=sql.includes('MIN(boundary')?'boundary':sql.startsWith('SELECT COUNT(*) AS total')?'count':sql.includes('AS cursor_max_pk')?'cursor':'page';
+  reads[step]=readerOperation(sql,options?.operation);
+  if(step==='boundary')return [{selected:2,nulls:0,cutoff:'2026-10-11 00:00:00'}] as any;
+  if(step==='count')return [{total:2}] as any;
+  if(step==='cursor')return [{cursor_max_pk:'2'}] as any;
+  return [2,1].map(pk=>({pk,videoId:'video'+pk,publishedAt:'2026-10-11 00:00:00'})) as any;
+ },close:async()=>{}};
+ const result=await reports(reader).videos({q,limit:'1'});
+ expect(result.nextCursor).toBeTruthy();
+ expect(reads).toEqual(q ? {boundary:'video-search-boundary',page:'video-search-page',cursor:'video-list-cursor'} :
+  {boundary:'video-list-boundary',page:'video-list-page',count:'video-list-count',cursor:'video-list-cursor'});
 });
 it('zero matches avoid hydration but remain transparently not-counted',async()=>{
  let queries=0;const reader:Reader={rows:async()=>{queries++;return [{selected:0,nulls:0,cutoff:null}]as any;},close:async()=>{}};
