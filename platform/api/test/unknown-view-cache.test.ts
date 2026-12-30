@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+import {describe,it,expect} from 'vitest';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import {buildApp} from '../src/app.js';
 import {reportCacheKey} from '../../shared/report-cache-key.js';
@@ -45,4 +45,49 @@ it('tag cloud and legacy tags_all show unknown-view publications instead of with
  });
  expect(legacy.statusCode,legacy.body).toBe(200);const l=legacy.json();
  expect(l.meta).toMatchObject({available:true,unknown_view_videos:4});expect(Object.keys(l.result)).toContain('颱風');
+});
+
+describe('legacy tags_all publication', () => {
+ const path = '/api/tags_all.php';
+ const before = '2026-10-12 23:50:00', after = '2026-10-13 08:00:00';
+ async function read(mtime: string | null, status: 'published' | 'pending' | 'legacy', views = 111) {
+  const queries: string[] = [];
+  const response = await request(path, sql => {
+   if (sql.includes('urt_show_data')) {
+    queries.push('result');
+    return [{data_name:'tags_all',mtime,the_result:JSON.stringify({topic:{views}})}];
+   }
+   if (sql.includes('information_schema')) {
+    queries.push('exists');
+    return [{present:1}];
+   }
+   if (sql.includes('ts_report_cache_lineage')) {
+    queries.push('publication');
+    if (status === 'legacy') return [];
+    return [{...lineage,status,cache_key:reportCacheKey({data_name:'tags_all'}),unknown_view_videos:9,
+     window_from:'2026-10-07',window_to:'2026-10-13',window_closed:0,generated_at:after}];
+   }
+   throw new Error('unexpected query');
+  });
+  expect(queries).toEqual(['result','exists','publication']);
+  expect(response.statusCode).toBe(200);
+  return response.json();
+ }
+
+ it.each([before,'2026-10-13 07:59:59',null])('does not label tags_all from %s with a newer publication window',async mtime=>{
+  const mixed = await read(mtime,'published');
+  expect(mixed.result).toEqual({});
+  expect(mixed.meta).toMatchObject({available:false,mtime:null,cache_window:null,blocked_reason:expect.stringContaining('timestamps')});
+  expect(mixed.meta).not.toHaveProperty('unknown_view_videos');
+  const next = await read(after,'published',777);
+  expect(next.result.topic.views).toBe(777);
+  expect(next.meta).toMatchObject({available:true,mtime:after,unknown_view_videos:9,cache_window:{observedUntil:after}});
+ });
+
+ it('keeps imported tags_all rows without a sidecar and hides pending ones', async()=>{
+  const imported = await read(null,'legacy');
+  expect(imported.result.topic.views).toBe(111);
+  expect(imported.meta).toMatchObject({available:true,mtime:null,cache_window:null});
+  expect((await read(before,'pending')).meta).toMatchObject({available:false,cache_window:null});
+ });
 });
