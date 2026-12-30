@@ -16,7 +16,11 @@ function groupWeights(value: unknown): Record<string, number> {
 }
 export async function cloudReport(db: Reader, name: string, q: Q, now: Date): Promise<unknown> {
     if (name === 'cloud') {
-        const uid = Math.max(1, int(q.uid ?? q.u_id, 2)), days = bound(q, 'days', 30, 3650), r = await publishedReportRow(db,'urt_show_cloud',{u_id:uid,days},(await db.rows(sql `SELECT * FROM urt_show_cloud WHERE u_id=${uid} AND days=${days} ORDER BY pk DESC LIMIT 1`))[0]), result = weighted(r?.keywords_json, true);
+        const uid = Math.max(1, int(q.uid ?? q.u_id, 2)), days = bound(q, 'days', 30, 3650), r = await publishedReportRow(db,'urt_show_cloud',{u_id:uid,days},(await db.rows(sql `SELECT * FROM urt_show_cloud WHERE u_id=${uid} AND days=${days} ORDER BY pk DESC LIMIT 1`))[0]);
+        // A channel publication can finish between the payload and lineage reads.
+        if (r?._cacheWindow && (typeof r.mtime !== 'string' || r.mtime !== obj(r._cacheWindow).observedUntil))
+            return payload({}, 'urt_show_cloud.keywords_json', { u_id: uid, days, mtime: null, cache_window: null, blocked_reason: 'channel cloud cache and publication timestamps do not match' });
+        const result = weighted(r?.keywords_json, true);
         return payload(result, 'urt_show_cloud.keywords_json', { u_id: uid, days, mtime: r?.mtime ?? null, cache_window:r?._cacheWindow??null, ...unknownViewMeta([r]), blocked_reason: nonempty(result) ? null : 'local channel cloud cache is empty; run reports:channel-cloud:build to rebuild urt_show_cloud' });
     }
     if (name !== 'group_view') {
