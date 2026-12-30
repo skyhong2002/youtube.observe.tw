@@ -20,7 +20,11 @@ export async function tagReport(db: Reader, name: string, q: Q, now: Date): Prom
         return payload(php(Object.fromEntries(uniqueValues.slice(0, limit).map(r => [r.tag, r]))), 'tags', { sort, limit });
     }
     if (name === 'tags_all') {
-        const r = await publishedReportRow(db,'urt_show_data',{data_name:'tags_all'},(await db.rows(sql `SELECT * FROM urt_show_data WHERE data_name='tags_all' LIMIT 1`))[0]), result = remap(r?.the_result, ['result', 'tags_all', 'data'], ['tag', 'keyword', 'name']);
+        const r = await publishedReportRow(db,'urt_show_data',{data_name:'tags_all'},(await db.rows(sql `SELECT * FROM urt_show_data WHERE data_name='tags_all' LIMIT 1`))[0]);
+        // A publication can finish between the row and lineage reads. The writer stamps both with the same Taipei DATETIME.
+        if (r?._cacheWindow && (typeof r.mtime !== 'string' || r.mtime !== obj(r._cacheWindow).observedUntil))
+            return payload({}, 'urt_show_data.tags_all', { mtime: null, cache_window: null, blocked_reason: 'tags_all cache and publication timestamps do not match; retry later' });
+        const result = remap(r?.the_result, ['result', 'tags_all', 'data'], ['tag', 'keyword', 'name']);
         return payload(result, 'urt_show_data.tags_all', { mtime: r?.mtime ?? null, cache_window:r?._cacheWindow??null, ...unknownViewMeta([r]), blocked_reason: nonempty(result) ? null : 'local tags_all cache is empty; legacy force mode is intentionally not run' });
     }
     if (name === 'video_tags' || name === 'video_tags_title') {
