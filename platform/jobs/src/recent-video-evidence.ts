@@ -126,11 +126,12 @@ async function recentCandidates(db: Connection, state: RecentCheckpoint, take: n
     const resume = cursor && cursor.publishedAt < until ? cursor : null;
     try {
       // Check newer exact-ID copies globally, even outside this day. Only
-      // unchanged markers for the same vocabulary and rule skip the budget.
+      // markers for this source PK, text, vocabulary and rule skip the budget.
       const [batch] = await db.query<RowDataPacket[]>(`SET STATEMENT max_statement_time=5 FOR SELECT v.pk,v.u_id,v.videoId,v.title,v.description,v.mtime,v.publishedAt FROM urt_video v
     WHERE v.publishedAt>=? AND v.publishedAt<? ${resume ? 'AND (v.publishedAt<? OR (v.publishedAt=? AND v.pk<?))' : ''}
     AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk)
     AND NOT EXISTS (SELECT 1 FROM ts_video_tag_matches m WHERE m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=?
+     AND m.source_pk=v.pk
      AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY SHA2(CONCAT('[',JSON_QUOTE(COALESCE(v.title,'')),',',JSON_QUOTE(COALESCE(v.description,'')),']'),256))
     ORDER BY v.publishedAt DESC,v.pk DESC LIMIT ?`, [from, until, ...(resume ? [resume.publishedAt, resume.publishedAt, resume.pk] : []), state.vocabularyVersion, MATCH_RULE, take + 1 - rows.length]);
       rows.push(...batch);
