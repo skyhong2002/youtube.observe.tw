@@ -1,4 +1,4 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
@@ -113,20 +113,70 @@ it.skipIf(!enabled)('tag date blocks one over-cap date, writes stime and selects
     await expect(tagDateCacheJob(f.ctx, { ...f.input, from: yesterday, days: 2, dateLimit: 1 }, dictionary)).rejects.toThrow('date limit');
   } finally { await f.cleanup(); }
 });
+it('counts report one anonymous breakdown per execute batch and keep invalid rows on cooldown', async () => {
+  const now = new Date('2090-02-02T16:00:00Z'), at = '2090-02-03 00:00:00';
+  const sample = (day: string) => JSON.stringify({ [day]: { view: '12.7', video: ' 3', hidden: true } });
+  const bad = { toString: vi.fn(() => 'broken fixture') };
+  const logs = [['{}', '[]'], [sample('2090-02-03'), bad], [sample('2090-01-03')], [sample('2090-02-30')], [sample('2090-01-04')], [], ['{}']];
+  const db = { query: vi.fn().mockResolvedValueOnce([logs.map((_, i) => ({ u_id: 501 + i }))]), execute: vi.fn() };
+  for (const row of logs) db.query.mockResolvedValueOnce([row.map(thedata => ({ thedata }))]);
+  const assertOwnership = vi.fn(), log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const result = await countsCacheJob({ db, now, execute: true, assertOwnership } as unknown as CacheContext, { limit: 6 });
+    expect(result).toStrictEqual({ mode: 'execute', selected: 6, truncated: true, applied: [505],
+      skipped: [501, 502, 503, 504].map(uId => ({ uId, reason: 'invalid_log_payload' })) });
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'reports.counts.build.invalid_log_payload', invalid_format: 1, empty_series: 1, outside_window: 2 })]]);
+    expect(bad.toString).toHaveBeenCalledTimes(1);
+    expect(assertOwnership).toHaveBeenCalledTimes(5);
+    expect(db.execute).toHaveBeenCalledTimes(10);
+    for (let i = 0; i < 4; i++) {
+      expect(db.execute.mock.calls[2 * i]).toEqual([expect.stringContaining('ts_cache_item_state'), [String(501 + i), at, at]]);
+      expect(db.execute.mock.calls[2 * i + 1]).toEqual(['UPDATE `urt_count` SET `mtime` = ? WHERE `u_id` <=> ?', [at, 501 + i]]);
+    }
+  } finally { log.mockRestore(); }
+});
+
+it('counts stay silent for previews, clean runs and aborted writes, and tolerate a failed diagnostic sink', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => { throw new Error('sink'); });
+  const db = { query: vi.fn(), execute: vi.fn() }, assertOwnership = vi.fn();
+  const run = (thedata: string, execute = true) => {
+    db.query.mockResolvedValueOnce([[{ u_id: 901 }]]).mockResolvedValueOnce([[{ thedata }]]);
+    return countsCacheJob({ db, now: new Date('2090-02-03'), execute, assertOwnership } as unknown as CacheContext, { limit: 1 });
+  };
+  try {
+    expect((await run('{}', false)).skipped).toEqual([{ uId: 901, reason: 'invalid_log_payload' }]);
+    expect(assertOwnership).not.toHaveBeenCalled();
+    expect(db.execute).not.toHaveBeenCalled();
+    expect((await run('{"2090-02-03":{"view":0,"video":0,"hidden":true}}')).applied).toEqual([901]);
+    const failure = new Error('write failed');
+    db.execute.mockRejectedValueOnce(failure);
+    await expect(run('{}')).rejects.toBe(failure);
+    expect(log).not.toHaveBeenCalled();
+    expect((await run('[]')).skipped).toEqual([{ uId: 901, reason: 'invalid_log_payload' }]);
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'reports.counts.build.invalid_log_payload', invalid_format: 0, empty_series: 1, outside_window: 0 })]]);
+  } finally { log.mockRestore(); }
+});
+
 it.skipIf(!enabled)('counts keep previous deltas on stale history, bump mtime as cooldown, and write zeros for a single observation', async () => {
-  const now = uniqueNow(), f = await fixture(now); try {
+  const now = uniqueNow(), f = await fixture(now);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
     const today = f.at.slice(0, 10), month = taipeiSql(new Date(now.getTime() - 31 * DAY)).slice(0, 7) + '-01';
     await f.db.execute('UPDATE urt_count SET view_week=111,sub_week=7,view_month=222,sub_month=8 WHERE u_id=?', [f.uid]);
     expect((await countsCacheJob(f.ctx, { uId: f.uid, limit: 1 })).selected).toBe(0);
     await f.db.execute('INSERT INTO urt_log(ctime,u_id,themonth,thedata) VALUES(?,?,?,?)', [f.at, f.uid, month, JSON.stringify({ [new Date(Date.parse(today) - 40 * DAY).toISOString().slice(0, 10)]: { view: 1, video: 1, subscriber: 1 } })]);
     const stale = await countsCacheJob(f.ctx, { uId: f.uid, limit: 1 });
     expect(stale.skipped).toEqual([{ uId: f.uid, reason: 'invalid_log_payload' }]);
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'reports.counts.build.invalid_log_payload', invalid_format: 0, empty_series: 0, outside_window: 1 })]]);
+    const [state] = await f.db.execute<RowDataPacket[]>("SELECT source_stamp,processed_at FROM ts_cache_item_state WHERE workflow='reports.counts.build' AND item_key=?", [String(f.uid)]);
+    expect(state).toEqual([{ source_stamp: f.at, processed_at: f.at }]);
     const read = async () => { const r = (await f.db.query<RowDataPacket[]>('SELECT mtime,view_week,sub_week,video_week,view_month,sub_month FROM urt_count WHERE u_id=?', [f.uid]))[0][0]!; return { ...r, ...Object.fromEntries(['view_week', 'sub_week', 'video_week', 'view_month', 'sub_month'].map(k => [k, r[k] === null ? null : Number(r[k])])) }; };
     expect(await read()).toMatchObject({ mtime: f.at, view_week: 111, sub_week: 7, view_month: 222 });
     await f.db.execute('INSERT INTO urt_log(ctime,u_id,themonth,thedata) VALUES(?,?,?,?)', [f.at, f.uid, today.slice(0, 7) + '-01', JSON.stringify({ [today]: { view: 100, video: 5, hidden: true } })]);
     expect((await countsCacheJob(f.ctx, { uId: f.uid, limit: 1 })).applied).toEqual([f.uid]);
     expect(await read()).toMatchObject({ view_week: 0, video_week: 0, view_month: 0, sub_week: 7, sub_month: 8 });
-  } finally { await f.cleanup(); }
+    expect(log).toHaveBeenCalledTimes(1);
+  } finally { log.mockRestore(); await f.cleanup(); }
 });
 it.skipIf(!enabled)('schedule only recalculates rows refreshed in the last hour and sets mtime to now', async () => {
   const now = uniqueNow(), f = await fixture(now); try {

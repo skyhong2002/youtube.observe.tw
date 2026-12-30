@@ -12,20 +12,24 @@ export type ChannelDeltas={view_week:number;video_week:number;view_month:number;
  * Returns null for an invalid or empty series, and for a series without any point in the last 31 days. A single observation
  * yields 0 deltas; subscriber deltas are omitted (keep the stored value) when no earlier point carries a subscriber count. */
 export function channelDeltas(logs:unknown[],day:string):ChannelDeltas|null {
+  const result=evaluateChannelDeltas(logs,day);
+  return typeof result==='string'?null:result;
+}
+function evaluateChannelDeltas(logs:unknown[],day:string):ChannelDeltas|'invalid_format'|'empty_series'|'outside_window' {
   const series:Record<string,unknown>=Object.create(null);
   for(const log of logs){
-    let decoded:unknown;try{decoded=JSON.parse(String(log??''));}catch{return null;}
-    if(!decoded||typeof decoded!=='object')return null;
+    let decoded:unknown;try{decoded=JSON.parse(String(log??''));}catch{return 'invalid_format';}
+    if(!decoded||typeof decoded!=='object')return 'invalid_format';
     for(const [date,point] of Object.entries(decoded)){
-      if(Array.isArray(decoded)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!point||typeof point!=='object')return null;
+      if(Array.isArray(decoded)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!point||typeof point!=='object')return 'invalid_format';
       const p=point as Record<string,unknown>;
-      for(const metric of ['view','video'])if(!Object.hasOwn(p,metric)||!phpNumeric(p[metric])||phpInt(p[metric])<0)return null;
-      if(Object.hasOwn(p,'hidden')&&typeof p.hidden!=='boolean')return null;
-      if(Object.hasOwn(p,'subscriber')){if(!phpNumeric(p.subscriber)||phpInt(p.subscriber)<0)return null;}else if(p.hidden!==true)return null;
+      for(const metric of ['view','video'])if(!Object.hasOwn(p,metric)||!phpNumeric(p[metric])||phpInt(p[metric])<0)return 'invalid_format';
+      if(Object.hasOwn(p,'hidden')&&typeof p.hidden!=='boolean')return 'invalid_format';
+      if(Object.hasOwn(p,'subscriber')){if(!phpNumeric(p.subscriber)||phpInt(p.subscriber)<0)return 'invalid_format';}else if(p.hidden!==true)return 'invalid_format';
     }
     Object.assign(series,decoded);
   }
-  if(!Object.keys(series).length)return null;
+  if(!Object.keys(series).length)return 'empty_series';
   let latest:{view:number;video:number}|null=null,latestSubscriber:number|null=null,week={view:0,video:0},month={view:0,video:0},weekSubscriber:number|null=null,monthSubscriber:number|null=null;
   for(let i=0;i<=30;i++){
     const date=new Date(Date.parse(day)-i*86400000).toISOString().slice(0,10),point=series[date];
@@ -35,7 +39,7 @@ export function channelDeltas(logs:unknown[],day:string):ChannelDeltas|null {
     if(i<=7){week=delta;if(subscriber!==null)weekSubscriber=subscriber;}
     if(i<=29){month=delta;if(subscriber!==null)monthSubscriber=subscriber;}
   }
-  if(!latest)return null;
+  if(!latest)return 'outside_window';
   return {view_week:week.view,...(weekSubscriber===null?{}:{sub_week:weekSubscriber}),video_week:week.video,view_month:month.view,...(monthSubscriber===null?{}:{sub_month:monthSubscriber}),video_month:month.video};
 }
 /** Laravel ChannelCountsPreview: only urt_count rows with an urt_log since the start of the month 31 days ago, oldest mtime
@@ -46,16 +50,26 @@ export async function countsCacheJob(ctx:CacheContext,input:{uId?:number;limit:n
   const month=taipeiSql(new Date(ctx.now.getTime()-31*86400000)).slice(0,7)+'-01',at=taipeiSql(ctx.now),today=at.slice(0,10);
   const [rows]=await ctx.db.query<RowDataPacket[]>(`SELECT c.u_id FROM urt_count c WHERE ${input.uId?'c.u_id=? AND ':''}EXISTS (SELECT 1 FROM urt_log l WHERE l.u_id=c.u_id AND (l.themonth IS NULL OR l.themonth>=?)) ORDER BY c.mtime,c.u_id LIMIT ?`,[...(input.uId?[input.uId]:[]),month,input.limit+1]);
   const applied:number[]=[],skipped:{uId:number;reason:string}[]=[];
+  const reasons={invalid_format:0,empty_series:0,outside_window:0};
   for(const row of rows.slice(0,input.limit)) {
     const uId=Number(row.u_id),[logs]=await ctx.db.query<RowDataPacket[]>('SELECT thedata FROM urt_log WHERE u_id=? AND (themonth IS NULL OR themonth>=?) ORDER BY pk DESC LIMIT 3',[uId,month]);
     if(!logs.length)continue;
-    const values=channelDeltas(logs.map(r=>r.thedata),today);
-    if(!values)skipped.push({uId,reason:'invalid_log_payload'});
+    const result=evaluateChannelDeltas(logs.map(r=>r.thedata),today);
+    const invalid=typeof result==='string';
+    if(invalid){
+      reasons[result]++;
+      skipped.push({uId,reason:'invalid_log_payload'});
+    }
     if(!ctx.execute)continue;
+    const values=invalid?null:result;
     await ctx.assertOwnership();
     await ctx.db.execute("INSERT INTO ts_cache_item_state(workflow,item_key,source_stamp,processed_at) VALUES('reports.counts.build',?,?,?) ON DUPLICATE KEY UPDATE source_stamp=VALUES(source_stamp),processed_at=VALUES(processed_at)",[String(uId),at,at]);
     await update(ctx.db,'urt_count',{u_id:uId},{...(values??{}),mtime:at});
     if(values)applied.push(uId);
+  }
+  if(ctx.execute&&skipped.length){
+    try{console.error(JSON.stringify({event:'reports.counts.build.invalid_log_payload',...reasons}));}
+    catch{ /* Diagnostics must not fail a completed batch. */ }
   }
   return {mode:ctx.execute?'execute':'dry-run',selected:Math.min(rows.length,input.limit),truncated:rows.length>input.limit,applied,skipped};
 }
