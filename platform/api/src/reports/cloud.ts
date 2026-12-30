@@ -39,14 +39,32 @@ export function registerCloud(register:Register,reader:Reader,clock:()=>Date){
    const rows=!malformed&&baseline.ratio!==null?[...a.words].filter(([term])=>!stop.has(term)).map(([term,short])=>({term,short,long:b.words.get(term)??0,score:short-(b.words.get(term)??0)/baseline.ratio!})).filter(r=>r.score>0).map(r=>({...r,short:Number(r.short.toFixed(3)),long:Number(r.long.toFixed(3)),score:Number(r.score.toFixed(3))})).sort((a,b)=>b.score-a.score||a.term.localeCompare(b.term)):[];
    return {days,longDays,short,long,baseline:malformed&&baseline.status!=='withheld'?{status:'malformed-cache',ratio:null}:baseline,rows,shortRows:raw(a.words),longRows:raw(b.words)};
   };
-  const pair=async(days:number)=>evaluate(days,...await Promise.all([load(days),load(longPeriod(days))]) as [CacheRead,CacheRead]);
-  let result=await pair(requestedDays);const requested=result;if(['legacy-comparable','published-comparable','missing-short','missing-baseline'].includes(result.baseline.status)&&!scope.channel&&!scope.keyword&&query.days===undefined&&result.rows.length===0){for(const days of [7,30]){const next=await pair(days);if(next.rows.length>=2){result=next;break;}}}
-  if(!scope.channel&&!result.rows.length&&(!result.shortRows.length||!result.longRows.length)&&['legacy-comparable','published-comparable','missing-short','missing-baseline'].includes(result.baseline.status)){
+  // On a publication mismatch, keep the requested periods and skip derived rankings.
+  let publicationChanged=false;
+  const checked=(read:CacheRead):CacheRead=>{
+   const row=read.row;
+   if(scope.channel||read.status!=='published'||(typeof row?.mtime==='string'&&row.mtime===object(row._cacheWindow).observedUntil))return read;
+   publicationChanged=true;
+   return {status:'missing',lineage:read.lineage};
+  };
+  const pair=async(days:number)=>{
+   const [short,long]=await Promise.all([load(days),load(longPeriod(days))]);
+   return evaluate(days,checked(short),checked(long));
+  };
+  let result=await pair(requestedDays);const requested=result;
+  if(!publicationChanged&&['legacy-comparable','published-comparable','missing-short','missing-baseline'].includes(result.baseline.status)&&!scope.channel&&!scope.keyword&&query.days===undefined&&result.rows.length===0){
+   for(const days of [7,30]){
+    const next=await pair(days);
+    if(publicationChanged)break;
+    if(next.rows.length>=2){result=next;break;}
+   }
+  }
+  if(!publicationChanged&&!scope.channel&&!result.rows.length&&(!result.shortRows.length||!result.longRows.length)&&['legacy-comparable','published-comparable','missing-short','missing-baseline'].includes(result.baseline.status)){
    const to=taipeiDate(now),from=new Date(Date.parse(to)-(result.longDays-1)*86400000).toISOString().slice(0,10),source=await loadDerivedSource(reader,query,from,to,now,scope.keyword,!scope.keyword);derivedCoverage=source.coverage;
    if(source.coverage.status==='ready'){
     const shortFrom=new Date(Date.parse(to)-(result.days-1)*86400000).toISOString().slice(0,10),a=derivedRow(source,shortFrom,to,now,scope.keyword),b=derivedRow(source,from,to,now,scope.keyword);
     if(!a.row||!b.row)derivedCoverage.status=[a.reason,b.reason].includes('unknown-views')?'unknown-views':a.reason!=='ready'?a.reason:b.reason;
-    else {memo.clear();const again=await pair(result.days);if(JSON.stringify([again.short,again.long])!==JSON.stringify([result.short,result.long]))derivedCoverage.status='cache-changed';else{const read=(row:import('../db/client.js').Row):CacheRead=>({status:'published',row,lineage:row._cacheLineage as import('./cache-lineage.js').CacheLineage});result=evaluate(result.days,read(a.row),read(b.row));derivedCoverage.status='derived';}}
+    else {memo.clear();const again=await pair(result.days);if(publicationChanged||JSON.stringify([again.short,again.long])!==JSON.stringify([result.short,result.long]))derivedCoverage.status='cache-changed';else{const read=(row:import('../db/client.js').Row):CacheRead=>({status:'published',row,lineage:row._cacheLineage as import('./cache-lineage.js').CacheLineage});result=evaluate(result.days,read(a.row),read(b.row));derivedCoverage.status='derived';}}
    }
   }
   const {days,longDays,short,long,baseline,rows}=result,periods={short:publicCacheWindow(short.row?._cacheWindow),long:publicCacheWindow(long.row?._cacheWindow)},notes=[...(derivedCoverage?[derivedNote(derivedCoverage)]:[]),stopwordNote,derivedCoverage?.status==='derived'?'詞彙來自現行共享詞彙證據，權重由來源影片計算；這是即時計算結果。':'詞彙與權重沿用各筆快取的來源；舊快取尚無共享詞彙版本證據。',...cacheWindowNotes([short.row,long.row].filter((r):r is Row=>!!r)),...unknownViewNotes(unknownViewVideos([short.row]),'短期快取'),...unknownViewNotes(unknownViewVideos([long.row]),'長期快取')];
