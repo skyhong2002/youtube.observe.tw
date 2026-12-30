@@ -51,6 +51,86 @@ describe.skipIf(!url)('cloud/day source contracts with isolated MariaDB',()=>{
  it('pending baseline remains the primary status even when short weights are malformed',async()=>{await db.execute("UPDATE urt_show_cloud SET keywords_json='broken' WHERE u_id=? AND days=3",[uid]);await genericLineage(7,version,'pending');const r=await get(`/channels/${uid}/cloud`);expect(r.meta.coverage).toMatchObject({status:'withheld',longStatus:'pending'});expect(r.data.rows).toEqual([]);});
  it('latest empty category PK remains authoritative and a missing baseline may switch implicit scope',async()=>{await db.execute("INSERT INTO urt_show_tag_cloud(tagid,days,ctime,tags_count,tags_result) VALUES(?,3,'2026-10-12',2,?)",[tag,JSON.stringify({交通:50,建設:50})]);await db.execute("INSERT INTO urt_show_tag_cloud(tagid,days,ctime,tags_count,tags_result) VALUES(?,3,'2026-10-12',0,'{}')",[tag]);expect((await get(`/tags/${uid}/cloud?days=3`)).data.rows).toEqual([]);await db.execute("DELETE FROM urt_show_tag_cloud WHERE tagid=? AND days=7",[tag]);await db.execute("UPDATE urt_show_tag_cloud SET tags_result=? WHERE tagid=? AND days=30",[JSON.stringify({交通:50,建設:50}),tag]);const r=await get(`/tags/${uid}/cloud`);expect(r.meta.coverage).toMatchObject({days:30,requestedStatus:'missing-baseline'});});
  it('withheld default category sources never silently switch to an older window',async()=>{await genericLineage(3,version,'pending','urt_show_tag_cloud',{tagid:tag,tag_or:null,tag_not:null,days:3});const r=await get(`/tags/${uid}/cloud`);expect(r.meta.coverage).toMatchObject({days:3,requestedStatus:'withheld',requestedShortStatus:'pending'});expect(r.data.rows).toEqual([]);});
+ describe('category and keyword cloud publications',()=>{
+  const earlier='2026-10-12 10:00:00',later='2026-10-12 11:00:00';
+  const publishCloud=async(days:number,stamp:string,unknownVideos:number,word?:string)=>{
+   const table=word?'urt_show_tag_cloud_tag':'urt_show_tag_cloud';
+   const keys={tagid:word?null:tag,tag_or:null,tag_not:null,days,...(word?{tag:word}:{})};
+   await genericLineage(days,version,'published',table,keys);
+   await db.execute('UPDATE ts_report_cache_lineage SET generated_at=?,unknown_view_videos=?,window_from=SUBDATE(window_to,?) WHERE cache_table=? AND cache_key=? AND vocabulary_version=?',[stamp,unknownVideos,days-1,table,reportCacheKey(keys),version]);
+  };
+  const legacyCloud=async(path:string)=>{
+   const response=await app.inject('/api/'+path);expect(response.statusCode,response.body).toBe(200);return response.json();
+  };
+  const categoryCloud=async()=>{
+   await db.execute('UPDATE urt_show_tag_cloud SET mtime=?,count_channels=1,count_videos=4,count_tags=12 WHERE tagid=?',[earlier,tag]);
+   await db.execute('UPDATE urt_show_tag_cloud SET tags_result=? WHERE tagid=? AND days=3',[JSON.stringify({舊詞:80,建設:50}),tag]);
+   await publishCloud(3,later,2);await publishCloud(7,earlier,1);await publishCloud(30,earlier,0);
+  };
+  const syncCategory=()=>db.execute('UPDATE urt_show_tag_cloud SET mtime=?,count_videos=6,tags_result=? WHERE tagid=? AND days=3',[later,JSON.stringify({交通:100,建設:50}),tag]);
+  it('keeps the requested category periods on a publication mismatch despite a usable 7/30 fallback',async()=>{
+   await categoryCloud();
+   const alternative=await get(`/tags/${uid}/cloud?days=7`);
+   expect(alternative.meta.coverage).toMatchObject({status:'published-comparable',days:7,longDays:30});
+   expect(alternative.data.rows).toHaveLength(2);
+   for(const path of [`/tags/${uid}/cloud`,`/tags/cloud?tagid=${tag}&days=3`]){
+    const {meta,data}=await get(path);
+    expect(meta.coverage).toMatchObject({requestedDays:3,days:3,longDays:7,status:'missing-short',shortStatus:'missing',longStatus:'published',shortVocabulary:version,shortUnknownViewVideos:0,longUnknownViewVideos:1,divisor:null,derived:null});
+    expect(data.rows).toEqual([]);expect(data.words).toEqual([]);expect(data.periods.short).toBeNull();
+    expect(data.sections[0].rows).toEqual([]);expect(data.sections[1].rows).toEqual([{term:'交通',weight:60},{term:'建設',weight:40}]);
+   }
+   await syncCategory();
+   const {meta,data}=await get(`/tags/${uid}/cloud`);
+   expect(meta.coverage).toMatchObject({status:'published-comparable',days:3,longDays:7,divisor:7/3,shortUnknownViewVideos:2,longUnknownViewVideos:1,derived:null});
+   expect(data.rows).toEqual([{term:'交通',short:100,long:60,score:74.286},{term:'建設',short:50,long:40,score:32.857}]);
+   expect(data.periods).toMatchObject({short:{observedUntil:'2026-10-12T03:00:00.000Z'},long:{observedUntil:'2026-10-12T02:00:00.000Z'}});
+  });
+  it('stops at a mismatched fallback publication even when the requested pair is synchronized',async()=>{
+   await categoryCloud();const path=`/tags/${uid}/cloud`;
+   await db.execute("UPDATE urt_show_tag_cloud SET mtime=?,tags_result='{}' WHERE tagid=? AND days=3",[later,tag]);
+   expect((await get(path)).meta.coverage).toMatchObject({requestedDays:3,days:7,longDays:30});
+   await publishCloud(30,later,3);
+   const {meta,data}=await get(path);
+   expect(meta.coverage).toMatchObject({days:3,longDays:7,status:'published-comparable',derived:null});
+   expect(data.rows).toEqual([]);expect(data.words).toEqual([]);
+  });
+  it.each(['tags_day','tags_video'])('legacy %s hides mismatched category weights, counts and observation time until synchronized',async name=>{
+   await categoryCloud();const path=`${name}.php?tagid=${tag}`,stale=await legacyCloud(path);
+   expect(stale.result).toEqual({});expect(stale.meta).not.toHaveProperty('unknown_view_videos');
+   expect(stale.meta).toMatchObject({available:false,mtime:null,cache_window:null,counts:{channels:0,videos:0,tags:0,tags_count:0}});
+   await syncCategory();const fresh=await legacyCloud(path);
+   expect(fresh.result).toEqual({交通:100,建設:50});
+   expect(fresh.meta).toMatchObject({available:true,mtime:later,cache_window:{observedUntil:later},counts:{videos:6},unknown_view_videos:2});
+  });
+  const keywordCloud=async()=>{
+   for(const days of [7,30]){
+    await db.execute('INSERT INTO urt_show_tag_cloud_tag(tag,days,ctime,mtime,count_channels,count_videos,count_tags,tags_count,tags_result,videos_json) VALUES(?,?,?,?,1,4,12,1,?,?)',[keyword,days,earlier,earlier,JSON.stringify({交通:days===7?80:120}),JSON.stringify({old:4})]);
+    await publishCloud(days,days===7?later:earlier,days===7?2:1,keyword);
+   }
+  };
+  const syncKeyword=()=>db.execute('UPDATE urt_show_tag_cloud_tag SET mtime=?,count_videos=6,tags_result=?,videos_json=? WHERE tag=? AND days=7',[later,JSON.stringify({交通:100}),JSON.stringify({fresh:6}),keyword]);
+  it('checks each keyword period independently and never derives a replacement for mismatched weights',async()=>{
+   await keywordCloud();const path=`/keywords/${keyword}/cloud`,stale=await get(path);
+   expect(stale.meta.coverage).toMatchObject({days:7,longDays:30,status:'missing-short',shortStatus:'missing',longStatus:'published',shortVocabulary:version,shortUnknownViewVideos:0,longUnknownViewVideos:1,divisor:null,derived:null});
+   expect(stale.data.rows).toEqual([]);expect(stale.data.words).toEqual([]);expect(stale.data.periods.short).toBeNull();
+   expect(stale.data.sections[0].rows).toEqual([]);expect(stale.data.sections[1].rows).toEqual([{term:'交通',weight:120}]);
+   await syncKeyword();const fresh=await get(path);
+   expect(fresh.meta.coverage).toMatchObject({status:'published-comparable',divisor:30/7,shortUnknownViewVideos:2,longUnknownViewVideos:1,derived:null});
+   expect(fresh.data.rows).toEqual([{term:'交通',short:100,long:120,score:72}]);
+   await publishCloud(30,later,3,keyword);const changed=await get(path);
+   expect(changed.meta.coverage).toMatchObject({status:'missing-baseline',shortStatus:'published',longStatus:'missing',shortUnknownViewVideos:2,longUnknownViewVideos:0,divisor:null,derived:null});
+   expect(changed.data.rows).toEqual([]);expect(changed.data.words).toEqual([]);expect(changed.data.periods.long).toBeNull();
+   expect(changed.data.sections[0].rows).toEqual([{term:'交通',weight:100}]);expect(changed.data.sections[1].rows).toEqual([]);
+  });
+  it('legacy keyword clouds hide mismatched videos as well as weights and counts until synchronized',async()=>{
+   await keywordCloud();const path=`tag_tags_days.php?tag=${keyword}&days=7`,stale=await legacyCloud(path);
+   expect(stale.result).toEqual({});expect(stale.videos).toEqual([]);expect(stale.meta).not.toHaveProperty('unknown_view_videos');
+   expect(stale).toMatchObject({meta:{available:false},time:null,count_channels:0,count_videos:0,count_tags:0,tags_count:0});
+   await syncKeyword();const fresh=await legacyCloud(path);
+   expect(fresh.result).toEqual({交通:100});expect(fresh.videos).toEqual({fresh:6});
+   expect(fresh).toMatchObject({time:later,count_videos:6,meta:{available:true,unknown_view_videos:2}});
+  });
+ });
  it('a blocked daily publication has a distinct withheld cell rather than a missing-cache label',async()=>{await db.execute("INSERT INTO ts_tag_cache_lineage(selection_key,the_date,vocabulary_version,coverage,rule_version,status,generated_at,unknown_view_videos) VALUES(?,'2026-10-10',?,'observed-article-window','r1','pending','2026-10-12',0)",[JSON.stringify([[uid],[],[]]),version]);const r=await get(`/tags/${uid}/days?from=2026-10-10&to=2026-10-12`);expect(r.data.sections[1].rows[0]).toMatchObject({status:'withheld',views:null});expect(r.data.sections[1].rows[2].status).toBe('unavailable');});
  it('empty/null legacy payloads remain empty observations and duplicate category selectors remain canonical',async()=>{await db.execute("UPDATE urt_show_tag_date SET tags_result=' null ' WHERE tagid=? AND the_date='2026-10-10'",[tag]);const r=await get(`/tags/${uid}/days?tagid=${tag},${tag}&from=2026-10-10&to=2026-10-11`);expect(r.meta.coverage.appliedDiff).toBe(true);expect(r.meta.coverage.malformedDates).toBe(0);expect(r.data.rows.find((v:any)=>v.term==='交通').value).toBe(20);expect((await get(`/tags/${uid}/cloud?tagid=${tag},${tag}`)).meta.coverage.days).toBe(7);});
  it('day matrix retains missing day, period totals, actual daily metrics and default eight-date span',async()=>{const r=await get(`/tags/${uid}/days?from=2026-10-10&to=2026-10-12`);expect(r.data.rows.find((v:any)=>v.date==='2026-10-10')).toMatchObject({term:'交通',dailyValue:20,periodTotal:60,value:0});expect(r.data.sections[0].rows[0]['2026-10-12']).toBeNull();expect(r.data.sections[1].rows[2]).toMatchObject({videos:null,views:null,status:'unavailable'});expect(r.data.rows.some((v:any)=>v.term==='新聞'||v.term===localStop)).toBe(false);expect((await get(`/tags/${uid}/days`)).meta.coverage.requestedDates).toBe(8);expect((await get(`/tags/${uid}/days?days=3&from=&to=`)).meta.coverage.requestedDates).toBe(4);});

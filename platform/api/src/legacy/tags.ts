@@ -5,6 +5,8 @@ import type { Reader, Row } from '../db/client.js';
 import { channelReport } from './channel.js';
 import { bound, cacheWhere, channelIds, counts, date, dateQuery, decode, dict, filters, int, legacyRawCounts, meta, nonempty, obj, payload, php, remap, str, time, txt, weighted, wrapped, type Q } from './common.js';
 const selectionKeys=(f:ReturnType<typeof filters>)=>({tagid:f.tagid.join(',')||null,tag_or:f.or.join(',')||null,tag_not:f.not.join(',')||null});
+const matchingCloud = (row: Row | undefined) =>
+    row?._cacheWindow && (typeof row.mtime !== 'string' || row.mtime !== obj(row._cacheWindow).observedUntil) ? undefined : row;
 const cachePayload = (result: Row, source: string, extra: Row) => payload(result, source, { ...extra, blocked_reason: nonempty(result) ? null : 'local cache row is missing or empty; legacy generation is intentionally not run' });
 export async function tagReport(db: Reader, name: string, q: Q, now: Date): Promise<unknown> {
     if (name === 'tags_list' || name === 'api_tag') {
@@ -89,7 +91,7 @@ export async function tagReport(db: Reader, name: string, q: Q, now: Date): Prom
     }
     const f = filters(q, true), cw = cacheWhere(q);
     if (name === 'tags_day' || name === 'tags_video') {
-        const days = bound(q, 'days', 3, 365), r = await publishedReportRow(db,'urt_show_tag_cloud',{...selectionKeys(f),days},(await db.rows(sql `SELECT * FROM urt_show_tag_cloud WHERE days=${days} AND tags_count>0 AND ${cw} ORDER BY pk DESC LIMIT 1`))[0]);
+        const days = bound(q, 'days', 3, 365), r = matchingCloud(await publishedReportRow(db,'urt_show_tag_cloud',{...selectionKeys(f),days},(await db.rows(sql `SELECT * FROM urt_show_tag_cloud WHERE days=${days} AND tags_count>0 AND ${cw} ORDER BY pk DESC LIMIT 1`))[0]));
         return cachePayload(weighted(r?.tags_result), 'urt_show_tag_cloud', { filters: f, days, counts: { channels: int(r?.count_channels), videos: int(r?.count_videos), tags: int(r?.count_tags), tags_count: int(r?.tags_count) }, mtime: r?.mtime ?? null, cache_window:r?._cacheWindow??null, ...unknownViewMeta([r]) });
     }
     if (name === 'tags_relation_date') {
@@ -97,7 +99,7 @@ export async function tagReport(db: Reader, name: string, q: Q, now: Date): Prom
         return { ...counts(r), result: php(weighted(r?.tags_json)), videos: php(weighted(r?.videos_json)), meta: meta('urt_show_video_tag_date', !!r, { tag, date: d, mtime: r?.mtime ?? null, cache_window:r?._cacheWindow??null }) };
     }
     if (name === 'tag_tags_days') {
-        const tag = txt(q, 'tag', '柯文哲'), days = bound(q, 'days', 3, 365), r = await publishedReportRow(db,'urt_show_tag_cloud_tag',{...selectionKeys(f),tag,days},(await db.rows(sql `SELECT * FROM urt_show_tag_cloud_tag WHERE BINARY tag=BINARY ${tag} AND days=${days} AND ${cw} LIMIT 1`))[0]), result = wrapped(r?.tags_result, ['tags_result', 'tags', 'result', 'data']);
+        const tag = txt(q, 'tag', '柯文哲'), days = bound(q, 'days', 3, 365), r = matchingCloud(await publishedReportRow(db,'urt_show_tag_cloud_tag',{...selectionKeys(f),tag,days},(await db.rows(sql `SELECT * FROM urt_show_tag_cloud_tag WHERE BINARY tag=BINARY ${tag} AND days=${days} AND ${cw} LIMIT 1`))[0])), result = wrapped(r?.tags_result, ['tags_result', 'tags', 'result', 'data']);
         return { result, time: r?.mtime ?? null, ...counts(r, ['count_channels', 'count_videos', 'count_tags', 'tags_count']), videos: php(wrapped(r?.videos_json, ['videos_json', 'videos', 'result', 'data'])), meta: meta('urt_show_tag_cloud_tag', !!r && nonempty(result), { filters: f, tag, days, ...unknownViewMeta([r]) }) };
     }
     const tag = txt(q, 'tag', '蔡英文'), days = bound(q, 'days', 60, 1095), month = /^\d{4}-\d{2}-01$/.test(str(q.month)) && str(q.month) >= '2010-01-01' ? str(q.month) : date(now).slice(0, 7) + '-01', from = date(now, -days).slice(0, 7) + '-01', to = date(now).slice(0, 7) + '-01', sourceRows = await db.rows(sql `SELECT * FROM urt_show_tag_month WHERE BINARY tag=BINARY ${tag} AND ${cw} AND ${name === 'tag_month' ? sql `the_month=${month}` : sql `the_month BETWEEN ${from} AND ${to}`} ${name === 'tag_month' ? sql `LIMIT 1` : sql `ORDER BY the_month`}`), rows=(await Promise.all(sourceRows.map(row=>publishedReportRow(db,'urt_show_tag_month',{...selectionKeys(f),the_month:str(row.the_month).slice(0,10),tag},row)))).filter((row):row is Row=>!!row), result = dict<unknown>();
