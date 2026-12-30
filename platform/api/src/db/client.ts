@@ -1,3 +1,4 @@
+import { Duplex } from 'node:stream';
 import type { ExecuteValues } from 'mysql2';
 import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import type { SQL } from 'drizzle-orm';
@@ -90,15 +91,36 @@ export function createReader(databaseUrl: string | undefined, limits = { acquire
                 const {connection, lease} = await acquire(operation);
                 acquiredAt = performance.now(); phase = 'statement';
                 let failed = false;
+                let deadline: ReturnType<typeof setTimeout> | undefined;
                 try {
-                    // Server-side cancellation bounds SQL work; socket timeout also
-                    // covers transport failure. No background timed-out SELECT remains.
+                    // mysql2 starts its execute timeout only after COM_STMT_PREPARE.
+                    // Bound the complete exchange with the same transport budget.
+                    const timeout = statementMs + 1000;
                     const statement = `SET STATEMENT max_statement_time=${statementMs / 1000} FOR ${compiled.sql}`;
-                    const [rows] = await connection.execute({ sql: statement, timeout: statementMs + 1000 }, compiled.params as ExecuteValues[]);
+                    const [rows] = await Promise.race([
+                        connection.execute({ sql: statement, timeout }, compiled.params as ExecuteValues[]),
+                        new Promise<never>((_, reject) => {
+                            deadline = setTimeout(() => reject({ code: 'PROTOCOL_SEQUENCE_TIMEOUT' }), timeout);
+                        }),
+                    ]);
                     if (compiled.params.length > MAX_CACHED_PARAMETERS) connection.unprepare(statement);
                     return rows as unknown as T[];
-                } catch (error) { failure = detail(); failed = true; connection.destroy(); throw error; }
-                finally { observation.release(lease); if (!failed) connection.release(); }
+                } catch (error) {
+                    failure = detail();
+                    failed = true;
+                    // mysql2 3.24.5 destroy() only ends the writable side. A silent
+                    // peer can still pin the socket and any queued commands (even QUIT).
+                    const core = connection.connection;
+                    if (driverCode(error) === 'PROTOCOL_SEQUENCE_TIMEOUT' && core && 'stream' in core && core.stream instanceof Duplex) {
+                        core.stream.destroy(Object.assign(new Error('Reader transport timeout'), { code: 'PROTOCOL_SEQUENCE_TIMEOUT' }));
+                    }
+                    connection.destroy();
+                    throw error;
+                } finally {
+                    clearTimeout(deadline);
+                    observation.release(lease);
+                    if (!failed) connection.release();
+                }
             }
             catch (cause) {
                 if (cause instanceof DataSourceUnavailable) { reportFailure(cause, 'reader', failure ?? detail()); throw cause; }
