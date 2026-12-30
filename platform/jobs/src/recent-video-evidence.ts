@@ -1,3 +1,4 @@
+import {VIDEO_TEXT_DIGEST_SQL} from '../../api/src/reports/video-digest.js';
 import {loadDescriptionTemplateProfiles} from './description-templates.js';
 import {MATCH_RULE} from '../../shared/youtube-match-policy.js';
 import { createHash } from 'node:crypto';
@@ -132,7 +133,7 @@ async function recentCandidates(db: Connection, state: RecentCheckpoint, take: n
     AND NOT EXISTS (SELECT 1 FROM urt_video newer WHERE newer.videoId=v.videoId AND BINARY newer.videoId=BINARY v.videoId AND newer.pk>v.pk)
     AND NOT EXISTS (SELECT 1 FROM ts_video_tag_matches m WHERE m.video_id=CONVERT(v.videoId USING ascii) AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=?
      AND m.source_pk=v.pk
-     AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY SHA2(CONCAT('[',JSON_QUOTE(COALESCE(v.title,'')),',',JSON_QUOTE(COALESCE(v.description,'')),']'),256))
+     AND BINARY m.rule_version=BINARY ? AND BINARY m.source_text_sha256=BINARY ${VIDEO_TEXT_DIGEST_SQL})
     ORDER BY v.publishedAt DESC,v.pk DESC LIMIT ?`, [from, until, ...(resume ? [resume.publishedAt, resume.publishedAt, resume.pk] : []), state.vocabularyVersion, MATCH_RULE, take + 1 - rows.length]);
       rows.push(...batch);
     } catch (error) {
