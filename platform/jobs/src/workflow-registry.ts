@@ -95,7 +95,7 @@ export function workflowArgs(name: string, input: WorkflowInput): string[] {
 function cliArgs(definition: Definition, options: WorkflowInput['options']) {
   return [definition.command, ...Object.entries(options).flatMap(([key, value]) => typeof value === 'boolean' ? value ? [`--${key}`] : [] : [`--${key}=${value}`]), '--execute'];
 }
-export async function executeRegisteredWorkflow(name: string, raw: unknown, env: NodeJS.ProcessEnv) {
+export async function executeRegisteredWorkflow(name: string, raw: unknown, env: NodeJS.ProcessEnv, source?: 'scheduled-general') {
   const input = validateWorkflowInput(name, raw);
   assertExecute(name, executionPolicy(env, 'execute', true));
   if (name === 'ai.daily') assertExecute('ai.channel', executionPolicy(env, 'execute', true));
@@ -116,7 +116,7 @@ export async function executeRegisteredWorkflow(name: string, raw: unknown, env:
     if (result.skipped.length) throw new Error('Cache publication incomplete; inspect durable history and lineage before retry');
     return result;
   }
-  const result = definitions[name]!.kind === 'youtube' ? await executeYoutubeWorkflow(args, env, true) : await executeAiWorkflow(args, env, true);
+  const result = definitions[name]!.kind === 'youtube' ? await executeYoutubeWorkflow(args, env, true, source) : await executeAiWorkflow(args, env, true);
   const record = result as Record<string, unknown>;
   if (definitions[name]!.kind === 'youtube' ? youtubeResultState(result as Awaited<ReturnType<typeof executeYoutubeWorkflow>>) === 'failed' : ['partial_failure', 'blocked', 'failed'].includes(String(record.status))) throw new Error('Workflow incomplete; inspect durable run history before retry');
   return result;

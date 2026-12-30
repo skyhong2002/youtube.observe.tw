@@ -43,6 +43,9 @@ export function startWorker(env: NodeJS.ProcessEnv) {
   const redis = redisConnection(env, true);
   const worker = new Worker<VocabularyJobInput>(scope.name, async (job: Job<VocabularyJobInput>) => {
     assertQueueJob(scope,job.name,env);
+    if (job.name === 'youtube.channels.videos.general' && job.opts && 'scheduledGeneral' in job.opts && job.opts.scheduledGeneral === true) {
+      return executeRegisteredWorkflow(job.name, job.data, env, 'scheduled-general');
+    }
     if (job.name !== VOCABULARY_JOB) return executeRegisteredWorkflow(job.name, job.data, env);
     const result = await executeVocabulary(job.data, env, true);
     if (result.status === 'incomplete') throw new Error('Vocabulary page cap reached; checkpoint retained for explicit resume');
@@ -101,7 +104,7 @@ async function bindQueuedInput(redis: Redis, jobId: string, input: unknown) {
   return result === 2;
 }
 /** Explicit enqueue only; this does not create recurring schedules. */
-export async function enqueueWorkflow(name: string, runId: string, raw: unknown, env: NodeJS.ProcessEnv) {
+export async function enqueueWorkflow(name: string, runId: string, raw: unknown, env: NodeJS.ProcessEnv, source?: 'scheduled-general') {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(runId)) throw new Error('Invalid workflow run ID');
   const input = validateWorkflowInput(name, raw);
   if(name===VOCABULARY_JOB)return enqueueVocabulary({id:runId,window:{since:String(input.options.since),until:String(input.options.until)},maxPages:Number(input.options['max-pages']??20)},env,false);
@@ -118,7 +121,9 @@ export async function enqueueWorkflow(name: string, runId: string, raw: unknown,
       return await snapshotSubmission(existing);
     }
     if (!created) throw new QueueInputConflict('Submission pending or queue record no longer retained; inspect this run ID and durable history before retrying', 'SUBMISSION_UNOBSERVED', jobId);
-    const added = await queue.add(name, input, { jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(() => { throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId); });
+    // Keep provenance outside the input digest. Repeated submissions retain the first job's options.
+    const origin = source === 'scheduled-general' && name === 'youtube.channels.videos.general' ? { scheduledGeneral: true } : {};
+    const added = await queue.add(name, input, { ...origin, jobId, attempts: 1, removeOnComplete: { age: 7 * 86400, count: 1000 }, removeOnFail: { age: 30 * 86400, count: 1000 } }).catch(() => { throw new QueueInputConflict('Submission outcome unknown; inspect this queue ID and durable history', 'SUBMISSION_UNOBSERVED', jobId); });
     return await snapshotSubmission(added);
   } finally { await queue.close().catch(() => {}); await redis.quit().catch(() => { redis.disconnect(); }); }
 }
