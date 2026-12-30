@@ -43,6 +43,7 @@ export async function refreshChannelAvatars(options:AvatarRefreshOptions,deps:Av
    if(!validChannel(c.channelId))return {channel:c,status:'failed',code:'INVALID_CHANNEL_ID'};
    const cached=resolutions?currentResolution(resolutions,c.id,c.channelId,c.sourceUrl,+now):null;
    let resolving=false,ownershipLost=false;
+   let unavailable:{url:string;error:MediaHttpStatusError}|undefined;
    try{
     if(c.sourceUrl&&await fresh(c,c.sourceUrl))return {channel:c,status:'fresh'};
     if(cached&&cached.retryAfter>+now)return {channel:c,status:'failed',code:'RESOLUTION_BACKOFF'};
@@ -50,16 +51,24 @@ export async function refreshChannelAvatars(options:AvatarRefreshOptions,deps:Av
      if(await fresh(c,cached.url))return {channel:c,status:'fresh'};
      resolving=true;
      try{return {channel:c,status:'prepared',sourceUrl:cached.url,raster:await fetchRaster(cached.url),resolution:cached};}
-     catch(error){if(!fallbackEligible(error))throw error;}
+     catch(error){
+      if(!fallbackEligible(error))throw error;
+      if(error instanceof MediaHttpStatusError)unavailable={url:cached.url,error};
+     }
     }else if(c.sourceUrl){
      try{return {channel:c,status:'prepared',sourceUrl:c.sourceUrl,raster:await fetchRaster(c.sourceUrl),...(resolutions?{resolution:null}:{})};}
-     catch(error){if(!resolutions||!fallbackEligible(error))throw error;}
+     catch(error){
+      if(!resolutions||!fallbackEligible(error))throw error;
+      if(error instanceof MediaHttpStatusError)unavailable={url:c.sourceUrl,error};
+     }
     }else if(!resolutions)return {channel:c,status:'missing-source'};
     if(!resolutions)throw new MediaCacheError('RESOLUTION_DISABLED');
     resolving=true;try{await options.assertOwnership!();}catch(error){ownershipLost=true;throw error;}signal.throwIfAborted();
     if(pageRequests>=MAX_CHANNEL_PAGE_RESOLUTIONS)throw new MediaCacheError('RESOLUTION_RUN_LIMIT');pageRequests++;
     const url=await (deps.resolve??resolveChannelAvatar)(c.channelId,{signal,consume});
     avatarSourceUrl(url);signal.throwIfAborted();
+    // A page can point straight back to this item's 404/410. Keep the failure and normal backoff.
+    if(unavailable && url===unavailable.url)throw unavailable.error;
     return {channel:c,status:'prepared',sourceUrl:url,raster:await fetchRaster(url),resolution:resolutionResult(c.channelId,c.sourceUrl,url,+now)};
    }catch(error){
     if(ownershipLost)throw error;
