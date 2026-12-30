@@ -33,20 +33,37 @@ export function validateSiteAnalyticsArguments(args: string[]) {
 const gaDay = (v: string) => `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`;
 const finite = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
 
+/** Append each (day, canonical path) pair once, in first-seen order, and update it in place across GA pages. */
+function pageAccumulator(out: MetricRow[]) {
+  const byDay = new Map<string, Map<string, number>>();
+  return (day: string, rawPath: string, views: number, users: number) => {
+    const path = sitePath(rawPath);
+    if (!path) return;
+    let paths = byDay.get(day);
+    if (!paths) {
+      paths = new Map();
+      byDay.set(day, paths);
+    }
+    let index = paths.get(path);
+    if (index === undefined) {
+      index = out.length;
+      paths.set(path, index);
+      out.push(
+        { day, source: 'ga', metric: 'page_views', item: path, value: 0 },
+        { day, source: 'ga', metric: 'page_users', item: path, value: 0 },
+      );
+    }
+    out[index]!.value += views;
+    const userRow = out[index + 1]!;
+    userRow.value = Math.max(userRow.value, users);
+  };
+}
+
 /** Sum views per (day, path) across encodings and trailing slashes; users take the max (a lower bound, never double-counted). */
 export function pageRows(rows: Array<{ day: string; path: string; views: number; users: number }>): MetricRow[] {
-  const pages = new Map<string, { day: string; path: string; views: number; users: number }>();
-  for (const r of rows) {
-    const path = sitePath(r.path);
-    if (!path) continue;
-    const id = `${r.day} ${path}`, p = pages.get(id) ?? { day: r.day, path, views: 0, users: 0 };
-    p.views += r.views; p.users = Math.max(p.users, r.users);
-    pages.set(id, p);
-  }
-  return [...pages.values()].flatMap(p => [
-    { day: p.day, source: 'ga' as const, metric: 'page_views', item: p.path, value: p.views },
-    { day: p.day, source: 'ga' as const, metric: 'page_users', item: p.path, value: p.users },
-  ]);
+  const out: MetricRow[] = [], add = pageAccumulator(out);
+  for (const r of rows) add(r.day, r.path, r.views, r.users);
+  return out;
 }
 
 /** One row per primary key: values of a repeated key are summed (users keep the maximum). */
@@ -64,8 +81,7 @@ type GaRow = { day: string; dims: string[]; values: number[] };
 export async function fetchGa(google: GoogleFetch, propertyId: string, start: string, end: string): Promise<MetricRow[]> {
   const url = `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}`;
   const host = { filter: { fieldName: 'hostName', stringFilter: { matchType: 'EXACT', value: SITE_HOST } } };
-  const report = async (dimensions: string[], metrics: string[], filter?: object): Promise<GaRow[]> => {
-    const out: GaRow[] = [];
+  const readReport = async (dimensions: string[], metrics: string[], visit: (row: GaRow) => void, filter?: object) => {
     for (let offset = 0; ; offset += GA_PAGE_SIZE) {
       const r = await google(`${url}:runReport`, {
         dateRanges: [{ startDate: start, endDate: end }],
@@ -75,21 +91,33 @@ export async function fetchGa(google: GoogleFetch, propertyId: string, start: st
         limit: GA_PAGE_SIZE, offset,
       });
       const rows = (r?.rows ?? []) as Array<{ dimensionValues: { value: string }[]; metricValues: { value: string }[] }>;
-      for (const row of rows) out.push({ day: gaDay(String(row.dimensionValues[0]?.value ?? '')), dims: row.dimensionValues.slice(1).map(d => String(d.value ?? '')), values: row.metricValues.map(m => finite(m.value)) });
+      for (const row of rows) {
+        const day = gaDay(String(row.dimensionValues[0]?.value ?? ''));
+        const dims = row.dimensionValues.slice(1).map(d => String(d.value ?? ''));
+        const values = row.metricValues.map(m => finite(m.value));
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day)) visit({ day, dims, values });
+      }
       const total = finite(r?.rowCount);
       if (rows.length < GA_PAGE_SIZE || offset + rows.length >= total) break;
       if (offset + GA_PAGE_SIZE >= GA_MAX_ROWS) throw new Error('GA report exceeds the row cap');
     }
-    return out.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.day));
   };
-  const out: MetricRow[] = [];
+  const report = async (dimensions: string[], metrics: string[], filter?: object): Promise<GaRow[]> => {
+    const rows: GaRow[] = [];
+    await readReport(dimensions, metrics, r => rows.push(r), filter);
+    return rows;
+  };
+  const totals: MetricRow[] = [];
   for (const r of await report([], ['screenPageViews', 'sessions', 'activeUsers']))
-    (['views', 'sessions', 'users'] as const).forEach((metric, i) => out.push({ day: r.day, source: 'ga', metric, item: '', value: r.values[i] ?? 0 }));
+    (['views', 'sessions', 'users'] as const).forEach((metric, i) => totals.push({ day: r.day, source: 'ga', metric, item: '', value: r.values[i] ?? 0 }));
+  // Totals, path pairs and the remaining reports have disjoint metrics. Only the pairs are already unique.
+  const result = mergeRows(totals);
   // Paths only: GA's page title is the fixed site name (SiteAnalytics), so it is never requested.
-  const pages = await report(['pagePath'], ['screenPageViews', 'activeUsers']);
-  // A single GA page can produce 200,000 metrics, exceeding the JS argument limit for push(...rows).
-  const metrics = pageRows(pages.map(r => ({ day: r.day, path: r.dims[0] ?? '', views: r.values[0] ?? 0, users: r.values[1] ?? 0 })));
-  for (const metric of metrics) out.push(metric);
+  {
+    const add = pageAccumulator(result);
+    await readReport(['pagePath'], ['screenPageViews', 'activeUsers'], r => add(r.day, r.dims[0] ?? '', r.values[0] ?? 0, r.values[1] ?? 0));
+  }
+  const out: MetricRow[] = [];
   for (const [metric, dimension] of [['channel', 'sessionDefaultChannelGroup'], ['device', 'deviceCategory']] as const)
     for (const r of await report([dimension], ['sessions'])) out.push({ day: r.day, source: 'ga', metric, item: (r.dims[0] ?? '').slice(0, 64), value: r.values[0] ?? 0 });
   const events = { filter: { fieldName: 'eventName', inListFilter: { values: [...TRACKED_EVENTS] } } };
@@ -104,7 +132,8 @@ export async function fetchGa(google: GoogleFetch, propertyId: string, start: st
       if ((VITAL_NAMES as readonly string[]).includes(r.dims[0] ?? '') && (VITAL_RATINGS as readonly string[]).includes(r.dims[1] ?? ''))
         out.push({ day: r.day, source: 'ga', metric: 'vital', item: `${r.dims[0]}:${r.dims[1]}`, value: r.values[0] ?? 0 });
   }
-  return mergeRows(out);
+  for (const metric of mergeRows(out)) result.push(metric);
+  return result;
 }
 
 /** A domain property (sc-domain:observe.tw) also covers sibling subdomains; restrict every query to this site's pages. */
