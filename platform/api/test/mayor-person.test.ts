@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import {buildApp} from '../src/app.js';
-import {mayorPersonSummary,mayorPersonNarrative} from '../src/reports/mayor-person.js';
+import {mayorVideoDayLookup,mayorPersonSummary,mayorPersonNarrative} from '../src/reports/mayor-person.js';
 import {mayorObservations,readMayorBuckets,type MayorBuckets} from '../src/reports/mayor.js';
 const day='2020-02-20',before='2020-02-19',candidates=['蔣萬安','沈伯洋'];
 function source(rows:[string,string,Record<string,number>][]):Pick<MayorBuckets,'byDate'>{const byDate:MayorBuckets['byDate']=new Map();for(const [date,tag,values]of rows){const tags=byDate.get(date)??new Map();tags.set(tag,new Map(Object.entries(values)));byDate.set(date,tags);}return{byDate};}
@@ -59,4 +59,22 @@ it('person API validates filters before reads and renders neutral empty-source c
 it('an out-of-list absent exact key remains recorded zero while its city share stays unavailable',()=>{
  const data=source(['3','4','5','6'].map(tag=>[day,tag,{'蔣萬安':2}] as [string,string,Record<string,number>])),summary=mayorPersonSummary(day,'名單外人物',candidates,data);
  expect(summary.daily).toMatchObject({observedTotal:0,total:0,observedCategories:4,complete:true});expect(summary.rolling).toMatchObject({value:0,candidateInConfiguration:false,sharePercent:null,observedBuckets:4});
+});
+
+it('shares only concurrent identical annual reads and releases misses and errors',async()=>{
+ const dialect=new MySqlDialect(),calls:string[]=[];
+ const find=mayorVideoDayLookup({rows:async(q,options)=>{
+  const {sql,params}=dialect.sqlToQuery(q);
+  expect(options?.operation).toBe('mayor-video-anchor');
+  expect(sql).toContain('ORDER BY publishedAt DESC LIMIT 1');
+  calls.push(String(params[2]));
+  if(calls.length===4)throw new Error('transient');
+  return [];
+ },close:async()=>{}});
+ const a=find(day,'%甲%');
+ expect(find(day,'%甲%')).toBe(a);
+ expect(await Promise.all([a,find(day,'%乙%'),find(before,'%甲%')])).toEqual([null,null,null]);
+ await expect(find(day,'%甲%')).rejects.toThrow('transient');
+ expect(await find(day,'%甲%')).toBeNull();
+ expect(calls).toHaveLength(5);
 });

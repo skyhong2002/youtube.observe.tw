@@ -69,6 +69,23 @@ describe.skipIf(!url)('neutral mayor-person bounded source MariaDB contract',()=
   const key={city_key:'taipei',person:name,the_date:day,user_token:suffix};await db.execute('INSERT INTO ts_ai_runs(run_id,workflow,business_key_sha256,input_sha256,input_json,status,result_json,target_pk,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[runId,'ai.mayor_person',aiBusinessKey('urt_mayor_person_ai',key),'0'.repeat(64),'{}','validated','{}',aiPk,stamp,stamp]);
   try{const {data,meta}=await get();expect(meta.coverage.ai.withheldSources).toBe(1);expect(data.summary.daily.total).toBe(10);expect(data.notes.some((n:string)=>n.startsWith('AI 摘要：'))).toBe(false);expect(data.notes.join(' ')).toContain('增加 6');}finally{await db.execute('DELETE FROM ts_ai_runs WHERE run_id=?',[runId]);}
  });
+ it('selects the newest literal match within all 365 Taipei dates, falling back only on a miss',async()=>{
+  const term='查%_'+suffix,path='/api/v1/mayor/cities/taipei/people/'+encodeURIComponent(term);
+  const oldest=new Date(Date.parse('2077-03-09')-364*86400000).toISOString().slice(0,10);
+  let n=0;
+  async function add(at:string,title:string,description=''){
+   await db.execute("INSERT INTO urt_video(u_id,videoId,title,publishedAt,ctime,viewCount,id,channelId,thumbnails,channelTitle,playlistId,position,description) VALUES(?,?,?,?,?,?,'fixture','fixture','','fixture','fixture',0,?)",
+    [uid,'A'+suffix+(++n),title,at,stamp,100-n,description]);
+  }
+  await add('2077-03-10 00:00:00',term);
+  await add('2076-03-09 23:59:59',term);
+  await add('2077-03-09 11:00:00','查XX'+suffix);
+  expect((await get(path)).meta.coverage).toMatchObject({date:'2077-03-08',dateSource:'yesterday'});
+  await add(oldest+' 00:00:00',term);
+  expect((await get(path)).meta.coverage).toMatchObject({date:oldest,dateSource:'source-video'});
+  await add('2077-03-09 23:59:59','Other',term);
+  expect((await get(path)).meta.coverage).toMatchObject({date:'2077-03-09',dateSource:'source-video'});
+ });
  it('default AI anchor excludes future and old dates, accepts visible boundary history and preserves explicit old dates',async()=>{
   const path='/api/v1/mayor/cities/taipei/people/'+encodeURIComponent(name),today='2077-03-09',oldest=new Date(Date.parse(today)-364*86400000).toISOString().slice(0,10),expired=new Date(Date.parse(today)-365*86400000).toISOString().slice(0,10);
   try{

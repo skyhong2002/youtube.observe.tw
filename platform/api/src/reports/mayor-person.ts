@@ -56,7 +56,28 @@ async function personReferences(reader:Reader,date:string,name:string,budget:Ret
  if(!after.row||lineage(before.row)!==lineage(after.row))return{state:'changed',row:undefined};return{state:after.status,row:after.row};
 }
 
+/** The text predicate prevents MariaDB from answering MAX from the index.
+ * Walk publishedAt newest first and stop on the first matching title or description.
+ * Only concurrent identical reads share work. A miss or error is never cached. */
+export function mayorVideoDayLookup(reader:Reader){
+ const pending=new Map<string,Promise<string|null>>();
+ return (today:string,pattern:string)=>{
+  const key=JSON.stringify([today,pattern]),existing=pending.get(key);
+  if(existing)return existing;
+  const lookup=reader.rows(sql`
+   SELECT publishedAt AS date FROM urt_video
+   WHERE publishedAt>=${shift(today,-364)+' 00:00:00'} AND publishedAt<=${today+' 23:59:59'}
+     AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=')
+   ORDER BY publishedAt DESC LIMIT 1`,{operation:'mayor-video-anchor'})
+   .then(rows=>text(rows[0]?.date).slice(0,10)||null)
+   .finally(()=>pending.delete(key));
+  pending.set(key,lookup);
+  return lookup;
+ };
+}
+
 export function registerMayorPerson(register:Register,reader:Reader,clock:()=>Date){
+ const latestVideoDay=mayorVideoDayLookup(reader);
  const person=async(cityKey:string,name:string,q:Query,routeDate?:string)=>{
   const city=Object.hasOwn(cities,cityKey)?cities[cityKey]:undefined;if(!city)throw new NotFound();if(!name.trim()||name.length>100)throw new BadQuery('Invalid person name.');
   page(q);if(q.type!==undefined&&typeof q.type!=='string')throw new BadQuery('Person metric must be a single string.');
@@ -75,7 +96,11 @@ export function registerMayorPerson(register:Register,reader:Reader,clock:()=>Da
    const matching=recent.records.filter(r=>Object.hasOwn(object(r.payload),name)).sort((a,b)=>text(b.the_date).localeCompare(text(a.the_date)));
    date=text(matching[0]?.the_date).slice(0,10)||null;if(date)dateSource='observed-signal';
   }
-  if(!date){const video=(await reader.rows(sql`SELECT MAX(publishedAt) AS date FROM urt_video WHERE publishedAt>=${shift(today,-364)+' 00:00:00'} AND publishedAt<=${today+' 23:59:59'} AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=')`,{operation:'mayor-video-anchor'}))[0];date=text(video?.date).slice(0,10)||shift(today,-1);dateSource=text(video?.date)?'source-video':'yesterday';}
+  if(!date){
+   const published=await latestVideoDay(today,pattern);
+   date=published??shift(today,-1);
+   dateSource=published?'source-video':'yesterday';
+  }
   dateFilter(date);const previous=shift(date,-1),source=await readMayorBuckets(reader,shift(date,-6),date,metric,budget),sources=new Map<MayorMetric,MayorBuckets>([[metric,source]]);
   for(const other of Object.keys(MAYOR_METRICS) as MayorMetric[])if(other!==metric)sources.set(other,await readMayorBuckets(reader,previous,date,other,budget));
   const summary=mayorPersonSummary(date,name,Object.keys(city.candidates),source);
