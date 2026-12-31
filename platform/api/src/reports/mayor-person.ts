@@ -75,16 +75,24 @@ export function registerMayorPerson(register:Register,reader:Reader,clock:()=>Da
    const matching=recent.records.filter(r=>Object.hasOwn(object(r.payload),name)).sort((a,b)=>text(b.the_date).localeCompare(text(a.the_date)));
    date=text(matching[0]?.the_date).slice(0,10)||null;if(date)dateSource='observed-signal';
   }
-  if(!date){const video=(await reader.rows(sql`SELECT MAX(publishedAt) AS date FROM urt_video WHERE publishedAt>=${shift(today,-364)+' 00:00:00'} AND publishedAt<=${today+' 23:59:59'} AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=')`))[0];date=text(video?.date).slice(0,10)||shift(today,-1);dateSource=text(video?.date)?'source-video':'yesterday';}
+  if(!date){const video=(await reader.rows(sql`SELECT MAX(publishedAt) AS date FROM urt_video WHERE publishedAt>=${shift(today,-364)+' 00:00:00'} AND publishedAt<=${today+' 23:59:59'} AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=')`,{operation:'mayor-video-anchor'}))[0];date=text(video?.date).slice(0,10)||shift(today,-1);dateSource=text(video?.date)?'source-video':'yesterday';}
   dateFilter(date);const previous=shift(date,-1),source=await readMayorBuckets(reader,shift(date,-6),date,metric,budget),sources=new Map<MayorMetric,MayorBuckets>([[metric,source]]);
   for(const other of Object.keys(MAYOR_METRICS) as MayorMetric[])if(other!==metric)sources.set(other,await readMayorBuckets(reader,previous,date,other,budget));
   const summary=mayorPersonSummary(date,name,Object.keys(city.candidates),source);
   const signals=MAYOR_TAGS.map((tagid,i)=>{const selected=valueAt(source,date,tagid,name),prior=valueAt(source,previous,tagid,name);return{category:labels[i]!,views:valueAt(sources.get('tags_views')!,date,tagid,name),videos:valueAt(sources.get('tags_video')!,date,tagid,name),importance:valueAt(sources.get('tags_result')!,date,tagid,name),selected,previous:prior,change:selected!==null&&prior!==null?safeSum([selected,-prior]):null};});
   const references=await personReferences(reader,date,name,budget),cache=references.row,ids=videoIds(cache?.videos_json);
   const videoFields=sql`videoId,LEFT(title,512) AS title,publishedAt,viewCount,mtime,ctime`;
-  let videos=ids.length?await reader.rows(sql`SELECT ${videoFields} FROM urt_video WHERE videoId IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND BINARY videoId IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) ORDER BY viewCount DESC,pk DESC LIMIT 8`):[];
+  let videos=ids.length?await reader.rows(sql`SELECT ${videoFields} FROM urt_video WHERE videoId IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND BINARY videoId IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) ORDER BY viewCount DESC,pk DESC LIMIT 8`,{operation:'mayor-video-references'}):[];
   const sourceKind=videos.length?'詞彙日期快取引用':'標題／描述文字包含';
-  if(!videos.length)videos=await reader.rows(sql`SELECT ${videoFields} FROM urt_video WHERE publishedAt>=${date+' 00:00:00'} AND publishedAt<=${date+' 23:59:59'} AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=') ORDER BY viewCount DESC,pk DESC LIMIT 8`);
+  // With a bare ORDER BY viewCount ... LIMIT 8 MariaDB can walk the entire
+  // popularity index backwards looking for eight rare matches. + 0 preserves
+  // BIGINT and NULL ordering while letting it range-scan publishedAt and sort
+  // that day's matches. The production reader sees a view, so no index hints.
+  if(!videos.length)videos=await reader.rows(sql`
+   SELECT ${videoFields} FROM urt_video
+   WHERE publishedAt>=${date+' 00:00:00'} AND publishedAt<=${date+' 23:59:59'}
+     AND (title LIKE ${pattern} ESCAPE '=' OR description LIKE ${pattern} ESCAPE '=')
+   ORDER BY (viewCount + 0) DESC,pk DESC LIMIT 8`,{operation:'mayor-video-day'});
   const rawAi=(await reader.rows(sql`SELECT pk,city_key,person,the_date,user_token,ai_type,provider,${aiOutputFields},ctime,mtime FROM urt_mayor_person_ai WHERE BINARY city_key=BINARY ${cityKey} AND BINARY person=BINARY ${name} AND the_date=${date} AND del_flag IS NULL ORDER BY pk DESC LIMIT 1`))[0],publication=rawAi?await aiPublication(reader,'ai.mayor_person',rawAi):null,ai=publication&&publicationVisible(publication)?rawAi:undefined,payload=object(ai?.result_json);
   const records=[...sources.values()].flatMap(s=>s.records),unit=MAYOR_METRICS[metric];
   const notes=[cacheLineageNote,publicationNote,...cacheWindowNotes(records),...unknownViewNotes(sources.get('tags_views')?.coverage.unknownViewVideos??0,'觀看引用採用的分類日快取（分類可重疊，合計可能重複）'),...mayorPersonNarrative(summary,unit,videos.length),`人物名單為中選會 ${CANDIDATE_LIST_VERSION} 審定版本；新聞曝光和提及不是支持度。每日摘要只陳述觀測量與缺漏，不套用政治係數，也不提供選戰策略。`,`影片來源：${sourceKind}；詞彙日期快取狀態：${references.state}。`,`來源日期：${date}；未指定日期時，訊號／影片最多回看 365 天。所有分類度量與引用快取共用 8 MiB 載入預算，分類每筆上限 128 KiB。`];

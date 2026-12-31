@@ -32,6 +32,22 @@ it('shared reader enforces explicit range limits before any source query',async(
  let reads=0;const reader={rows:async()=>{reads++;return[];},close:async()=>{}};
  await expect(readMayorBuckets(reader,'2020-01-01','2022-01-01','tags_views')).rejects.toThrow('372days');await expect(readMayorBuckets(reader,'2020-02-30',day,'tags_views')).rejects.toThrow();expect(reads).toBe(0);
 });
+it('sorts the day matches without inviting a reverse popularity index scan',async()=>{
+ const dialect=new MySqlDialect(),reads:{sql:string;params:unknown[];operation?:string}[]=[];
+ const app=buildApp({reader:{rows:async(q,options)=>{
+  const {sql,params}=dialect.sqlToQuery(q);
+  if(/FROM urt_video\b/.test(sql))reads.push({sql:sql.replace(/\s+/g,' '),params,operation:options?.operation});
+  return [];
+ },close:async()=>{}}});
+ try{
+  const r=await app.inject('/api/v1/mayor/cities/taipei/people/'+encodeURIComponent('甲%_')+'/days/'+day);
+  expect(r.statusCode).toBe(200);
+  expect(reads).toEqual([{
+   operation:'mayor-video-day',params:[day+' 00:00:00',day+' 23:59:59','%甲=%=_%','%甲=%=_%'],
+   sql:expect.stringContaining('ORDER BY (viewCount + 0) DESC,pk DESC LIMIT 8'),
+  }]);
+ }finally{await app.close();}
+});
 it('person API validates filters before reads and renders neutral empty-source coverage',async()=>{
  const statements:string[]=[],dialect=new MySqlDialect(),app=buildApp({clock:()=>new Date('2026-10-12T01:00:00Z'),reader:{rows:async q=>{statements.push(dialect.sqlToQuery(q).sql);return[];},close:async()=>{}}});
  try{

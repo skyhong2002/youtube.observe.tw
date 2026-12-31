@@ -2,6 +2,7 @@
 export const READER_OPERATIONS = [
   'other', 'video-read', 'channel-read', 'count-read', 'live-read', 'ai-read',
   'video-list-boundary', 'video-list-page', 'video-list-count', 'video-list-cursor', 'video-search-boundary', 'video-search-page',
+  'mayor-video-anchor', 'mayor-video-references', 'mayor-video-day',
   'keyword-video-page', 'keyword-video-count', 'keyword-video-coverage', 'keyword-video-cursor', 'keyword-video-snippets',
   'vocabulary-read', 'evidence-read', 'report-cache-read', 'lineage-read',
   'readiness', 'api-status', 'home-summary', 'home-category-counts', 'home-category-names',
