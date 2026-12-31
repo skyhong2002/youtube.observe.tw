@@ -1,3 +1,4 @@
+import {keywordCoverage} from './keyword-coverage.js';
 import type {RankedPoolClient} from './tag-ranked-pool.js';
 import type {HomeDiagnosticCallback} from './home-diagnostics.js';
 import {homeResultCache} from './home-result-cache.js';
@@ -47,7 +48,8 @@ export interface ReportService {
 const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.description,c.publishedAt,c.mtime,c.stime,c.ctime,
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
-export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource): ReportService {
+export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader): ReportService {
+    const readCoverage=keywordCoverage(reader,coverageReader);
     let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>[value.keywords,value.keywordToday].every(w=>w.status==='synchronized'&&w.exclusions?.youtubePolicyVersion===YOUTUBE_DISPLAY_POLICY_VERSION),{store:keywordStore});
     const cachedKeywordVideos=keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // InnoDB has no stored row count: the unfiltered archive total scans an index
@@ -258,7 +260,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 OR NOT EXISTS (SELECT 1 FROM versions newer WHERE ${newerKeywordVideo}))`:sql`newer.pk IS NULL`;
             // Group by the single freshness check, preserving SQL NULL separately
             // from both a stale match (0) and an absent marker (-1).
-            try{return await reader.rows(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
+            // Large calendar scans can outlast the request statement deadline.
+            // A channel filter typically reduces the range to a few hundred rows.
+            const large=channelId===null && !ids.length &&
+                (days!==null?days>21:hours!==null?hours>21*24:exactWindow?
+                    Date.parse(exactWindow.until)-Date.parse(exactWindow.since)>21*86400000:
+                    !!from && Date.parse(to??taipeiDate(windowNow))-Date.parse(from)>=21*86400000);
+            return readCoverage(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
                 COALESCE(SUM(IF(match_state=-1,n,0)),0) AS unprocessedVideos,
                 COALESCE(SUM(IF(match_state=1,n,0)),0) AS freshVideos,
                 COALESCE(SUM(IF(match_state=0,n,0)),0) AS staleVideos
@@ -267,8 +275,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     ${wide?sql``:sql`LEFT JOIN urt_video newer ON ${newerKeywordVideo}`}
                     LEFT JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
                       AND BINARY m.video_id=BINARY v.videoId AND m.vocabulary_version=${version}
-                    WHERE ${scope} AND ${latest} GROUP BY match_state) coverage_counts`,{operation:'keyword-video-coverage'});}
-            catch(error){if(error instanceof DataSourceUnavailable)return null;throw error;}
+                    WHERE ${scope} AND ${latest} GROUP BY match_state) coverage_counts`,large);
         };
         // Do not launch a full count in parallel with a bounded prefix.
         const [selected, counted, coverageRows] = await Promise.all([prefixPage??selection(),prefixPage??count(),coverage()]);

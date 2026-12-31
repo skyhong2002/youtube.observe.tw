@@ -1,3 +1,4 @@
+import {deferred} from './deferred.js';
 import {createHash} from 'node:crypto';
 import {describe, expect, it, vi} from 'vitest';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
@@ -212,4 +213,40 @@ describe('person and channel reports', () => {
         await expect(peopleReport(huge.reader,query)).rejects.toMatchObject({statusCode:422});
         expect(huge.calls).toHaveLength(1);
     });
+});
+
+it('queues distinct windows before SQL, coalesces waiters and releases all slots',async()=>{
+    const gate=deferred<void>();
+    let calls=0,active=0,peak=0;
+    const reader:Reader={close:async()=>{},async rows(){
+        calls++;active++;peak=Math.max(peak,active);
+        await gate.promise;
+        active--;return [];
+    }};
+    const run=(days:number)=>peopleReport(reader,{...query,days:String(days)});
+    const all=Promise.all([...Array.from({length:12},(_,i)=>run(i+1)),run(12)]);
+    try{
+        await expect(run(13)).rejects.toMatchObject({category:'pool-admission'});
+        expect(calls).toBe(4);
+    }finally{gate.resolve();}
+    await all;
+    expect(calls).toBe(12);expect(peak).toBe(4);
+    await run(13);expect(calls).toBe(13);
+});
+
+it('allows a large overlapping people window to use memory released during its short wait',async()=>{
+    const gate=deferred<void>(),reading=deferred<void>(),second=deferred<void>();
+    const dialect=new MySqlDialect();
+    let loads=0;
+    const reader:Reader={close:async()=>{},async rows<T extends Row>(q:SQL){
+        if(dialect.sqlToQuery(q).sql.includes('JOIN (SELECT MAX(pk)')){
+            if(++loads===2)second.resolve();
+            return Array.from({length:600},(_,i)=>({pk:i,u_id:1,date_from:'2026-11-01',bytes:60000})) as unknown as T[];
+        }
+        reading.resolve();await gate.promise;return [];
+    }};
+    const one=peopleReport(reader,query);await reading.promise;
+    const two=peopleReport(reader,{...query,days:'28'});await second.promise;
+    await new Promise(r=>setTimeout(r,5));gate.resolve();
+    for(const result of await Promise.all([one,two]))expect(result.coverage.withheldSources).toBe(600);
 });
