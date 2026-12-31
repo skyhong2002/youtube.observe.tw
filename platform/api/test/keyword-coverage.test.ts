@@ -104,3 +104,25 @@ it('serializes long totals behind coverage and coalesces only identical term cou
     expect(await term('b')).toEqual([total]);
     expect(scan).toHaveBeenCalledTimes(3);
 });
+
+it('keeps both long results through a second 30s scan and a retry, then expires them',async()=>{
+    vi.useFakeTimers();
+    try{
+        const load=vi.fn(async()=>[stats]);
+        const read=keywordCoverage(readerWith(load),readerWith(load));
+        const counts=()=>read(sql`SELECT COUNT(*) AS total`,true,'keyword-video-count');
+        const sources=()=>read(sql`SELECT 'coverage'`,true);
+        await sources();
+        await vi.advanceTimersByTimeAsync(30000);
+        await counts();
+        await vi.advanceTimersByTimeAsync(15001);
+        await Promise.all([sources(),counts()]);
+        expect(load).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(15000);
+        await Promise.all([sources(),counts()]);
+        expect(load).toHaveBeenCalledTimes(3);
+        await vi.advanceTimersByTimeAsync(30000);
+        await counts();
+        expect(load).toHaveBeenCalledTimes(4);
+    }finally{vi.useRealTimers();}
+});
