@@ -94,9 +94,6 @@ export function TimeChart({points,label,unit,coverage,compact=false,hourly=false
  // Coverage is keyed by content: a new array with the same counts must not rebuild the chart.
  },[points,label,unit,observed,coverageKey,compact,hourly]);
  useEffect(()=>{chartRef.current?.dispatchAction({type:'dataZoom',startValue:range.start,endValue:range.end},{silent:true});},[range]);
- const width=range.end-range.start+1,button='rounded px-2.5 py-0.5 text-xs disabled:cursor-default disabled:opacity-40';
- // A window choice only when there is more than one; a short series shows whole and needs no controls.
- const sizes=[points.length,...(points.length>30?[30]:[]),...(points.length>7?[7]:[])];
  if(single)return <figure className="m-0 space-y-2">
   <figcaption className="text-sm tabular-nums">
    <strong className="mr-3 text-xl">{count(single.value)} {unit}</strong>{chartTimeLabel(single.time)}
@@ -105,9 +102,16 @@ export function TimeChart({points,label,unit,coverage,compact=false,hourly=false
   {coverage&&<CoverageDisclosure coverage={coverage}/>}
   {values??<ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>}
  </figure>;
- return <figure className="m-0 space-y-3">{observed>0?<>{sizes.length>1&&<div className="flex flex-wrap items-center justify-between gap-2"><div className="inline-flex rounded-md bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label="圖表顯示範圍">{sizes.map(size=><button type="button" key={size} aria-pressed={width===size&&range.end===points.length-1} className={button+' '+(width===size&&range.end===points.length-1?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')} onClick={()=>setRange(chartWindow(points.length,points.length-size,points.length-1))}>{size===points.length?'全部':`最近 ${size} 點`}</button>)}</div><div className="flex items-center gap-2 text-xs text-zinc-500"><button type="button" className={button} aria-label="較早：顯示更早的觀測區間" disabled={range.start===0} onClick={()=>setRange(moveChartWindow(points.length,range,-1))}>← 較早</button><button type="button" className={button} aria-label="較新：顯示較新的觀測區間" disabled={range.end>=points.length-1} onClick={()=>setRange(moveChartWindow(points.length,range,1))}>較新 →</button></div></div>}<div ref={ref} className={compact?'h-56 w-full sm:h-60':'h-72 w-full sm:h-80'} role="img" aria-label={note?`${label}。${note}`:label}/><figcaption className="space-y-1 text-xs text-zinc-500"><p>{points[range.start]&&chartTimeLabel(points[range.start]!.time)} ～ {points[range.end]&&chartTimeLabel(points[range.end]!.time)}</p>{coverage&&<CoverageDisclosure coverage={coverage}/>}</figcaption></>:<p className="text-sm text-zinc-500">這個期間尚無有效觀測值。</p>}{failed&&<p role="status" className="text-sm text-zinc-500">圖表暫時無法顯示，請展開下方數值表格。</p>}
+ return <figure className="m-0 space-y-3">{observed>0?<><ChartRange total={points.length} range={range} setRange={setRange}/><div ref={ref} className={compact?'h-56 w-full sm:h-60':'h-72 w-full sm:h-80'} role="img" aria-label={note?`${label}。${note}`:label}/><figcaption className="space-y-1 text-xs text-zinc-500"><p>{points[range.start]&&chartTimeLabel(points[range.start]!.time)} ～ {points[range.end]&&chartTimeLabel(points[range.end]!.time)}</p>{coverage&&<CoverageDisclosure coverage={coverage}/>}</figcaption></>:<p className="text-sm text-zinc-500">這個期間尚無有效觀測值。</p>}{failed&&<p role="status" className="text-sm text-zinc-500">圖表暫時無法顯示，請展開下方數值表格。</p>}
  {values??<ChartValues points={points} label={label} unit={unit} coverage={coverage} observed={observed}/>}
  </figure>;
+}
+
+export function ChartRange({total,range,setRange}:{total:number;range:ChartWindow;setRange:(range:ChartWindow)=>void}){
+ const width=range.end-range.start+1,button='rounded px-2.5 py-0.5 text-xs disabled:cursor-default disabled:opacity-40';
+ // A window choice only when there is more than one; a short series shows whole and needs no controls.
+ const sizes=[total,...(total>30?[30]:[]),...(total>7?[7]:[])];
+ return sizes.length>1 ? <div className="flex flex-wrap items-center justify-between gap-2"><div className="inline-flex rounded-md bg-zinc-100 p-0.5 dark:bg-zinc-800" role="group" aria-label="圖表顯示範圍">{sizes.map(size=><button type="button" key={size} aria-pressed={width===size&&range.end===total-1} className={button+' '+(width===size&&range.end===total-1?'bg-white font-medium shadow-sm dark:bg-zinc-700':'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')} onClick={()=>setRange(chartWindow(total,total-size,total-1))}>{size===total?'全部':`最近 ${size} 點`}</button>)}</div><div className="flex items-center gap-2 text-xs text-zinc-500"><button type="button" className={button} aria-label="較早：顯示更早的觀測區間" disabled={range.start===0} onClick={()=>setRange(moveChartWindow(total,range,-1))}>← 較早</button><button type="button" className={button} aria-label="較新：顯示較新的觀測區間" disabled={range.end>=total-1} onClick={()=>setRange(moveChartWindow(total,range,1))}>較新 →</button></div></div> : null;
 }
 
 export function ChartValues({points,label,unit,coverage,observed,summary}:{

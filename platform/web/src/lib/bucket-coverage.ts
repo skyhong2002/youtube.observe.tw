@@ -1,34 +1,37 @@
-/** Per-date source coverage for /mayor rolling-7-day charts. Pure and React-free, shared
+/** Per-date source coverage for /mayor rolling charts. Pure and React-free, shared
  * by MayorShare (share chart) and TimeChart (raw candidate charts). */
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 
-/** Each date sums the day and the six before it over four categories (tagid 3,4,5,6). */
+/** The default window covers the day and the six before it over four categories (tagid 3,4,5,6). */
 export const MAYOR_EXPECTED_BUCKETS=28;
-/** `provisional`: all 28 buckets exist but some are still being rebuilt (views/videos still accumulating). */
-export type BucketCoverage={date:string;observed:number|null;pending?:number;status:'complete'|'provisional'|'partial'|'unknown'};
+/** `provisional`: all expected buckets exist but some are still being rebuilt (views/videos still accumulating). */
+export type BucketCoverage={date:string;observed:number|null;days?:number;pending?:number;status:'complete'|'provisional'|'partial'|'unknown'};
 
 /** Joins report rows (`date`, `observedBuckets`, `pendingBuckets`) to the chart dates. Only those
- * per-row counts are used, never the source-wide meta coverage; anything not a 0–28 integer stays unknown. */
-export function mayorCoverage(rows:readonly Record<string,unknown>[]|undefined,dates:readonly string[]):BucketCoverage[]{
+ * per-row counts are used, never the source-wide meta coverage; anything outside the expected range stays unknown. */
+export function mayorCoverage(rows:readonly Record<string,unknown>[]|undefined,dates:readonly string[],days=7):BucketCoverage[]{
+ const expected=days*4;
  const byDate=new Map<string,unknown>(),pendingByDate=new Map<string,unknown>();for(const row of rows??[])if(typeof row.date==='string'&&!byDate.has(row.date)){byDate.set(row.date,row.observedBuckets);pendingByDate.set(row.date,row.pendingBuckets);}
- return dates.map(date=>{const v=byDate.get(date),observed=Number.isInteger(v)&&(v as number)>=0&&(v as number)<=MAYOR_EXPECTED_BUCKETS?v as number:null;
-  const p=pendingByDate.get(date),pending=Number.isInteger(p)&&(p as number)>0&&(p as number)<=MAYOR_EXPECTED_BUCKETS?p as number:0;
-  return {date,observed,pending,status:observed===null?'unknown':observed!==MAYOR_EXPECTED_BUCKETS?'partial':pending?'provisional':'complete'};});
+ return dates.map(date=>{const v=byDate.get(date),observed=Number.isInteger(v)&&(v as number)>=0&&(v as number)<=expected?v as number:null;
+  const p=pendingByDate.get(date),pending=Number.isInteger(p)&&(p as number)>0&&(p as number)<=expected?p as number:0;
+  return {date,observed,pending,...(days===7?{}:{days}),status:observed===null?'unknown':observed!==expected?'partial':pending?'provisional':'complete'};});
 }
 export function coverageLabel(c:BucketCoverage|undefined){
  if(!c||c.status==='unknown')return '來源涵蓋未知（未提供每日分類紀錄數）';
  // A provisional date is fully covered; the dashed line alone marks it (the method block explains why).
- return c.status==='complete'||c.status==='provisional'?`來源涵蓋 ${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS} 筆紀錄（4 類 × 7 天）`:`來源涵蓋 ${c.observed}/${MAYOR_EXPECTED_BUCKETS} 筆紀錄（4 類 × 7 天），觀測未完整`;
+ const size=c.days??7;
+ return `來源涵蓋 ${c.observed}/${size*4} 筆紀錄（4 類 × ${size} 天）`+(c.status==='partial'?'，觀測未完整':'');
 }
 /** Short per-point tag: full coverage needs none; partial and unknown are named separately. */
 export function coverageTag(c:BucketCoverage|undefined){return c?.status==='complete'||c?.status==='provisional'?'':c?.status==='partial'?'（未完整）':'（涵蓋未知）';}
-export function coverageCount(c:BucketCoverage|undefined){return c&&c.observed!==null?`${c.observed}/${MAYOR_EXPECTED_BUCKETS}`:'未知';}
+export function coverageCount(c:BucketCoverage|undefined){return c&&c.observed!==null?`${c.observed}/${(c.days??7)*4}`:'未知';}
 /** Near-chart sentence listing every date with missing or unknown buckets, or null when none.
  * Provisional (still-accumulating) dates are not listed: the dashed line marks them and the method block explains it. */
 export function incompleteCoverageNote(coverage:readonly BucketCoverage[]){
  const incomplete=coverage.filter(c=>c.status==='partial'||c.status==='unknown');
  if(!incomplete.length)return null;
- return `${incomplete.map(c=>`${c.date} ${c.observed===null?'涵蓋未知':coverageCount(c)}`).join('、')} 的七日資料不完整或紀錄數未知。每個分類每天計 1 筆，共 4 類 × 7 天。缺少的紀錄不補零，數值可能偏高或偏低，不代表聲量下降。實線只用於涵蓋完整（${MAYOR_EXPECTED_BUCKETS}/${MAYOR_EXPECTED_BUCKETS}）的日期；虛線是未完整或涵蓋未知的觀測，不應與實線直接比較。`;
+ const size=coverage[0]?.days??7;
+ return `${incomplete.map(c=>`${c.date} ${c.observed===null?'涵蓋未知':coverageCount(c)}`).join('、')} 的${size===7?"七日":size+" 日"}資料不完整或紀錄數未知。每個分類每天計 1 筆，共 4 類 × ${size} 天。缺少的紀錄不補零，數值可能偏高或偏低，不代表聲量下降。實線只用於涵蓋完整（${size*4}/${size*4}）的日期；虛線是未完整或涵蓋未知的觀測，不應與實線直接比較。`;
 }
 /** Per-point preparation for one line. `solid` keeps only complete dates (drawn with small solid
  * markers, so an isolated complete point, including a true 0, stays visible). `partial` flags

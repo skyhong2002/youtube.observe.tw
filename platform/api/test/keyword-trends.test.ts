@@ -133,6 +133,15 @@ it('serves both seven-day reports publicly, distinguishing peaks, unseen terms, 
         store.publish(claim, claim.kind === 'live' ? live : video, terms, now);
     const data = await get(path);
     expect(data.rows[0]).toMatchObject({ observedDays: 7, value: 98 });
+    for (const [params, expected, days] of [['window=1',14,1],['window=3&aggregation=sum',42,3],['window=3&aggregation=avg',14,3]] as const) {
+        const report = await get(path+'&'+params);
+        expect(report.rows[0]).toMatchObject({ observedDays: days, value: expected });
+        expect(report.series[0].points[0].value).toBe(expected);
+        expect(report.analysis.window).toBe(String(days));
+    }
+    const groups = await get('groups/trends?window=3&aggregation=avg');
+    expect(groups.rows[0]).toMatchObject({series_0_0:30,'series_0_0：日數':3});
+    expect(groups.series[0].points[0].value).toBe(30);
     expect(data.series[1].points[0].value).toBe(0);
     expect(data.series[2].points[0].value).toBeNull();
     expect((await get(path.replace('tags_views', 'tags_video'))).rows[0].value).toBe(14);

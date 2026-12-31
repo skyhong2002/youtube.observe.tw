@@ -1,5 +1,6 @@
+import {rolling} from './rolling.js';
 import {metricPeriod,metricType,metricFilters,metricPeriodNote} from './metric-period.js';
-import {observedMetric} from './observed-metrics.js';
+import {observedMetric,recordedMetric} from './observed-metrics.js';
 import {loadDerivedSource,initialDerivedCoverage,derivedDayGuard,derivedNote,DERIVED_RULE,tagMetricsFromEvidence,keywordDayFromEvidence,type DerivedCoverage} from './derived-cache.js';
 import { publishedTagCache, inspectReportRows, cacheWindowNotes, cacheLineageNote, unknownViewVideos, unknownViewNotes } from './cache-lineage.js';
 import { sql } from 'drizzle-orm';
@@ -20,8 +21,9 @@ export function registerTagDays(register: Register, reader: Reader, clock: () =>
         const requestedType=q.type==='tags_view'?'tags_views':text(q.type);
         if (keyword && requestedType === 'tags_views')throw new BadQuery('Keyword daily cache stores co-occurrence counts, not view totals.');
         // Legacy day selector is an offset: days=7 includes today and seven preceding dates.
+        const roll=rolling(trend?q:{});
         const trendType=trend?metricType(q.type,'tag'):null,trendPeriod=trend?metricPeriod(q,()=>now,'tag'):null;
-        const period=trendPeriod??range({...q,days:String(bounded(q.days,7,1,90)+1)},()=>now,7,91),cacheFrom=trendPeriod?.cacheFrom??period.from;
+        const period=trendPeriod??range({...q,days:String(bounded(q.days,7,1,90)+1)},()=>now,7,91),cacheFrom=trend?roll.start(period.from):period.from;
         const sourceTable=keyword?'urt_show_video_tag_date':'urt_show_tag_date',where=sql`the_date BETWEEN ${cacheFrom} AND ${period.to} ${keyword?sql`AND BINARY tag=BINARY ${keyword}`:sql`AND ${cacheFilters(q)}`}`;
         const latestIds=sql`SELECT MAX(pk) FROM ${sql.identifier(sourceTable)} WHERE ${where} GROUP BY the_date`;
         const payload=trend?sql`0`:keyword?sql`OCTET_LENGTH(tags_json)`:sql`COALESCE(OCTET_LENGTH(tags_result),0)+COALESCE(OCTET_LENGTH(tags_video),0)+COALESCE(OCTET_LENGTH(tags_views),0)`;
@@ -41,10 +43,20 @@ export function registerTagDays(register: Register, reader: Reader, clock: () =>
         let updatedAt = latest(...records.flatMap(r => [r.mtime, r.ctime]));
         if (trend) {
             const type=trendType!;
-            const rows=period.dates.map(date=>{const window=Array.from({length:7},(_,i)=>byDate.get(new Date(Date.parse(date)-i*86400000).toISOString().slice(0,10))),observed=window.filter(Boolean).length,views=observedMetric(window.map(r=>r?.total_views)),videos=observedMetric(window.map(r=>r?.count_videos)),average=observed>0&&views.knownDays===observed&&videos.knownDays===observed&&videos.sum?views.sum!/videos.sum:null;
-                return {date,observedDays:observed,viewsKnownDays:views.knownDays,videosKnownDays:videos.knownDays,views:views.sum,videos:videos.sum,average,value:type==='count_videos'?videos.sum:type==='average'?average:views.sum};});
+            const rows=period.dates.map(date=>{
+                const window=roll.dates(date).map(day=>byDate.get(day)),observed=window.filter(Boolean).length;
+                const views=observedMetric(window.map(r=>r?.total_views)),videos=observedMetric(window.map(r=>r?.count_videos));
+                // The original ratio weights each video equally. Explicit windows aggregate daily ratios.
+                const average=roll.explicit?roll.collect(date,day=>{
+                    const row=byDate.get(day),v=recordedMetric(row?.total_views),n=recordedMetric(row?.count_videos);
+                    return v!==null&&n?v/n:null;
+                }):observed>0&&views.knownDays===observed&&videos.knownDays===observed&&videos.sum?views.sum!/videos.sum:null;
+                return {date,observedDays:observed,viewsKnownDays:views.knownDays,videosKnownDays:videos.knownDays,views:roll.value(views.sum,views.knownDays),videos:roll.value(videos.sum,videos.knownDays),average,value:type==='count_videos'?roll.value(videos.sum,videos.knownDays):type==='average'?average:roll.value(views.sum,views.knownDays)};});
             const column=type==='count_videos'?'count_videos':'total_views',stored=rows.some(row=>row.value!==null)?undefined:await storedCategoryDates(reader,q,type==='average'?sql`total_views IS NOT NULL AND count_videos>0`:sql`${sql.identifier(column)} IS NOT NULL`);
-            return {...table('分類七日移動趨勢',[{key:'date',label:'日期',kind:'date'},{key:'views',label:'七日已知累計觀看加總',kind:'number'},{key:'videos',label:'七日已知影片數',kind:'number'},{key:'average',label:'每部影片觀看',kind:'number'},{key:'observedDays',label:'有快取日數',kind:'number'},{key:'viewsKnownDays',label:'觀看有值日數',kind:'number'},{key:'videosKnownDays',label:'影片有值日數',kind:'number'}],rows,q,{updatedAt,...(stored?{storedDates:stored}:{}),series:[{name:trendSeriesLabels[type]??type,unit:type==='count_videos'?'部':'次',points:rows.map(r=>({time:r.date,value:r.value}))}],filters:metricFilters(q,trendPeriod!,type),notes:[cacheLineageNote,...cacheWindowNotes(records),...unknownViewNotes(unknownViewVideos(records)),metricPeriodNote(trendPeriod!),'每點包含當日與前六日的已知值；缺日和未知欄位不補零，未滿七日為部分觀測。平均只在有快取的每一天都同時有觀看與影片值時提供。觀看是影片累計觀測，不是每日新增觀看。']}),period:{from:period.from,to:period.to},evidenceCoverage:{from:period.from,to:period.to,startBoundary:'inclusive',requestedDays:period.dates.length,todayOffset:trendPeriod!.today,withheldDates:sourceRecords.length-records.length,unknownViewVideos:unknownViewVideos(records),metric:type}};
+            const viewsLabel=roll.explicit?'累計觀看 · '+roll.label:trendSeriesLabels.total_views!;
+            const videosLabel=roll.explicit?'影片數 · '+roll.label:trendSeriesLabels.count_videos!;
+            const averageLabel=roll.explicit?'每日每部影片觀看 · '+roll.label:'每部影片觀看';
+            return {trend:roll.settings,...table(roll.explicit?'分類'+roll.label+'趨勢':'分類七日移動趨勢',[{key:'date',label:'日期',kind:'date'},{key:'views',label:viewsLabel,kind:'number'},{key:'videos',label:videosLabel,kind:'number'},{key:'average',label:averageLabel,kind:'number'},{key:'observedDays',label:'有快取日數',kind:'number'},{key:'viewsKnownDays',label:'觀看有值日數',kind:'number'},{key:'videosKnownDays',label:'影片有值日數',kind:'number'}],rows,q,{updatedAt,...(stored?{storedDates:stored}:{}),series:[{name:roll.explicit?(type==='count_videos'?videosLabel:type==='average'?averageLabel:viewsLabel):trendSeriesLabels[type]??type,unit:type==='count_videos'?'部':'次',points:rows.map(r=>({time:r.date,value:r.value}))}],filters:metricFilters(q,trendPeriod!,type),notes:[cacheLineageNote,...cacheWindowNotes(records),...unknownViewNotes(unknownViewVideos(records)),metricPeriodNote(trendPeriod!),roll.note,roll.explicit?'每日先用累計觀看除以影片數，再依所選方式計算。影片數為零或資料不全的日期略過。':'每部影片觀看以窗口總觀看除以總影片數，僅在有快取的每一天都同時有觀看與影片值時提供。觀看是影片累計觀測，不是每日新增觀看。']}),period:{from:period.from,to:period.to},evidenceCoverage:{from:period.from,to:period.to,startBoundary:'inclusive',requestedDays:period.dates.length,todayOffset:trendPeriod!.today,withheldDates:sourceRecords.length-records.length,unknownViewVideos:unknownViewVideos(records),metric:type}};
         }
         const field=keyword?'tags_result':['tags_result','tags_video','tags_views'].includes(requestedType)?requestedType:'tags_result',stop=await reportStopwords(reader),requestedDiff=diffEnabled(q.diff),withheld=new Set(sourceRecords.map(r=>text(r.the_date).slice(0,10)).filter(date=>!byDate.has(date))),initialRanking=dayRanking(period.dates,byDate,field,requestedDiff,stop,!!keyword,withheld);let ranking=initialRanking;
         if(!ranking.rows.length&&ranking.comparable&&!ranking.malformedDates.length&&!withheld.size){

@@ -22,6 +22,7 @@ export interface ReportSeries {
     }[];
 }
 export interface ReportData {
+    trend?: import('../../shared/trend-settings.js').TrendSettings;
     analysis?: import('../../shared/keyword-trends.js').TrendAnalysis;
     title: string;
     navigation?: {label:string;href:string;active?:boolean}[];
@@ -70,7 +71,7 @@ export interface ReportData {
     bucketCoverage?: {
         date: string;
         observedBuckets: number;
-        /** Buckets in the seven-day window still inside the rebuild window (views still accumulating). */
+        /** Buckets in the selected window still inside the rebuild window (views still accumulating). */
         pendingBuckets?: number;
     }[];
 }

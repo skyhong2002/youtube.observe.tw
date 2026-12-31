@@ -6,10 +6,10 @@ import type {Register} from '../src/reports/table.js';
 import {registerLiveVideoTrend} from '../src/reports/live-video-trend.js';
 const id='TrendAa0001',dialect=new MySqlDialect();
 function fixture(raw:string,pk=1){const common={pk,the_date:'2026-10-11',ctime:'2026-10-11 00:00:00',mtime:'2026-10-11 12:00:00',log_bytes:Buffer.byteLength(raw)};return{metadata:{...common,log_hash:createHash('sha256').update(raw).digest('hex')},body:{...common,log_json:raw}};}
-async function report(metadata:Row[],bodies:Row[],display:Row[]=[{title:'Observed live'}]){
+async function report(metadata:Row[],bodies:Row[],display:Row[]=[{title:'Observed live'}],query:Record<string,string>={limit:'2'}){
  const queries:{sql:string;params:unknown[]}[]=[];let handler:Parameters<Register>[1]|undefined;
  const reader:Reader={close:async()=>{},rows:async<T extends Row>(query:any)=>{const statement=dialect.sqlToQuery(query);queries.push(statement);return(statement.sql.includes('urt_show_video_live')?display:statement.sql.includes('AS log_hash')?metadata:bodies) as T[];}};
- registerLiveVideoTrend((_path,fn)=>{handler=fn;},reader);return{data:await handler!({id},{limit:'2'}),queries};
+ registerLiveVideoTrend((_path,fn)=>{handler=fn;},reader);return{data:await handler!({id},query),queries};
 }
 it('hourly and daily peaks retain measured zero and exact byte identity without inventing max_current',async()=>{
  const a=fixture('{"00:00":0,"01:00":5,"01:30":7}'),b=fixture('{"01:15":9,"02:00":4}',2);const {data,queries}=await report([a.metadata,b.metadata],[a.body,b.body]);
@@ -27,4 +27,18 @@ it('malformed payload and invalid samples are reported separately from valid zer
 });
 it('NULL, blank and explicitly empty logs have distinct coverage without invented zero points',async()=>{
  const blank=fixture('',1),empty=fixture('{}',2),missing={...blank.metadata,pk:3,log_bytes:null};const {data}=await report([blank.metadata,empty.metadata,missing],[empty.body]);expect((data as any).series[0].points).toEqual([]);expect((data as any).evidenceCoverage).toMatchObject({missingLogRows:2,emptyLogRows:1,validSamples:0,partialLogEvidence:true});
+});
+
+it('rolls daily and same-hour peaks independently and paginates hourly rows without changing the series',async()=>{
+ const a=fixture('{"00:35":5,"01:15":17}'),b=fixture('{"00:05":0,"02:44":9}',2);
+ a.metadata.the_date=a.body.the_date='2026-10-09';
+ const {data,queries}=await report([a.metadata,b.metadata],[a.body,b.body],[],{
+  window:'3',aggregation:'avg',from:'2026-10-11',to:'2026-10-11',limit:'2',offset:'1',
+ });
+ const result=data as import('../src/report-contracts.js').ReportData;
+ expect(queries[0]?.params).toContain('2026-10-09');
+ expect(result.series?.[0]?.points).toHaveLength(24);
+ expect(result.series?.[0]?.points[0]).toEqual({time:'2026-10-10T16:00:00.000Z',value:2.5});
+ expect(result.series?.[1]?.points).toEqual([{time:'2026-10-11',value:13}]);
+ expect(result.rows.map(r=>r.value)).toEqual([17,9]);
 });

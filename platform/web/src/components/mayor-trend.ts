@@ -54,9 +54,9 @@ export function baselineIndex(dates:readonly string[],selected:number,chosen?:st
  return week>=0?week:selected>0?0:null;
 }
 /** Days that both rolling seven-day windows contain. */
-export function sharedDays(a:string,b:string){
+export function sharedDays(a:string,b:string,days=7){
  const gap=Math.abs(Date.parse(a)-Date.parse(b))/86400000;
- return Number.isFinite(gap)?Math.max(0,7-gap):0;
+ return Number.isFinite(gap)?Math.max(0,days-gap):0;
 }
 export type Reading={name:string;code:string;color:string;raw:number|null;share:number|null;change:number|null;/** The highest value and every date index that reaches it, first date first. */
  peak:{index:number;value:number;days:number[]}|null};
@@ -83,9 +83,9 @@ export function changeText(change:number|null,view:View){
 }
 /** Limits on reading the change between two dates; empty when both windows are complete and separate. */
 export function changeLimits(a:BucketCoverage,b:BucketCoverage){
- const both=[a,b],shared=sharedDays(a.date,b.date);
+ const both=[a,b],shared=sharedDays(a.date,b.date,a.days);
  return [
-  shared>0&&`兩個 7 日範圍有 ${shared} 天重疊，差異會被攤平`,
+  shared>0&&`兩個 ${a.days??7} 日範圍有 ${shared} 天重疊，差異會被攤平`,
   both.some(c=>c.status==='partial'||c.status==='unknown')&&'至少一日來源未完整或涵蓋未知，不能當成聲量增減',
   both.some(c=>(c.pending??0)>0)&&'至少一日仍在累積，數值之後會變動',
  ].filter((note):note is string=>Boolean(note));

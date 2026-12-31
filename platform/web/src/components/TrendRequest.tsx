@@ -11,8 +11,9 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
     const [sending, setSending] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const { kind, group, from, to, revision } = analysis;
-    const endpoint = '/auth/keyword-trends?' + new URLSearchParams({ kind, group, from, to });
-    const tooLong = Date.parse(to) - Date.parse(from) > 30 * 86400000;
+    const endpoint = '/auth/keyword-trends?' + new URLSearchParams({ kind, group, from, to, ...(analysis.window?{window:analysis.window}:{}) });
+    const maxDays=analysis.window?90:31;
+    const tooLong = Date.parse(to) - Date.parse(from) > (maxDays-1) * 86400000;
     useEffect(() => {
         if (tooLong) return;
         const controller = new AbortController();
@@ -89,7 +90,7 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
     return (
         <div className={ui.note + ' flex flex-wrap items-center justify-between gap-3'} role="status">
             {tooLong || progress === 'limited' ? (
-                <>背景分析限近一年內，請選擇最多 31 天。</>
+                <>背景分析限近一年內，請選擇最多 {maxDays} 天。</>
             ) : error ? (
                 <>
                     {error}
@@ -109,7 +110,7 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
             ) : progress === 'running' ? (
                 <>
                     <span>
-                        背景分析中，完成後會自動更新。已完成 {status.completed} / {status.total} 天（含前六天）。
+                        背景分析中，完成後會自動更新。已完成 {status.completed} / {status.total} 天（含窗口回看日期）。
                     </span>
                     <progress className="accent-red-600" value={status.completed} max={status.total} />
                 </>
@@ -117,7 +118,7 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
                 <>
                     {analysis.unknownTerm
                         ? '部分日期的詞彙表未收錄這個關鍵字，缺少的數值會留白。'
-                        : '已完成共用分析，涵蓋當期與往前六天。缺少觀測的日期會留白。'}
+                        : '已完成共用分析。缺少觀測的日期會留白。'}
                 </>
             ) : (
                 <>

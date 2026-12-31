@@ -1,3 +1,4 @@
+import {trendRoute,trendWindows} from '../../../shared/trend-settings.js';
 /** One catalog for OpenAPI, the API index and generated documentation.
  * Convention follows tag-visuals (MIT, Sky Hong), pinned at
  * 748978854035050c4de56e365ab94c178f4ddbe0; attribution is in docs/api.md.
@@ -91,7 +92,11 @@ function report(path:string):Endpoint{
     qp('snapshot',{type:'string',pattern:'^[a-f0-9]{64}$'},'Immutable daily run ID, paired with daily.'),
     ...paging]
  :videoPaths.has(path)?videoParameters.filter(p=>!(path.includes(':keyword')&&p.name==='keyword')&&!(path.includes('/channels/:id/')&&p.name==='channelId')):schema==='ChannelCollection'?channelParameters:schema==='Vocabulary'?[...paging,search]:schema==='TagCollection'?[...paging,qp('sort',enumString('num','total','ave','median'),'Order by channel count (default), total, average or median weekly views.'),qp('min',integer(0,2147483647,10),'Minimum weekly channel views included in category aggregation.')]:schema==='LiveCollection'?[...paging,search,...taxonomy,qp('hours',integer(1,168),'Optional maximum time since livestream start; current observations must also have been updated within the last hour.')]:schema==='FilterOptions'?[search,qp('ids',{type:'string',maxLength:256},'Up to twenty comma-separated IDs; cannot combine with nonempty q.'),qp('limit',integer(1,20,20),'Maximum selector rows.')]:path==='/site-observation'?[qp('days',{type:'string',enum:['7','28','90'],default:'28'},'Period in Taipei calendar days ending today: 7, 28 (default) or 90.')]:[];
- return {method:'GET',path:'/api/v1'+path,operationId:operation(path),tag:path.split('/')[1]!,summary:descriptions[path]??path.slice(1).replaceAll('/', ' · ').replaceAll(':',''),description:schema?(partial?'Core response fields are specified; nested presentation extensions remain open.':'Typed report response; additive response fields are permitted.'):'Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.',schema,schemaCoverage:schema?(partial?'partial':'detailed'):'envelope-only',parameters:[...pathParameters(path),...parameters]};
+ return {method:'GET',path:'/api/v1'+path,operationId:operation(path),tag:path.split('/')[1]!,summary:descriptions[path]??path.slice(1).replaceAll('/', ' · ').replaceAll(':',''),description:schema?(partial?'Core response fields are specified; nested presentation extensions remain open.':'Typed report response; additive response fields are permitted.'):'Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.',schema,schemaCoverage:schema?(partial?'partial':'detailed'):'envelope-only',parameters:[...pathParameters(path),...parameters,
+  ...(trendRoute(path.replaceAll(':id','1')) ? [
+   qp('window',enumString(...trendWindows.map(String)),'Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day.'),
+   qp('aggregation',enumString('sum','avg'),'Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default.')
+  ]:[])]};
 }
 export interface LegacyMapping {path:string;replacement:string|null;note:string;wire:'json'|'text'|'html'|'csv'}
 const legacyRows:Array<[string,string|null,string?,LegacyMapping['wire']?]>=[

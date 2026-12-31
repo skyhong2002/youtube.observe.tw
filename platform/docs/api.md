@@ -854,6 +854,17 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `name` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
+
+### /api/v1/mayor
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/mayor/cities/{city}
 
@@ -862,6 +873,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `city` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/mayor/cities/{city}/people/{person}
 
@@ -963,6 +976,24 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | --- | --- | --- | --- |
 | `date` (required) | path | {"type":"string","format":"date"} | Taipei calendar date. |
 
+### /api/v1/live/trends/daily
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
+
+### /api/v1/live/hours
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
+
 ### /api/v1/live/groups/{group}/hours
 
 Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
@@ -970,6 +1001,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `group` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/keywords/{keyword}/live/trends
 
@@ -978,6 +1011,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `keyword` (required) | path | {"type":"string"} | Exact maintained content term, percent-encoded as UTF-8. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/groups/{name}/live
 
@@ -986,6 +1021,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `name` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/tags/{id}/live/videos
 
@@ -1002,6 +1039,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `id` (required) | path | {"type":"string"} | Byte-exact YouTube video ID. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/live/walls/{variant}
 
@@ -1011,6 +1050,15 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | --- | --- | --- | --- |
 | `variant` (required) | path | {"type":"string"} | Route selector; preserve exact spelling. |
 
+### /api/v1/tags/compare
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
+
 ### /api/v1/keywords/{keyword}/groups/trends
 
 Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
@@ -1018,6 +1066,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `keyword` (required) | path | {"type":"string"} | Exact maintained content term, percent-encoded as UTF-8. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/channels/{id}/cloud
 
@@ -1043,6 +1093,15 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | --- | --- | --- | --- |
 | `keyword` (required) | path | {"type":"string"} | Exact maintained content term, percent-encoded as UTF-8. |
 
+### /api/v1/tags/trends
+
+Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
+
+| Parameter | In | Schema / bounds | Description |
+| --- | --- | --- | --- |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
+
 ### /api/v1/tags/{id}/days
 
 Report is implemented. Only its data/meta envelope is specified in this catalog; route-specific data and query parameter documentation remains incomplete.
@@ -1058,6 +1117,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `id` (required) | path | {"type":"integer","minimum":1,"maximum":9007199254740991} | Local positive numeric record ID. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/keywords/{keyword}/days
 
@@ -1090,6 +1151,8 @@ Report is implemented. Only its data/meta envelope is specified in this catalog;
 | Parameter | In | Schema / bounds | Description |
 | --- | --- | --- | --- |
 | `id` (required) | path | {"type":"integer","minimum":1,"maximum":9007199254740991} | Local positive numeric record ID. |
+| `window` | query | {"type":"string","enum":["1","3","7","14","30"]} | Taipei calendar days per point, including the point date. Use 1 for daily values. Hourly reports compare the same hour each day. |
+| `aggregation` | query | {"type":"string","enum":["sum","avg"]} | Sum or mean over observed days. Empty windows stay null. Omit both options to keep the report default. |
 
 ### /api/v1/channels/{id}/ai
 

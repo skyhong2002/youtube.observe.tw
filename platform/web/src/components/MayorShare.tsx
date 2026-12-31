@@ -3,7 +3,7 @@ import Link from 'next/link';
 import {cityWindow,mayorDay} from './mayor-dates';
 import {queryString} from '@/lib/query-string';
 import {useSearchParams} from 'next/navigation';
-import {mayorView,type View} from '@/lib/mayor-view';
+import {mayorView,searchView,type View} from '@/lib/mayor-view';
 import {cities} from '../../../shared/city-definitions';
 import {CodeBadge,MayorTrend} from './MayorTrend';
 import {cardDay,trendCode,type TrendSeries} from './mayor-trend';
@@ -50,10 +50,14 @@ export {MAYOR_EXPECTED_BUCKETS,coverageLabel,coverageSegments,mayorCoverage,type
 /** Mayor pages render this twice: the share chart right after the filters, and the candidate cards below it. */
 type ShareProps={stored?:ReportData['storedDates'];checked?:Awaited<ReturnType<typeof otherCity>>;part:'chart'|'candidates';city:string;series:Series[];search:Search;rows?:readonly Record<string,unknown>[]};
 /** Reads the live URL, so the chart redraws as soon as replaceState changes view; needs a Suspense boundary. */
-export function MayorShareLive(props:ShareProps){return <MayorShare {...props} view={mayorView(useSearchParams())}/>;}
+function useMayorView(search:Search){
+ const params=useSearchParams();
+ return params?mayorView(params):searchView(search);
+}
+export function MayorShareLive(props:ShareProps){return <MayorShare {...props} view={useMayorView(props.search)}/>;}
 export function MayorShare({part,city,series,search,rows,view,checked,stored}:ShareProps&{view:View}){
  const blocs=cities[city]?.candidates??{},others=Object.keys(blocs).filter(name=>blocs[name]==='other'),color=(name:string,index:number)=>blocs[name]==='other'?OTHER_COLORS[others.indexOf(name)%OTHER_COLORS.length]!:BLOC_COLORS[blocs[name]??'']??FALLBACK[index%FALLBACK.length];
- const shares=mayorShares(series),dates=shares[0]?.points.map(p=>p.time)??[],coverage=mayorCoverage(rows,dates);
+ const shares=mayorShares(series),dates=shares[0]?.points.map(p=>p.time)??[],coverage=mayorCoverage(rows,dates,Number(search.window??7));
  const one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;};
  // 原始量 is the default; 占比 is kept in the URL (view=share) so city, period and metric links carry it.
  // The choice lives in the URL; replaceState updates it (and useSearchParams) at once, without a server round trip,
@@ -104,7 +108,7 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
       </Link>}
      </Trials>}
     </div>}
-    {/* Only gaps are flagged here; MayorTrend states the seven-day window and unit beside the chart. */}
+    {/* Only gaps are flagged here; MayorTrend states the selected window and unit beside the chart. */}
     {partialNote&&<div className="space-y-1 text-xs leading-5 text-amber-900 dark:text-amber-200" data-coverage-disclosure>
      <p>{observed&&`趨勢圖共 ${dates.length} 天，`}{gaps}。{observed&&'虛線不宜與完整觀測直接比較。'}缺漏不補零，也不代表聲量下降。</p>
      <details>
@@ -116,7 +120,7 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
    {!rawObserved?null:!observed?<div className="my-3 space-y-2 text-sm">
     <p role="status">本期每天都缺少部分人選的數值，無法計算占比。</p>
     <button type="button" className={ui.button} onClick={()=>pickView('raw')}>查看已有的原始量</button>
-   </div>:<MayorTrend view={view} unit={unit} dates={dates} coverage={coverage}
+   </div>:<MayorTrend averaged={search.aggregation==='avg'} view={view} unit={unit} dates={dates} coverage={coverage}
     label={`候選人${unit}${raw?'':'占比'}趨勢，${period}。${partialNote??'各日期涵蓋完整。'}`}
     series={people}/>}
   </figure>;
@@ -125,7 +129,7 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
  // destination explicit, keeping the city report's actual end date.
  const trendLabel=dates.length>90?'末 90 天關鍵字趨勢':'關鍵字趨勢';
  const trendHref=(name:string)=>'/tags/compare'+queryString({
-  tagid:MAYOR_TAGIDS,tags:name,type:metric,from:dates.at(-90)??dates[0],to:end,
+  tagid:MAYOR_TAGIDS,tags:name,type:metric,window:one('window'),aggregation:one('aggregation'),from:dates.at(-90)??dates[0],to:end,
   days:Number(one('days'))<=90?one('days'):undefined,
  });
  if(!rawObserved)return <section aria-label="人物查詢" className="text-sm">
@@ -140,14 +144,14 @@ export function MayorShare({part,city,series,search,rows,view,checked,stored}:Sh
    <Link key={s.name} className="inline-flex min-h-11 items-center px-2 text-zinc-600 underline underline-offset-4 dark:text-zinc-300" prefetch={false}
     href={personHref(s.name)+'/days/'+end+queryString({type:metric})} aria-label={`${s.name}，${end} 每日觀測，本期無觀測值`}>{s.name}</Link>)}</Trials></div>
  </section>;
- return <MayorCards people={people} dates={dates} coverage={coverage} view={view} unit={unit} trendLabel={trendLabel} trendHref={trendHref}
+ return <MayorCards averaged={search.aggregation==='avg'} people={people} dates={dates} coverage={coverage} view={view} unit={unit} trendLabel={trendLabel} trendHref={trendHref}
   personHref={(name,day)=>personHref(name)+(day||dates.length===1?'/days/'+(day??end):'')+queryString({type:metric})}/>;
 }
 
-type CardsProps={people:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;trendLabel:string;trendHref:(name:string)=>string;personHref:(name:string,day?:string)=>string};
+type CardsProps={averaged:boolean;people:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;trendLabel:string;trendHref:(name:string)=>string;personHref:(name:string,day?:string)=>string};
 /** The cards follow the chart's selected date. Each card also states its date and line code, since on
  * a phone it is read alone, far from both the chart and the line above the cards. */
-function MayorCards({people,dates,coverage,view,unit,trendLabel,trendHref,personHref}:CardsProps){
+function MayorCards({averaged,people,dates,coverage,view,unit,trendLabel,trendHref,personHref}:CardsProps){
  // The chart's own phone readings already give both values for this date; the cards then keep the two links.
  const repeated=' max-lg:hidden';
  const {index,newest,linked,standing}=cardDay(dates,people,view,useSelectedDay()),date=dates[index],covered=coverage[index];
@@ -167,7 +171,7 @@ function MayorCards({people,dates,coverage,view,unit,trendLabel,trendHref,person
      <p className={'mt-1 text-xs text-zinc-600 tabular-nums dark:text-zinc-300'+(linked?repeated:'')}>資料日 {date}（{standing}）</p>
     </div>
     <div className={'grid grid-cols-2 gap-2'+(linked?repeated:'')}><div className="min-w-0"><strong className="block text-lg tabular-nums">{share(p.share[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">{unit}占比{covered&&coverageTag(covered)}</small></div>
-     <div className="min-w-0"><strong className="block text-lg tabular-nums [overflow-wrap:anywhere]">{count(p.raw[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">截至當日 7 天{unit}</small></div></div>
+     <div className="min-w-0"><strong className="block text-lg tabular-nums [overflow-wrap:anywhere]">{count(p.raw[index]?.value)}</strong><small className="text-xs text-zinc-600 dark:text-zinc-300">截至當日 {covered?.days??7} 天{unit}{averaged&&(covered?.days??7)>1?'日平均':''}</small></div></div>
     <div className="flex flex-wrap gap-2 text-sm"><Link className={cardAction} href={personHref(p.name,date)}>每日儀表板</Link>
      <Link className={cardAction} href={trendHref(p.name)}>{trendLabel}</Link></div>
    </article>)}</div>
@@ -182,11 +186,11 @@ const METRICS:[string,string][]=[['tags_views','觀看引用'],['tags_video','�
 const dateInput=ui.input.replace('min-h-11','min-h-9')+' px-2';
 const cardAction='inline-flex min-h-9 items-center rounded-md border border-zinc-300 px-2.5 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800';
 
-type SwitcherProps={city:string;search:Search;from?:string;to?:string};
-export function MayorSwitcherLive(props:SwitcherProps){return <MayorSwitcher {...props} view={mayorView(useSearchParams())}/>;}
-export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:View}){
+type SwitcherProps={sharedRange?:boolean;city:string;search:Search;from?:string;to?:string};
+export function MayorSwitcherLive(props:SwitcherProps){return <MayorSwitcher {...props} view={useMayorView(props.search)}/>;}
+export function MayorSwitcher({city,search,from,to,view,sharedRange}:SwitcherProps&{view:View}){
  const one=(key:string)=>{const value=search[key];return Array.isArray(value)?value[0]:value;},shareView=view==='share';
- const href=(key:string,params:Record<string,string|undefined>)=>{const query=new URLSearchParams();if(shareView)params={...params,view:'share'};for(const [k,v] of Object.entries(params))if(v)query.set(k,v);const text=query.toString();return `/mayor/cities/${encodeURIComponent(key)}${text?'?'+text:''}`;};
+ const href=(key:string,params:Record<string,string|undefined>)=>{const query=new URLSearchParams();params={...params,window:one('window'),aggregation:one('aggregation')};if(shareView)params={...params,view:'share'};for(const [k,v] of Object.entries(params))if(v)query.set(k,v);const text=query.toString();return `/mayor/cities/${encodeURIComponent(key)}${text?'?'+text:''}`;};
  const type=one('type'),days=one('days'),explicit=Boolean(one('from')||one('to')||one('today'));
  const base='inline-flex min-h-9 items-center rounded-md px-2.5 text-sm',idle=base+' text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800',active=base+' bg-brand-50 font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-200';
  const chip=(on:boolean,label:string,to:string)=><Link key={to+label} href={to} aria-current={on?'page':undefined} className={on?active:idle}>{label}</Link>;
@@ -213,11 +217,12 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
    {neighbours.map(key=><Link key={key} href={cityHref(key)} prefetch={false} className={idle}>{cities[key]!.label}</Link>)}</nav>}
   </div>
   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-   <nav aria-label="日期範圍" className="flex flex-wrap gap-1">{PERIODS.map(([value,label])=>chip(!explicit&&Number(days||30)===value,label,href(city,{type,days:String(value)})))}</nav>
+   {!sharedRange&&<nav aria-label="日期範圍" className="flex flex-wrap gap-1">{PERIODS.map(([value,label])=>chip(!explicit&&Number(days||30)===value,label,href(city,{type,days:String(value)})))}</nav>}
    <nav aria-label="指標" className="flex flex-wrap items-center gap-1 border-zinc-300 sm:border-l sm:pl-4 dark:border-zinc-700">{METRICS.map(([value,label])=>chip((type||'tags_views')===value,label,href(city,{type:value,days,from:one('from'),to:one('to'),today:one('today')})))}
     <a href="#mayor-metrics" className="ml-1 whitespace-nowrap text-sm text-brand-700 hover:underline dark:text-brand-400">指標說明 ⓘ</a></nav>
    {/* The custom range replaces the generic filter form, whose metric and day-count fields repeated the chips. */}
-   <form key={`${type}|${from}|${to}`} action={`/mayor/cities/${encodeURIComponent(city)}`} aria-label="自訂日期範圍" className="flex flex-wrap items-end gap-2 border-zinc-300 text-sm sm:border-l sm:pl-4 dark:border-zinc-700">
+   {!sharedRange&&<form key={`${type}|${from}|${to}`} action={`/mayor/cities/${encodeURIComponent(city)}`} aria-label="自訂日期範圍" className="flex flex-wrap items-end gap-2 border-zinc-300 text-sm sm:border-l sm:pl-4 dark:border-zinc-700">
+    {['window','aggregation'].map(k=>one(k)&&<input key={k} type="hidden" name={k} value={one(k)}/>)}
     {type&&<input type="hidden" name="type" value={type}/>}
     {shareView&&<input type="hidden" name="view" value="share"/>}
     <fieldset className="min-w-0 max-sm:w-full"><legend className="mb-1 text-[13px] text-zinc-600 dark:text-zinc-400">自訂日期（台北時間，格式依裝置）</legend>
@@ -227,7 +232,7 @@ export function MayorSwitcher({city,search,from,to,view}:SwitcherProps&{view:Vie
     </label><label className={ui.label}>結束日期
     <input type="date" name="to" defaultValue={to} aria-label="結束日期" className={dateInput}/></label></div></fieldset>
     <button className={ui.primary.replace('min-h-11','min-h-9').replace('px-4','px-3')}>套用</button>
-   </form>
+   </form>}
   </div>
  </div>;
 }

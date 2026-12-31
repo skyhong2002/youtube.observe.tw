@@ -1,3 +1,4 @@
+import {rolling} from './rolling.js';
 import {sql} from 'drizzle-orm';
 import type {Reader,Row} from '../db/client.js';
 import {publishedTagCache,cacheLineageNote,cacheWindowNotes,unknownViewVideos,unknownViewNotes} from './cache-lineage.js';
@@ -49,12 +50,12 @@ export const mayorReadBudget=()=>({remaining:TOTAL_BYTES});
 /** A bucket keeps being rebuilt (schedules.mayor-cache.json: days=8) until its date is seven days old; a
  * bucket last written before date+7 that is still inside that window will change, so its views are provisional. */
 export const MAYOR_SETTLE_DAYS=7;
-export async function readMayorBuckets(reader:Reader,from:string,to:string,metric:Metric,budget=mayorReadBudget(),today=taipeiDate(new Date())){
- dateFilter(from);dateFilter(to);if(from>to||Date.parse(to)-Date.parse(from)>371*86400000)throw new BadQuery('Mayor source interval exceeds372days.');
+export async function readMayorBuckets(reader:Reader,from:string,to:string,metric:Metric,budget=mayorReadBudget(),today=taipeiDate(new Date()),maxDays:372|395=372){
+ dateFilter(from);dateFilter(to);if(from>to||Date.parse(to)-Date.parse(from)> (maxDays-1)*86400000)throw new BadQuery(`Mayor source interval exceeds${maxDays}days.`);
  const column=sql.identifier(metric);
  // Select newest revisions and budget metadata before transferring JSON.
- const metadata=await reader.rows(sql`SELECT a.pk,a.ctime,a.mtime,a.the_date,a.tagid,OCTET_LENGTH(${column}) AS payload_bytes,SHA2(${column},256) AS payload_hash FROM urt_show_tag_date a WHERE ${selection} AND the_date BETWEEN ${from} AND ${to} AND pk=(SELECT MAX(b.pk) FROM urt_show_tag_date b WHERE b.the_date=a.the_date AND b.tagid=a.tagid AND COALESCE(b.tag_or,'')='' AND COALESCE(b.tag_not,'')='') ORDER BY the_date,tagid LIMIT 1489`);
- if(metadata.length>1488)throw new ReportReadBound('Mayor cache exceeds372days by4categories.');
+ const metadata=await reader.rows(sql`SELECT a.pk,a.ctime,a.mtime,a.the_date,a.tagid,OCTET_LENGTH(${column}) AS payload_bytes,SHA2(${column},256) AS payload_hash FROM urt_show_tag_date a WHERE ${selection} AND the_date BETWEEN ${from} AND ${to} AND pk=(SELECT MAX(b.pk) FROM urt_show_tag_date b WHERE b.the_date=a.the_date AND b.tagid=a.tagid AND COALESCE(b.tag_or,'')='' AND COALESCE(b.tag_not,'')='') ORDER BY the_date,tagid LIMIT ${maxDays===372?sql`1489`:sql`1581`}`);
+ if(metadata.length>4*maxDays)throw new ReportReadBound('Mayor cache exceeds the category/date limit.');
  const indexed=new Map(metadata.map(r=>[text(r.the_date).slice(0,10)+'|'+text(r.tagid),r])),allDates:string[]=[];
  for(let day=from;day<=to;day=shift(day,1))allDates.push(day);
  const candidates=TAGS.map(tagid=>allDates.map(the_date=>indexed.get(the_date+'|'+tagid)??{the_date,tagid}));
@@ -69,26 +70,26 @@ export async function readMayorBuckets(reader:Reader,from:string,to:string,metri
  return{records,byDate,pending,coverage:{expectedBuckets:allDates.length*4,observedBuckets:records.length,missingBuckets:visible.filter(r=>r.pk===undefined).length,withheldBuckets:withheld+bodies.length-published.length,oversizedBuckets:visible.filter(r=>Number(r.payload_bytes)>MAX_BYTES).length,emptyPayloadBuckets:visible.filter(r=>r.pk!==undefined&&!Number(r.payload_bytes)).length,malformedBuckets:malformed,changedBuckets:accepted.length-bodies.length+published.length-stable.length,unknownViewVideos:unknownViewVideos(records)}};
 }
 export type MayorBuckets=Awaited<ReturnType<typeof readMayorBuckets>>;
-const readBuckets=(reader:Reader,period:ReturnType<typeof mayorPeriod>,metric:Metric,today:string)=>readMayorBuckets(reader,shift(period.from,-6),period.to,metric,mayorReadBudget(),today);
-export function mayorObservations(dates:string[],candidates:string[],source:Pick<MayorBuckets,'byDate'>&{pending?:Set<string>}){
- return dates.map(date=>{const row:Record<string,string|number|null>={date,observedBuckets:0,pendingBuckets:0},buckets:Map<string,number>[]=[];let pending=0;for(let i=0;i<7;i++){const day=shift(date,-i);for(const[tagid,bucket]of source.byDate.get(day)??[]){buckets.push(bucket);if(source.pending?.has(day+'|'+tagid))pending++;}}row.observedBuckets=buckets.length;row.pendingBuckets=pending;let total=0;
- for(const candidate of candidates){const value=buckets.reduce((sum,bucket)=>sum+(bucket.get(candidate)??0),0);if(!Number.isFinite(value)||value>Number.MAX_SAFE_INTEGER)throw new ReportReadBound('Mayor sum exceeds numeric precision.');row[candidate]=buckets.length?value:null;total+=value;}
+const readBuckets=(reader:Reader,period:ReturnType<typeof mayorPeriod>,metric:Metric,today:string,size:number)=>readMayorBuckets(reader,shift(period.from,1-size),period.to,metric,mayorReadBudget(),today,size>7?395:372);
+export function mayorObservations(dates:string[],candidates:string[],source:Pick<MayorBuckets,'byDate'>&{pending?:Set<string>},roll=rolling({})){
+ return dates.map(date=>{const row:Record<string,string|number|null>={date,observedBuckets:0,pendingBuckets:0},buckets:Map<string,number>[]=[];let pending=0,known=0;for(const day of roll.dates(date)){if(source.byDate.get(day)?.size)known++;for(const[tagid,bucket]of source.byDate.get(day)??[]){buckets.push(bucket);if(source.pending?.has(day+'|'+tagid))pending++;}}row.observedBuckets=buckets.length;row.pendingBuckets=pending;let total=0;
+ for(const candidate of candidates){const value=buckets.reduce((sum,bucket)=>sum+(bucket.get(candidate)??0),0);if(!Number.isFinite(value)||value>Number.MAX_SAFE_INTEGER)throw new ReportReadBound('Mayor sum exceeds numeric precision.');row[candidate]=roll.value(value,known);total+=row[candidate]??0;}
  if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER)throw new ReportReadBound('Mayor total exceeds numeric precision.');row.total=buckets.length?total:null;
  for(const candidate of candidates)row[`${candidate}：占比`]=buckets.length?(total>0.000001?Number(row[candidate])/total*100:0):null;return row;});
 }
 export function registerMayor(register:Register,reader:Reader,clock:()=>Date){
  const report=async(inputKey:string,q:Query)=>{const key=inputKey.trim().toLowerCase(),city=Object.hasOwn(cities,key)?cities[key]:undefined;if(!city)throw new NotFound();
- const now=clock(),requestClock=()=>now,candidates=Object.keys(city.candidates),requestedMetric=mayorMetric(q.type);
- let period=mayorPeriod(q,requestClock),metric=requestedMetric,source=await readBuckets(reader,period,metric,taipeiDate(now)),rows=mayorObservations(period.dates,candidates,source),fallbackDate:string|null=null;
+ const roll=rolling(q),now=clock(),requestClock=()=>now,candidates=Object.keys(city.candidates),requestedMetric=mayorMetric(q.type);
+ let period=mayorPeriod(q,requestClock),metric=requestedMetric,source=await readBuckets(reader,period,metric,taipeiDate(now),roll.size),rows=mayorObservations(period.dates,candidates,source,roll),fallbackDate:string|null=null;
  const hasData=()=>rows.some(row=>candidates.some(candidate=>Number(row[candidate])>0.000001));
- if(!hasData()&&!period.explicit){const newest=(await reader.rows(sql`SELECT MAX(the_date) AS latest_date FROM urt_show_tag_date WHERE ${selection} AND ${sql.identifier(metric)} IS NOT NULL`))[0],date=text(newest?.latest_date).slice(0,10);if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&date!==period.to){period=mayorPeriod(q,requestClock,date);source=await readBuckets(reader,period,metric,taipeiDate(now));rows=mayorObservations(period.dates,candidates,source);fallbackDate=date;}}
- if(!hasData()&&!text(q.type)&&metric==='tags_views'){const alternative=await readBuckets(reader,period,'tags_video',taipeiDate(now)),alternativeRows=mayorObservations(period.dates,candidates,alternative);if(alternativeRows.some(row=>candidates.some(candidate=>Number(row[candidate])>0.000001))){metric='tags_video';source=alternative;rows=alternativeRows;}}
+ if(!hasData()&&!period.explicit){const newest=(await reader.rows(sql`SELECT MAX(the_date) AS latest_date FROM urt_show_tag_date WHERE ${selection} AND ${sql.identifier(metric)} IS NOT NULL`))[0],date=text(newest?.latest_date).slice(0,10);if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&date!==period.to){period=mayorPeriod(q,requestClock,date);source=await readBuckets(reader,period,metric,taipeiDate(now),roll.size);rows=mayorObservations(period.dates,candidates,source,roll);fallbackDate=date;}}
+ if(!hasData()&&!text(q.type)&&metric==='tags_views'){const alternative=await readBuckets(reader,period,'tags_video',taipeiDate(now),roll.size),alternativeRows=mayorObservations(period.dates,candidates,alternative,roll);if(alternativeRows.some(row=>candidates.some(candidate=>Number(row[candidate])>0.000001))){metric='tags_video';source=alternative;rows=alternativeRows;}}
  const stored=rows.some(row=>candidates.some(candidate=>row[candidate]!==null))?undefined:await storedMayorDates(reader,metric);
- const incomplete=rows.filter(row=>Number(row.observedBuckets)<28).length;
- return{...table(city.label+'人物提及觀測',[{key:'date',label:'日期',kind:'date'},...candidates.flatMap(c=>[{key:c,label:c,kind:'number' as const},{key:`${c}：占比`,label:`${c} 占比 %`,kind:'number' as const}]),{key:'observedBuckets',label:'已觀測分類日桶',kind:'number'},{key:'pendingBuckets',label:'累積中分類日桶',kind:'number'}],rows,q,{
+ const incomplete=rows.filter(row=>Number(row.observedBuckets)<4*roll.size).length;
+ return{trend:roll.settings,...table(city.label+'人物提及觀測',[{key:'date',label:'日期',kind:'date'},...candidates.flatMap(c=>[{key:c,label:c,kind:'number' as const},{key:`${c}：占比`,label:`${c} 占比 %`,kind:'number' as const}]),{key:'observedBuckets',label:roll.explicit?`已有紀錄（4 類 × ${roll.size} 天）`:'已觀測分類日桶',kind:'number'},{key:'pendingBuckets',label:'累積中分類日桶',kind:'number'}],rows,q,{
  updatedAt:latest(...source.records.flatMap(r=>[r.mtime,r.ctime])),...(stored?{storedDates:stored}:{}),bucketCoverage:rows.map(r=>({date:String(r.date),observedBuckets:Number(r.observedBuckets),pendingBuckets:Number(r.pendingBuckets)})),series:candidates.map(c=>({name:c,unit:METRICS[metric],points:rows.map(r=>({time:String(r.date),value:r[c] as number|null}))})),
  filters:[{key:'type',label:'觀測度量',type:'select',value:metric,options:Object.entries(METRICS).map(([value,label])=>({value,label}))},{key:'from',label:'開始日期',type:'date',value:period.from},{key:'to',label:'結束日期',type:'date',value:period.to},{key:'days',label:'預設天數',type:'number',value:String(period.days)},{key:'today',label:'回溯天數',type:'number',value:q.today===undefined?'':String(period.today)}],
- notes:[cacheLineageNote,...cacheWindowNotes(source.records),...(metric==='tags_views'?unknownViewNotes(source.coverage.unknownViewVideos,'各分類採用的日快取（分類可重疊，合計可能重複）'):[]),`人物名單為中選會 ${CANDIDATE_LIST_VERSION} 審定的縣市長候選人；同名者的提及無法區分，二字姓名也可能命中其他詞。`,'顯示四類頻道的七日原始提及量，分類可重疊；這不是支持度、民調或不重複觀眾。占比為該人物的原始量除以名單中所有人物的原始量；沿用目前 Laravel 計算，不套用政治立場權重。',`觀測期間 ${period.from}～${period.to}；${incomplete} 個日期未具備完整 28 個分類日桶。快取缺值、無效或發布暫停均保留空缺。`,`每個日桶在該日起 ${MAYOR_SETTLE_DAYS} 天內會反覆重算，觀看數與影片數仍在累積；七日範圍含這類日桶的日期畫成虛線，數值之後會再變動，偏低不代表聲量下降。`,...(fallbackDate?[`預設期間無人物提及，改用最新快取日期 ${fallbackDate}。`]:[]),...(metric!==requestedMetric?['觀看引用缺少人物提及，依原報表改用影片引用；度量已同步更新。']:[])]
+ notes:[cacheLineageNote,...cacheWindowNotes(source.records),...(metric==='tags_views'?unknownViewNotes(source.coverage.unknownViewVideos,'各分類採用的日快取（分類可重疊，合計可能重複）'):[]),`人物名單為中選會 ${CANDIDATE_LIST_VERSION} 審定的縣市長候選人；同名者的提及無法區分，二字姓名也可能命中其他詞。`,roll.note,'顯示四類頻道的提及量，分類可重疊；這不是支持度、民調或不重複觀眾。占比為該人物的原始量除以名單中所有人物的原始量；沿用目前 Laravel 計算，不套用政治立場權重。',`觀測期間 ${period.from}～${period.to}；${incomplete} 個日期未具備完整 ${4*roll.size} 個分類日桶。快取缺值、無效或發布暫停均保留空缺。`,`每個日桶在該日起 ${MAYOR_SETTLE_DAYS} 天內會反覆重算，觀看數與影片數仍在累積；窗口內含這類日桶的日期畫成虛線，數值之後會再變動，偏低不代表聲量下降。`,...(fallbackDate?[`預設期間無人物提及，改用最新快取日期 ${fallbackDate}。`]:[]),...(metric!==requestedMetric?['觀看引用缺少人物提及，依原報表改用影片引用；度量已同步更新。']:[])]
  }),evidenceCoverage:{...source.coverage,from:period.from,to:period.to,metric,requestedMetric,fallbackDate,partialWindowDates:incomplete,dataAvailable:hasData()}};
  };
  register('/mayor',(_p,q)=>report(text(q.city)||'taipei',q));register('/mayor/cities/:city',(p,q)=>report(p.city,q));

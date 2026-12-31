@@ -1,3 +1,4 @@
+import {trendRoute,shiftTrendDate} from '../../../shared/trend-settings';
 import type {ReportMeta,Search} from './api';
 import {groupDefinitions} from '../../../api/src/reports/group-definitions';
 import {COMMENTS_PUBLISHED} from './comments-launch';
@@ -24,7 +25,7 @@ function scopeKeys(path:string):string[]{
  if(/(?:^\/videos$|^\/channels\/\d+\/videos$|^\/(?:tags|keywords)(?:\/[^/]+)?\/videos$)/.test(path))return [...taxonomy,...period,'q','channelId','channelIds'];
  if(path==='/live/current')return [...taxonomy,'q'];
  if(/^\/tags(?:\/\d+)?\/live\/videos$/.test(path))return [...taxonomy,...period,'q','date','days'];
- // Taxonomy hourly live is one day; group/period/view selectors of ranking/trends do not apply.
+ // The default group hourly link uses one date. Explicit trend ranges are added below.
  if(liveGroupHours.test(path))return ['date'];
  // Daily trends compare fixed groups and reject channel/text filters.
  if(path==='/live/trends/daily')return period;
@@ -60,19 +61,35 @@ export function reportHref(target:string,search:Search={},source=target):string{
   if(from&&to&&from!=='year'&&from>to)search={...search,from:to,to:from};
  }
  const params=new URLSearchParams(),keys=[...scopeKeys(target),...(target===source?samePageKeys(target):[])];
+ if(trendRoute(target)&&trendRoute(source)){
+  keys.push('window','aggregation');
+  if(search.window&&liveGroupHours.test(target)){
+   keys.push(...period);
+   if(/^\/groups\/[^/]+\/trends$/.test(source)&&typeof search.from==='string'&&search.from!==search.to&&/^\d{4}-\d\d-\d\d$/.test(search.from)&&Number.isFinite(Date.parse(search.from)))
+    search={...search,from:shiftTrendDate(search.from,1)};
+  }
+  if(search.window&&/^\/live\/videos\/[^/]+\/trend$/.test(target))keys.push(...period);
+ }
  for(const key of new Set(keys)){const value=scalar(search[key]);if(value!==undefined&&value!=='')params.set(key,value);}
+ if(search.window&&target!==source&&/^\/keywords\/[^/]+\/(groups|live)\/trends$/.test(target)&&source.startsWith('/keywords/')){
+  const group=scalar(search.group)??scalar(search.view);
+  if(group&&Object.hasOwn(groupDefinitions,group))params.set(target.endsWith('/live/trends')?'group':'view',group);
+  const type=scalar(search.type);
+  if(type==='tags_video'||type==='tags_views')params.set('type',type);
+ }
+ if(search.window&&target!==source&&target==='/live/trends/daily'&&params.has('to'))params.set('today','1');
  // The hourly group report accepts only its own count/views metric.
  if(liveGroupHours.test(target)&&!['count','views'].includes(params.get('type')??'count'))params.delete('type');
  // A selected day is a one-day period when moving to an interval report.
  if(target!==source&&keys.includes('from')&&keys.includes('to')&&!params.has('from')&&!params.has('to')){const date=scalar(search.date);if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)){params.set('from',date);params.set('to',date);}}
  // Single-day views retain the endpoint of an explicitly selected interval.
- if(target!==source&&keys.includes('date')&&!params.has('date')){const date=scalar(search.to);if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date))params.set('date',date);}
+ if(target!==source&&keys.includes('date')&&!params.has('date')&&!params.has('from')){const date=scalar(search.to);if(date&&/^\d{4}-\d{2}-\d{2}$/.test(date))params.set('date',date);}
  // Live reports have different date budgets. On an incompatible transition,
  // show the selected endpoint day rather than generate a rejected URL.
  if(target!==source&&/^\/live\//.test(target)&&keys.includes('from')){
   if(target!=='/live/trends/daily'&&params.get('from')==='year')params.delete('from');
   const from=params.get('from'),to=params.get('to');
-  const maxSpan=target==='/live/hours'?31:['/live/days','/live/periods','/live/continuous'].includes(target)?89:target==='/live/tags'?90:366;
+  const maxSpan=liveGroupHours.test(target)?89:target==='/live/hours'?(params.has('window')?89:31):['/live/days','/live/periods','/live/continuous'].includes(target)?89:target==='/live/tags'?90:366;
   if(from&&to&&Date.parse(to)-Date.parse(from)>maxSpan*86400000)params.set('from',to);
   if(to&&!from&&['/live/days','/live/periods'].includes(target))params.set('from',to);
   if(from&&!to)params.set('to',from);

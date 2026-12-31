@@ -23,7 +23,7 @@ export function CodeBadge({code,color}:{code:string;color:string}){
  * buttons highlight a line. Below lg the table cannot fit beside the chart, so the chart is short and
  * the six values sit directly under it: date, lines and values share one phone screen.
  * Values render on the server; the chart, dates and highlight need JS. */
-export function MayorTrend({series,dates,coverage,view,unit,label}:{series:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;label:string}){
+export function MayorTrend({series,dates,coverage,view,unit,label,averaged}:{averaged?:boolean;series:TrendSeries[];dates:string[];coverage:BucketCoverage[];view:View;unit:string;label:string}){
  const [day,setDay]=useState<string>(),[against,setAgainst]=useState(''),[focused,setFocused]=useState<string|null>(null),[full,setFull]=useState(false),[failed,setFailed]=useState(false),[drawn,setDrawn]=useState(false);
  // Choices are kept by date and name, so another city or period falls back instead of pointing at the wrong row.
  const picked=day?dates.indexOf(day):-1,selected=picked>=0?picked:Math.max(0,latestIndex(series,view));
@@ -31,7 +31,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
  const rows=readings(series,view,selected,baseline),raw=view==='raw',fitted=trendAxis(series,view,false),axis=trendAxis(series,view,full);
  const ties=selectedPoints(series,view,selected).filter(p=>p.members.length>1).map(p=>p.members.map(trendCode).join('、')).join('；');
  const tieNote=ties&&<span className="inline-block font-medium text-zinc-900 dark:text-zinc-100"> <span aria-hidden="true">◆</span> 同值 {ties}</span>;
- const here=coverage[selected]!,there=baseline===null?undefined:coverage[baseline],limits=there?changeLimits(here,there):[],overlap=there?sharedDays(here.date,there.date):0;
+ const here=coverage[selected]!,there=baseline===null?undefined:coverage[baseline],limits=there?changeLimits(here,there):[],overlap=there?sharedDays(here.date,there.date,here.days):0;
  const ref=useRef<HTMLDivElement>(null),draw=useRef<()=>void>(undefined);
  const option=(width:number,hover:boolean)=>{
   const style=getComputedStyle(document.documentElement),token=(name:string)=>style.getPropertyValue(name).trim();
@@ -60,10 +60,10 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
   void load().catch(()=>{if(!disposed)setFailed(true);});return()=>{disposed=true;draw.current=undefined;resize?.disconnect();observer?.disconnect();chart?.dispose();};
  },[]);
  const top=Math.max(0,...rows.map(r=>r.peak?.value??0)),missing=rows.every(r=>r[view]===null);
- const from=mayorDay(dates[selected],-6);
+ const size=here.days??7,from=mayorDay(dates[selected],1-size);
  return <div className="mt-2 space-y-2 lg:space-y-3">
   <div className="space-y-1 text-xs leading-5 text-zinc-600 dark:text-zinc-300">
-   <p>每點是當日加前 6 日、四類頻道的{unit}合計。{raw?RAW_UNITS[unit]&&`${RAW_UNITS[unit]}。`:`占比＝個人合計 ÷ 名單 ${series.length} 人同日合計。`}頻道分類可重疊，不是支持度或民調。</p>
+   <details><summary className="cursor-pointer">計算方式</summary><p>每點是{size===1?'當日':`當日加前 ${size-1} 日`}、四類頻道的{unit}{averaged&&size>1?'日平均':'合計'}。{raw?RAW_UNITS[unit]&&`${RAW_UNITS[unit]}。`:`占比＝個人合計 ÷ 名單 ${series.length} 人同日合計。`}頻道分類可重疊，不是支持度或民調。</p></details>
    {!raw&&fitted.max<100&&<div className="flex flex-wrap items-center gap-2">
     <div className={segment} role="group" aria-label="縱軸範圍">{([[false,`0–${fitted.max}%`],[true,'0–100%']] as const).map(([value,text])=>
      <button type="button" key={text} aria-pressed={full===value} onClick={()=>setFull(value)} className={segmentButton(full===value)}>{text}</button>)}</div>
@@ -85,7 +85,7 @@ export function MayorTrend({series,dates,coverage,view,unit,label}:{series:Trend
       <option value="">{automatic===null?'自動（無先前日期）':'自動 · '+dates[automatic]}</option>{dates.map(date=><option key={date} value={date}>{date}</option>)}
      </select>
     </label>
-    <p role="status" className="text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]}</strong>{from&&`（合計 ${from} 起 7 天）`} · {coverageLabel(here)}
+    <p role="status" className="text-xs leading-5 text-zinc-600 dark:text-zinc-300"><strong className="font-semibold text-zinc-900 dark:text-zinc-100">{dates[selected]}</strong>{from&&`（${from} 起 ${size} 天）`} · {coverageLabel(here)}
      {ties&&<span className="sr-only">選定日同值人選代號 {ties}。</span>}
      {missing&&<span className="block text-amber-900 dark:text-amber-200">{raw?'這一天沒有觀測值。':'這一天缺少部分人選的數值，無法計算占比。'}</span>}</p>
    </div>
