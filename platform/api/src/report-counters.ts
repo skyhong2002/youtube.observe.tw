@@ -1,5 +1,6 @@
 // Only fixed aggregate counters leave the process. No terms, SQL, filters or IDs.
-type Metric='listingRejected'|'peopleRejected'|'peopleBytesRejected'|'disconnected'
+type Metric='aggregateRejected'|'listingRejected'|'peopleRejected'|'peopleBytesRejected'|'disconnected'
+    |'totalScan'|'totalLongScan'|'totalAvailable'|'totalDeferred'|'totalUnavailable'
     |'coverageScan'|'coverageLongScan'|'coverageAvailable'|'coverageDeferred'|'coverageUnavailable';
 export function reportCounters(write=(line:string)=>{if(!process.stderr.writableNeedDrain)process.stderr.write(line);}){
     let counts:Partial<Record<Metric,number>>|undefined;

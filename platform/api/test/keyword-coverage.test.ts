@@ -89,3 +89,18 @@ it('uses the isolated reader only for long, unrestricted date ranges, retrying m
     await read({from:'2026-09-01',to:'2026-10-01'});
     expect(short).toBe(2);expect(long).toHaveBeenCalledTimes(4);
 });
+
+it('serializes long totals behind coverage and coalesces only identical term counts',async()=>{
+    const gate=deferred<Row[]>(),total={total:5};
+    const scan=vi.fn(async()=>[total] as Row[]).mockImplementationOnce(()=>gate.promise);
+    const read=keywordCoverage(readerWith(async()=>[]),readerWith(scan),20);
+    const first=read(sql`SELECT 'coverage'`,true);
+    const term=(name:string)=>read(sql`SELECT COUNT(*) WHERE name=${name}`,true,'keyword-video-count');
+    expect(await Promise.all([first,term('a'),term('a'),term('b')])).toEqual([null,null,null,null]);
+    expect(scan).toHaveBeenCalledTimes(1);
+    gate.resolve([stats]);
+    expect(await term('a')).toEqual([total]);
+    expect(await term('a')).toEqual([total]);
+    expect(await term('b')).toEqual([total]);
+    expect(scan).toHaveBeenCalledTimes(3);
+});

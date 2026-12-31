@@ -5,7 +5,7 @@ import {BoundedSlots} from './html-render-slots.js';
 
 /** Hold a permit for a whole report (including its secondary reads), never
  * while sending the response. The SQL pool keeps its own hard limits. */
-export function readQueue(active:number,waiting:number,waitMs:number,kind:'listingRejected'|'peopleRejected'='listingRejected'){
+export function readQueue(active:number,waiting:number,waitMs:number,kind:'listingRejected'|'peopleRejected'|'aggregateRejected'='listingRejected'){
     const slots=new BoundedSlots(active,waiting,waitMs);
     return async function run<T>(load:()=>Promise<T>,response?:ServerResponse):Promise<T>{
         const controller=new AbortController();

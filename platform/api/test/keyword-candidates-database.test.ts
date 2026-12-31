@@ -196,7 +196,7 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
    expect(buried).toMatchObject({hasNext:true,total:4,totalStatus:'exact'});
   }finally{await db.rollback();}
  });
- it('reads the full short window for dense terms, retaining deep pages, exact totals and coverage',async()=>{
+ it('reads dense calendar windows, retaining deep pages, exact totals and coverage',async()=>{
   const before=queries.length;
   const rare=await reports(reader,clock).videos({keyword:term,days:'7'});
   expect(rare).toMatchObject({total:3,evidenceCoverage:{sourceVideos:12006,unprocessedVideos:12000}});
@@ -218,8 +218,24 @@ describe.skipIf(!url)('candidate-first keyword reports on isolated real MariaDB 
    const reads=queries.slice(start);
    expect(reads.some(q=>q.sql.includes('keyword_candidates')||q.sql.includes('recent_keys'))).toBe(false);
    expect(reads.filter(q=>q.sql.includes('AS sourceVideos')).every(q=>q.sql.split('SHA2(').length===2)).toBe(true);
+   // Drive the longer-window plan with repeated evidence. Never count the
+   // occurrences, drop same-timestamp ties or infer exhaustion from 8192 PKs.
+   await db.query(replace("INSERT INTO ts_video_tag_evidence(video_id,vocabulary_version,term_key,term,source,field_name,start_offset,end_offset,matched_text,snippet,snippet_start,rule_version) SELECT ?,'candidate-v1',?,?,'https://tag.observe.tw','title',seq,seq+2,?,?,0,'exact-text-v1' FROM seq_1_to_55000"),[ids[0],key,term,term,term]);
+   const from=queries.length;
+   const first=await service.videos({keyword:term,days:'30',limit:'2'});
+   expect(first).toMatchObject({total:12003,totalStatus:'exact',hasNext:true});
+   expect(first.rows.map(v=>v.id)).toEqual(['Noise011999','Noise011998']);
+   const next=await service.videos({keyword:term,days:'30',limit:'2',cursor:first.nextCursor});
+   expect(next.rows.map(v=>v.id)).toEqual(['Noise011997','Noise011996']);
+   expect(next.total).toBe(12003);
+   const filtered=await service.videos({keyword:term,from:'2026-09-01',to:'2026-10-12',limit:'2',min:'1'});
+   expect(filtered.rows.map(v=>v.id)).toEqual([ids[6],ids[1]]);
+   expect(filtered.total).toBe(3);
+   const recent=queries.slice(from);
+   expect(recent.filter(q=>q.sql.includes('window_keys'))).toHaveLength(3);
+   expect(recent.filter(q=>q.sql.includes('AS keyword_page'))).toHaveLength(1);
   }finally{await db.rollback();}
- });
+ },15000);
  it('uses the covering ID range only above 8192 occurrences and verifies aliases before counting',async()=>{
   await db.beginTransaction();
   try{

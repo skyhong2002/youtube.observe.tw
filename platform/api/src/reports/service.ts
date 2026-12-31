@@ -49,7 +49,7 @@ const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.descriptio
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
 export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader): ReportService {
-    const readCoverage=keywordCoverage(reader,coverageReader);
+    const readAggregate=keywordCoverage(reader,coverageReader);
     let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>[value.keywords,value.keywordToday].every(w=>w.status==='synchronized'&&w.exclusions?.youtubePolicyVersion===YOUTUBE_DISPLAY_POLICY_VERSION),{store:keywordStore});
     const cachedKeywordVideos=keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // InnoDB has no stored row count: the unfiltered archive total scans an index
@@ -132,11 +132,14 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // For common terms a short calendar window is cheaper than reading
         // the entire evidence history. This probe chooses a plan, never a count.
         const termRange=sql`vocabulary_version=${version} AND term_key IN (${sql.join(identities.map(i=>sql`${i.key}`),sql`,`)})`;
-        const wideKeyword=async()=>identities.length>0 && (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
+        const wideKeyword=async(extended=false)=>identities.length>0 && (await reader.rows(sql`SELECT 1 AS wide_keyword FROM ts_video_tag_evidence
             WHERE ${termRange}
-            LIMIT 1 OFFSET 8192`)).length>0;
-        const shortWindow=(days!==null && days<=7) || (from && to && Date.parse(to)-Date.parse(from)<=7*86400000);
-        const byDate=keyword && shortWindow && await wideKeyword();
+            LIMIT 1 OFFSET ${extended?sql`65536`:sql`8192`}`)).length>0;
+        // Only switch longer windows to the publication range for very common
+        // terms. The covering probe is a cost hint, never a membership test.
+        const calendarSpan=days??(from&&to?(Date.parse(to)-Date.parse(from))/86400000:null);
+        const extended=calendarSpan!==null && calendarSpan>7 && calendarSpan<=90;
+        const byDate=keyword && calendarSpan!==null && calendarSpan<=90 && await wideKeyword(extended);
         // The match key is unique. EXISTS avoids duplicates across aliases,
         // fields and offsets. Check the digest only after an exact evidence hit.
         const marker=sql`STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
@@ -190,6 +193,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             }
             // Never infer a last page, empty result or total from a prefix.
         }
+        // Select a prefix in the requested order, anchored at the cursor if
+        // present. Apply all filters and verify evidence before the offset.
+        // One extra survivor proves this page, never the total or a last page.
+        let windowPage:{rows:Row[];hasNext:true}|undefined;
         const selection=async():Promise<{rows:Row[];hasNext:boolean}>=>{
             // Keyset continuation: DESC publishedAt then pk, NULL publication last.
             // It takes the same boundary path as offset pages: on its own the
@@ -197,6 +204,23 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // order then filesorts every full-width row (~2 s in Production).
             const after=!cursor?null:cursor.publishedAt===null?sql`v.publishedAt IS NULL AND v.pk<${cursor.pk}`:sql`(v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}) OR v.publishedAt IS NULL)`;
             const filter=after?sql`${where} AND (${after})`:where;
+            if(extended && byDate && column==='publishedAt' && !term && offset+limit<=512){
+                const rows=await reader.rows(sql`SELECT ${fields} FROM (
+                    SELECT STRAIGHT_JOIN v.pk
+                    FROM (SELECT v.pk FROM urt_video v WHERE v.publishedAt>=${(dayFrom??from)+' 00:00:00'}
+                        AND v.publishedAt<=${(dayFrom?taipeiDate(windowNow):to)+' 23:59:59'}
+                        ${after?sql`AND (${after})`:sql``} ORDER BY v.publishedAt DESC,v.pk DESC LIMIT 8192) window_keys
+                    STRAIGHT_JOIN urt_video v ON v.pk=window_keys.pk
+                    ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id
+                    WHERE ${scope} AND ${verified}
+                    ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
+                ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
+                LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'keyword-video-page'});
+                if(rows.length>limit){
+                    windowPage={rows:rows.slice(0,limit),hasNext:true};
+                    return windowPage;
+                }
+            }
             // Sort narrow PKs with the tie-break, then hydrate only this page.
             // The short date plan may also stop at the requested page boundary.
             if(keyword){
@@ -226,6 +250,17 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
         };
         const count=async():Promise<{total:number|null;totalStatus:VideoCollection['totalStatus']}>=>{
+            if(windowPage){
+                // Keep month-long reads inside the old ten-second page budget.
+                // Longer counts serialize with coverage on the isolated reader.
+                const result=await readAggregate(sql`SELECT COUNT(*) AS total ${source} WHERE ${where}`,
+                    calendarSpan!==null && calendarSpan>31,'keyword-video-count');
+                const n=integer(result?.[0]?.total);
+                // A concurrent deletion or an older cached count must not
+                // produce a smaller total than the page we just verified.
+                if(n===null || n<offset+windowPage.rows.length+1)return {total:null,totalStatus:'unavailable'};
+                return {total:n,totalStatus:'exact'};
+            }
             // Exact substring counts require scanning the full text table and can
             // exceed the production deadline. Never invent a total from page size.
             if(term)return {total:null,totalStatus:'not-computed'};
@@ -266,7 +301,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 (days!==null?days>21:hours!==null?hours>21*24:exactWindow?
                     Date.parse(exactWindow.until)-Date.parse(exactWindow.since)>21*86400000:
                     !!from && Date.parse(to??taipeiDate(windowNow))-Date.parse(from)>=21*86400000);
-            return readCoverage(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
+            return readAggregate(sql`SELECT COALESCE(SUM(n),0) AS sourceVideos,
                 COALESCE(SUM(IF(match_state=-1,n,0)),0) AS unprocessedVideos,
                 COALESCE(SUM(IF(match_state=1,n,0)),0) AS freshVideos,
                 COALESCE(SUM(IF(match_state=0,n,0)),0) AS staleVideos
@@ -278,7 +313,9 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     WHERE ${scope} AND ${latest} GROUP BY match_state) coverage_counts`,large);
         };
         // Do not launch a full count in parallel with a bounded prefix.
-        const [selected, counted, coverageRows] = await Promise.all([prefixPage??selection(),prefixPage??count(),coverage()]);
+        const selectedPage=prefixPage?Promise.resolve(prefixPage):selection();
+        const [selected, counted, coverageRows] = await Promise.all([selectedPage,
+            prefixPage??(extended&&byDate?selectedPage.then(count):count()),coverage()]);
         const {rows,hasNext}=selected,{total,totalStatus}=counted;
         let nextCursor:string|null=null;
         if(column==='publishedAt'&&hasNext&&rows.length){

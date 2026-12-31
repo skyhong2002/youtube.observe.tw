@@ -150,12 +150,12 @@ const queues = new WeakMap<Reader,ReturnType<typeof readQueue>>();
 const waitingForBytes = new WeakMap<Reader,Set<()=>void>>();
 // Only an initial reservation may wait. A batch already holding memory
 // cannot wait for another batch holding memory. Recheck after waking.
-function waitForRelease(reader:Reader){
+function waitForRelease(reader:Reader,waitMs:number){
     const waiting=waitingForBytes.get(reader)??new Set<()=>void>();
     waitingForBytes.set(reader,waiting);
     return new Promise<void>(resolve=>{
         const done=()=>{clearTimeout(timer);waiting.delete(done);resolve();};
-        const timer=setTimeout(done,500);
+        const timer=setTimeout(done,waitMs);
         waiting.add(done);
     });
 }
@@ -167,13 +167,19 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     const current = windows.get(reader) ?? new Map<string,Promise<PeopleWindow>>();
     const existing = current.get(key);
     if (existing) return existing;
-    const run=queues.get(reader)??readQueue(4,8,600,'peopleRejected');
+    const run=queues.get(reader)??readQueue(4,8,1500,'peopleRejected');
     queues.set(reader,run);
     windows.set(reader,current);
     let held = 0;
     const reserve = async (bytes: number) => {
-        if (!held && (reserved.get(reader)??0)+bytes>maxBytes+maxTitleBytes)
-            await waitForRelease(reader);
+        // Releasing a small window can wake several readers. Only reserve
+        // when the entire input fits and never restart the wait budget.
+        const until=Math.min(deadline,performance.now()+1250);
+        while(!held && (reserved.get(reader)??0)+bytes>maxBytes+maxTitleBytes){
+            const remaining=until-performance.now();
+            if(remaining<=0)break;
+            await waitForRelease(reader,remaining);
+        }
         const total = (reserved.get(reader) ?? 0) + bytes;
         if (total > maxBytes + maxTitleBytes) {
             countReport('peopleBytesRejected');
