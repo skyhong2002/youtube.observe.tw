@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {ReportTable} from '../components/ReportTable';
 import {stackOnPhones,textWidth,uniformColumns} from './report-table-layout';
-import {CAMP_COLORS,compareOnOneAxis,compareStyle,COMPARE_COLORS,COMPARE_MAX_ENCODED,COMPARE_MAX_SERIES,encodeOnOneAxis} from './series-compare';
+import {CAMP_COLORS,compareOnOneAxis,compareStyle,COMPARE_COLORS,COMPARE_MAX_ENCODED,COMPARE_MAX_SERIES} from './series-compare';
 import type {ReportColumn} from './report-contract';
 const groups:ReportColumn[]=[{key:'name',label:'群組'},{key:'basis',label:'分類依據'},{key:'items',label:'項目數',kind:'number'}];
 const groupRows=[['政治人物','內容詞彙群組',512],['台灣／中國立場與其他頻道分類','頻道分類群組',7],['名嘴','內容詞彙群組',18]].map(([name,basis,items])=>({name,basis,items}));
@@ -28,20 +28,23 @@ test('columns with one value on every row are named once above a wide table',()=
  assert.doesNotMatch(html,/<th[^>]*>有快取日數/);assert.match(html,/<th[^>]*>影片/);
  assert.doesNotMatch(renderToStaticMarkup(createElement(ReportTable,{columns,rows,label:'排行'})),/每列相同/,'opt-in only');
 });
-test('term comparison shares one axis only with a fixed colour slot for every term',()=>{
+test('a shared axis needs matching times, units and distinct legend names',()=>{
  assert.equal(COMPARE_COLORS.light.length,COMPARE_COLORS.dark.length);
- const s=(unit='次',n=7)=>({name:'x',unit,points:Array.from({length:n},()=>({time:'2026-10-01',value:1}))});
- assert.equal(compareOnOneAxis([s(),s()]),true);
- assert.equal(compareOnOneAxis([s()]),false);
- assert.equal(compareOnOneAxis([s(),s('部')]),false);
- assert.equal(compareOnOneAxis([s(),s('次',6)]),false);
- assert.equal(compareOnOneAxis(Array.from({length:COMPARE_MAX_SERIES+1},()=>s())),false,'never a cycled colour');
+ const line=(name:string,unit='次',time='2026-10-01')=>({name,unit,points:[{time,value:1}]});
+ assert.equal(compareOnOneAxis([line('a'),line('b')]),true);
+ assert.equal(compareOnOneAxis([line('a')]),false);
+ assert.equal(compareOnOneAxis([line('a'),line('a')]),false);
+ assert.equal(compareOnOneAxis([line('a'),line('b','部')]),false);
+ assert.equal(compareOnOneAxis([line('a'),line('b','次','2026-10-02')]),false);
+ assert.equal(compareOnOneAxis([line('a'),{...line('b'),points:[]}]),false);
+ const lines=Array.from({length:COMPARE_MAX_ENCODED+1},(_,i)=>line(String(i)));
+ for(const n of [12,14,24,32])assert.equal(compareOnOneAxis(lines.slice(0,n)),true);
+ assert.equal(compareOnOneAxis(lines),false);
 });
-test('daily live comparison keeps camp colours and encodes a second slot pass instead of new hues',()=>{
+test('daily live comparison keeps camp colours and distinguishes all 32 slots',()=>{
  assert.equal(compareStyle('泛紅',3,'light').color,CAMP_COLORS.泛紅!.light);
- assert.deepEqual(compareStyle('x',1,'dark'),{color:COMPARE_COLORS.dark[1],dashed:false,symbol:'circle'});
- assert.deepEqual(compareStyle('x',COMPARE_MAX_SERIES+1,'light'),{color:COMPARE_COLORS.light[1],dashed:true,symbol:'triangle'});
- const s=()=>({unit:'次',points:[1,2]});
- assert.equal(encodeOnOneAxis(Array.from({length:14},s)),true);
- assert.equal(encodeOnOneAxis(Array.from({length:COMPARE_MAX_ENCODED+1},s)),false);
+ assert.deepEqual(compareStyle('x',1,'dark'),{color:COMPARE_COLORS.dark[1],line:'solid',symbol:'circle'});
+ assert.deepEqual(compareStyle('x',COMPARE_MAX_SERIES+1,'light'),{color:COMPARE_COLORS.light[1],line:'dashed',symbol:'triangle'});
+ const styles=Array.from({length:32},(_,i)=>JSON.stringify(compareStyle('x',i,'light')));
+ assert.equal(new Set(styles).size,32);
 });

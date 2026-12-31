@@ -4,7 +4,7 @@ import type { TrendWindow } from '../../../shared/keyword-trends.js';
 export function trendAnalysis(store: TrendStore | undefined, w: TrendWindow, term: string, metric: string) {
     if (!store) return;
     const empty = { ...w, revision: 0, sources: [], unknownTerm: false };
-    if (Date.parse(w.to) - Date.parse(w.from) > 30 * 86400000 || w.from < '2005-01-01') return { analysis: empty };
+    if (Date.parse(w.to) - Date.parse(w.from) > (w.window===undefined?30:89) * 86400000 || w.from < '2005-01-01') return { analysis: empty };
     const { analysis, groups } = store.read(w, term, metric);
     if (!analysis.revision) return { analysis };
     const updatedAt = new Date(analysis.revision).toISOString();

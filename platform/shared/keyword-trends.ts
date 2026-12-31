@@ -1,5 +1,6 @@
 export interface TrendWindow {
   kind: 'video' | 'live';
+  window?: string;
   group: string;
   from: string;
   to: string;

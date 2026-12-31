@@ -199,7 +199,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         const {dates,scope}=other, points=data.series![0].points;
         return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums [overflow-wrap:anywhere]"}>
             <div>
-                <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有可比較的七日數值</h2>
+                <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有可比較的{data.trend?data.trend.window+" 日":"七日"}數值</h2>
                 <p className="mt-1 text-zinc-600 dark:text-zinc-300">
                     {scope?"所選分類":"目前範圍"}在這段日期沒有「{data.series![0].unit}」的每日快取，與選了哪些詞彙無關。缺值不代表零。
                 </p>
@@ -227,7 +227,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         const points=data.series![0].points;
         return <section className={ui.panel+" my-4 space-y-3 text-sm leading-relaxed tabular-nums"}>
             <div>
-                <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有七日趨勢值</h2>
+                <h2 className="text-base font-semibold">{points[0].time} 至 {points.at(-1)!.time} 沒有{data.trend?data.trend.window+" 日":"七日"}趨勢值</h2>
                 <p className="mt-1 text-zinc-600 dark:text-zinc-300">{data.rows.length>0 && data.rows.every(row=>row.observedDays===0)
                     ? `${points.length} 個時點都缺少每日紀錄。` : `${points.length} 個時點的所選度量都沒有可用值，其他欄位見下方明細。`}{!data.storedDates && "尚未核對其他期間，"}缺值不代表零。</p>
             </div>
@@ -238,7 +238,7 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
     if (/^\/groups\/[^/]+\/trends$/.test(path) && noTrend) {
         const other=await otherGroup(api,path,search,coverage,data);
         if (other) return <section className={ui.panel+" my-4 space-y-2 text-sm"}>
-            <h2 className="text-base font-semibold">所選期間沒有可比較的七日趨勢值</h2>
+            <h2 className="text-base font-semibold">所選期間沒有可比較的{data.trend?data.trend.window+" 日":"七日"}趨勢值</h2>
             <RangeLink item={other} label="群組趨勢"/>
             {!("evidence" in other && other.evidence) && <Elsewhere items={groupElsewhere}/>}
         </section>;

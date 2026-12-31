@@ -26,3 +26,14 @@ it('rejects malformed or excessive selectors and periods before any source read'
  let reads=0;const app=buildApp({reader:{rows:async()=>{reads++;return [];},close:async()=>{}}});
  try{for(const query of ['group=media&group=position','type=wrong','type=constructor','type=__proto__','days=91','all=maybe','today=3651','from=2038-02-30','from=2038-09-03&to=2038-09-02'])expect((await app.inject('/api/v1/keywords/term/live/trends?'+query)).statusCode,query).toBe(400);for(const query of ['view=media&view=position','type=wrong','days=121','all=maybe','today=366','from=2038-02-30'])expect((await app.inject('/api/v1/groups/known/live?'+query)).statusCode,query).toBe(400);expect((await app.inject('/api/v1/groups/tags_unknown/live')).statusCode).toBe(404);expect(reads).toBe(0);}finally{await app.close();}
 });
+
+it('returns every outlet in the reviewed media_all keyword comparison even when no cache has been published',async()=>{
+ const app=buildApp({reader:{rows:async()=>[],close:async()=>{}}});
+ try{
+  const response=await app.inject('/api/v1/keywords/term/live/trends?group=media_all&from=2026-12-31&to=2026-12-31');
+  expect(response.statusCode).toBe(200);
+  const {series}=response.json().data;
+  expect(series).toHaveLength(24);
+  expect(series.at(-1)).toMatchObject({name:'關鍵評論網／term',points:[{time:'2026-12-31',value:null}]});
+ }finally{await app.close();}
+});

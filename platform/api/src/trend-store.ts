@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { asciiCaseFold } from '../../shared/ascii-case.js';
 import type { TrendAnalysis, TrendProgress, TrendWindow } from '../../shared/keyword-trends.js';
 import { taipeiDate } from './reports/normalize.js';
+import { trendWindows } from '../../shared/trend-settings.js';
 import { groupDefinitions } from './reports/group-definitions.js';
 import { dateFilter } from './reports/query.js';
 
@@ -29,12 +30,16 @@ export function validWindow(w: TrendWindow) {
         dateFilter(w.to) &&
         w.from >= '2005-01-01' &&
         w.from <= w.to &&
-        w.to <= shiftDay(w.from, 30)
+        (w.window===undefined || trendWindows.some(n=>String(n)===w.window)) &&
+        w.to <= shiftDay(w.from, w.window===undefined?30:89)
     );
 }
 function buckets(w: TrendWindow) {
     const result: Bucket[] = [];
-    for (let day = w.to; day >= shiftDay(w.from, -6); day = shiftDay(day, -1))
+    const window = trendWindows.find(n => String(n) === (w.window ?? '7'));
+    if (!window) throw new RangeError('Invalid trend window');
+    const first = shiftDay(w.from, 1-window);
+    for (let day = w.to; day >= first; day = shiftDay(day, -1))
         result.push({ kind: w.kind, group: w.group, day });
     return result;
 }

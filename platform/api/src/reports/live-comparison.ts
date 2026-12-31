@@ -1,3 +1,4 @@
+import {rolling} from './rolling.js';
 import type {TrendStore} from '../trend-store.js';
 import {trendAnalysis} from './trend-analysis.js';
 import {sql} from 'drizzle-orm';
@@ -14,6 +15,7 @@ import {legacyTagSets} from '../legacy/group-config.js';
 type Kind='keyword'|'group';
 type Metric='tags_views'|'tags_video';
 type Group={name:string;filters:Query};
+const MAX_SOURCE_DAYS=120+29;
 const DAY_BYTES=1024*1024,TOTAL_BYTES=16*1024*1024;
 const shift=(date:string,days:number)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
 function scalar(value:unknown,label:string){if(value===undefined)return undefined;if(typeof value!=='string'||value.length>64)throw new BadQuery('Invalid '+label);return value;}
@@ -39,8 +41,8 @@ type Source={group:Group;metadata:Row[];eligible:Row[];rows:Row[];days:Map<strin
 async function readSources(reader:Reader,groups:Group[],metric:Metric,from:string,to:string){
  const column=sql.identifier(metric);
  const sources:Source[]=await mapLimited(groups,async group=>{
-  const metadata=await reader.rows(sql`SELECT pk,ctime,mtime,the_date,OCTET_LENGTH(${column}) AS payload_bytes FROM urt_show_live_tag_date WHERE pk IN(SELECT MAX(pk) FROM urt_show_live_tag_date WHERE ${cacheFilters(group.filters)} AND the_date BETWEEN ${from} AND ${to} GROUP BY the_date) ORDER BY the_date DESC,pk DESC LIMIT 127`);
-  if(metadata.length>126)throw new BadQuery('Live comparison exceeds source-day bound.');
+  const metadata=await reader.rows(sql`SELECT pk,ctime,mtime,the_date,OCTET_LENGTH(${column}) AS payload_bytes FROM urt_show_live_tag_date WHERE pk IN(SELECT MAX(pk) FROM urt_show_live_tag_date WHERE ${cacheFilters(group.filters)} AND the_date BETWEEN ${from} AND ${to} GROUP BY the_date) ORDER BY the_date DESC,pk DESC LIMIT ${MAX_SOURCE_DAYS+1}`);
+  if(metadata.length>MAX_SOURCE_DAYS)throw new BadQuery('Live comparison exceeds source-day bound.');
   const eligible=await publishedLiveTagCache(reader,metadata,group.filters);
   return {group,metadata,eligible,rows:[],days:new Map(),withheld:metadata.length-eligible.length,oversized:0,budget:0,changed:0,malformed:0};
  });
@@ -52,9 +54,9 @@ async function readSources(reader:Reader,groups:Group[],metric:Metric,from:strin
   const approved=source.eligible.filter(r=>selected.has(r));if(!approved.length)return;
   // Hash only byte-budget-approved rows. A checksum observation anchors each body read.
   const identity=approved.map(r=>sql`(pk=${r.pk} AND mtime <=> ${r.mtime} AND OCTET_LENGTH(${column})=${r.payload_bytes})`);
-  const hashes=await reader.rows(sql`SELECT pk,SHA2(CAST(${column} AS BINARY),256) AS payload_hash FROM urt_show_live_tag_date WHERE ${sql.join(identity,sql` OR `)} LIMIT 127`),byHash=new Map(hashes.map(r=>[Number(r.pk),r.payload_hash]));
+  const hashes=await reader.rows(sql`SELECT pk,SHA2(CAST(${column} AS BINARY),256) AS payload_hash FROM urt_show_live_tag_date WHERE ${sql.join(identity,sql` OR `)} LIMIT ${MAX_SOURCE_DAYS}`),byHash=new Map(hashes.map(r=>[Number(r.pk),r.payload_hash]));
   const predicates=approved.map(r=>sql`(pk=${r.pk} AND mtime <=> ${r.mtime} AND OCTET_LENGTH(${column})=${r.payload_bytes} AND SHA2(CAST(${column} AS BINARY),256)=${byHash.get(Number(r.pk))??null})`);
-  const bodies=await reader.rows(sql`SELECT pk,${column} AS payload FROM urt_show_live_tag_date WHERE ${sql.join(predicates,sql` OR `)} LIMIT 127`),byPk=new Map(bodies.map(r=>[Number(r.pk),r]));
+  const bodies=await reader.rows(sql`SELECT pk,${column} AS payload FROM urt_show_live_tag_date WHERE ${sql.join(predicates,sql` OR `)} LIMIT ${MAX_SOURCE_DAYS}`),byPk=new Map(bodies.map(r=>[Number(r.pk),r]));
   const second=await publishedLiveTagCache(reader,approved,source.group.filters),byPublishedPk=new Map(second.map(r=>[Number(r.pk),r]));
   for(const r of approved){const body=byPk.get(Number(r.pk)),current=byPublishedPk.get(Number(r.pk));
    if(!current){source.withheld++;continue;}
@@ -67,7 +69,7 @@ async function readSources(reader:Reader,groups:Group[],metric:Metric,from:strin
 export function registerLiveComparisons(register:Register,reader:Reader,clock:()=>Date,trends?:TrendStore){
  const report=async(kind:Kind,name:string,q:Query)=>{
   if(!name.trim()||name.length>240)throw new BadQuery('Invalid comparison term/group.');
-  const options=liveComparisonOptions(kind,q);liveComparisonPeriod(kind,q,clock);
+  const roll=rolling(q),options=liveComparisonOptions(kind,q);liveComparisonPeriod(kind,q,clock);
   let terms:string[],tagSetSource='literal-keyword';
   if(kind==='keyword')terms=[name.trim()];else{
    name=name.trim();const preset=name.startsWith('tags_')?name.replace(/[^A-Za-z0-9_]/g,''):null;
@@ -75,22 +77,24 @@ export function registerLiveComparisons(register:Register,reader:Reader,clock:()
    else{const records=await reader.rows(sql`SELECT MIN(tag) AS tag FROM tag_group WHERE group_name=${name} AND (del_flag IS NULL OR del_flag<'1') GROUP BY BINARY tag ORDER BY BINARY MIN(tag) LIMIT 201`);if(records.length>200)throw new BadQuery('Compare at most 200 stored terms.');terms=records.map(r=>text(r.tag)).filter(t=>t!==''&&t!=='0');tagSetSource='tag_group';}
   }
   terms=[...new Set(terms)];if(!terms.length)throw new NotFound();if(terms.length>200||terms.some(t=>t.length>240))throw new BadQuery('Compare 1–200 terms of at most 240 characters.');
-  const groups=options.definition.groups;if(groups.length>20)throw new BadQuery('Compare at most 20 categories.');
+  // The reviewed media_all preset compares 24 outlets for one keyword.
+  const groups=options.definition.groups, maxGroups=kind==='keyword'&&options.key==='media_all'?24:20;
+  if(groups.length>maxGroups)throw new BadQuery(`Compare at most ${maxGroups} categories.`);
   let latestDate:string|undefined;if(kind==='group'&&!dateFilter(q.from)&&!dateFilter(q.to)&&(q.today===undefined||q.today==='')){const dates=await mapLimited(groups,g=>reader.rows(sql`SELECT MAX(the_date) AS latest FROM urt_show_live_tag_date WHERE ${cacheFilters(g.filters)}`));latestDate=dates.map(r=>text(r[0]?.latest).slice(0,10)).filter(Boolean).sort().at(-1);}
   const period=liveComparisonPeriod(kind,q,clock,latestDate);if(terms.length*groups.length*period.dates.length>50000)throw new BadQuery('Narrow comparison to at most 50,000 category/term/day cells.');
-  const derived=kind==='keyword'?trendAnalysis(trends,{kind:'live',group:options.key,from:period.from,to:period.to},terms[0],options.metric):undefined;
+  const derived=kind==='keyword'?trendAnalysis(trends,{kind:'live',group:options.key,from:period.from,to:period.to,...(roll.explicit?{window:String(roll.size)}:{})},terms[0],options.metric):undefined;
   const sources:Source[]=derived?.sources?.map((s,i)=>({
     group:groups[i],metadata:[...s.days.keys()].map(the_date=>({the_date})),eligible:[],rows:[{mtime:derived.updatedAt}],
     days:s.days,withheld:0,oversized:0,budget:0,changed:0,malformed:0,
-  }))??await readSources(reader,groups,options.metric,shift(period.from,-6),period.to),rows:Record<string,string|number|null>[]=[],chart=new Map<string,{time:string;value:number|null}[]>();let unsafeTotals=0;
+  }))??await readSources(reader,groups,options.metric,roll.start(period.from),period.to),rows:Record<string,string|number|null>[]=[],chart=new Map<string,{time:string;value:number|null}[]>();let unsafeTotals=0;
   for(const [groupIndex,source]of sources.entries())for(const [termIndex,term]of terms.entries())for(const date of period.dates){
-   let sum=0,observed=0;for(let offset=0;offset<7;offset++){const values=source.days.get(shift(date,-offset));if(!values)continue;const value=values.has(term)?values.get(term):0;if(value===null||value===undefined)continue;observed++;sum+=value;}
-   const unsafe=!Number.isSafeInteger(sum);if(unsafe)unsafeTotals++;const value=observed&&!unsafe?sum:null;rows.push({group:source.group.name,term,date,value,observedDays:observed});const key=groupIndex+':'+termIndex,points=chart.get(key)??[];points.push({time:date,value});chart.set(key,points);
+   let sum=0,observed=0;for(const day of roll.dates(date)){const values=source.days.get(day);if(!values)continue;const value=values.has(term)?values.get(term):0;if(value===null||value===undefined)continue;observed++;sum+=value;}
+   const unsafe=!Number.isSafeInteger(sum);if(unsafe)unsafeTotals++;const value=unsafe?null:roll.value(sum,observed);rows.push({group:source.group.name,term,date,value,observedDays:observed});const key=groupIndex+':'+termIndex,points=chart.get(key)??[];points.push({time:date,value});chart.set(key,points);
   }
   const path=kind==='keyword'?`/keywords/${encodeURIComponent(name)}/live/trends`:`/groups/${encodeURIComponent(name)}/live`,selector=kind==='keyword'?'group':'view';
-  const params=(key:string)=>new URLSearchParams({[selector]:key,type:options.metric,from:period.from,to:period.to,...(options.includeAll?{all:'1'}:{})}).toString();
-  const result=table(`${name}：${options.definition.label}直播七日趨勢`,[{key:'group',label:'頻道群組'},{key:'term',label:'詞彙'},{key:'date',label:'日期',kind:'date'},{key:'value',label:'七日每日峰值總和',kind:'number'},{key:'observedDays',label:'有快取日數',kind:'number'}],rows,q,{updatedAt:latest(...sources.flatMap(s=>s.rows.flatMap(r=>[r.mtime,r.ctime]))),series:sources.flatMap((s,i)=>terms.slice(0,12).map((term,j)=>({name:`${s.group.name}／${term}`,unit:options.metric==='tags_video'?'部':'人次',points:chart.get(i+':'+j)??[]}))),filters:[{key:selector,label:'頻道分類',type:'select',value:options.key,options:Object.entries(options.definitions).map(([value,d])=>({value,label:d.label}))},{key:'type',label:'觀測度量',type:'select',value:options.metric,options:[{value:'tags_views',label:'每日每小時峰值加總'},{value:'tags_video',label:'直播影片數峰值加總'}]},{key:'from',label:'起日',type:'date',value:period.from},{key:'to',label:'迄日',type:'date',value:period.to}],navigation:Object.entries(options.definitions).map(([key,d])=>({label:d.label,active:key===options.key,href:path+'?'+params(key)})),notes:[...(derived?.notes??[cacheLineageNote,...cacheWindowNotes(sources.flatMap(s=>s.rows))]),'每日值為該詞每小時觀測峰值；七日值累加當日與前六日。這不是同時在線人數、不重複觀眾或累計觀看。分類可重疊，彼此不相加。','完整有效的空快取或缺少該詞才記為 0；快取、詞彙時段資料缺漏或未發布時保留空值與涵蓋日數。圖表只顯示前 12 詞。','資料量過大、讀取中更新或格式不完整的日期暫不顯示；可縮短日期範圍後再查詢。',...(kind==='group'?['頻道分類沿用已知的預設設定；舊站的自訂分類設定尚未取得，因此可能與當時顯示的分類不同。']:[]),...(options.allExpansion==='unavailable'?['尚未取得此群組「包含全部」的額外分類設定；目前僅顯示已知分類，未推定額外組合。']:[])]});
-  return {...result,analysis:derived?.analysis,period,evidenceCoverage:{metric:options.metric,requestedGroup:options.requested,group:options.key,definitionSource:kind==='keyword'?'LegacyLiveGroupDefinitions':'LegacyKeywordGroupDefinitions embedded fallback',fileDefinitions:kind==='group'?'unavailable':'not-applicable',tagSetSource,includeAllRequested:options.includeAll,allExpansion:options.allExpansion,requestedDates:period.dates.length,sourceFrom:shift(period.from,-6),sourceTo:period.to,unsafeTotals,groups:sources.map(s=>({name:s.group.name,selectedDays:s.metadata.length,observedDays:s.days.size,withheldDays:s.withheld,oversizedDays:s.oversized,budgetExceededDays:s.budget,changedDays:s.changed,malformedDays:s.malformed}))}};
+  const params=(key:string)=>new URLSearchParams({...roll.params,[selector]:key,type:options.metric,from:period.from,to:period.to,...(options.includeAll?{all:'1'}:{})}).toString();
+  const result=table(`${name}：${options.definition.label}直播${roll.explicit?roll.label:'七日'}趨勢`,[{key:'group',label:'頻道群組'},{key:'term',label:'詞彙'},{key:'date',label:'日期',kind:'date'},{key:'value',label:roll.explicit?'每日峰值 · '+roll.label:'七日每日峰值總和',kind:'number'},{key:'observedDays',label:'有快取日數',kind:'number'}],rows,q,{updatedAt:latest(...sources.flatMap(s=>s.rows.flatMap(r=>[r.mtime,r.ctime]))),series:sources.flatMap((s,i)=>terms.slice(0,12).map((term,j)=>({name:`${s.group.name}／${term}`,unit:options.metric==='tags_video'?'部':'人次',points:chart.get(i+':'+j)??[]}))),filters:[{key:selector,label:'頻道分類',type:'select',value:options.key,options:Object.entries(options.definitions).map(([value,d])=>({value,label:d.label}))},{key:'type',label:'觀測度量',type:'select',value:options.metric,options:[{value:'tags_views',label:'每日每小時峰值加總'},{value:'tags_video',label:'直播影片數峰值加總'}]},{key:'from',label:'起日',type:'date',value:period.from},{key:'to',label:'迄日',type:'date',value:period.to}],navigation:Object.entries(options.definitions).map(([key,d])=>({label:d.label,active:key===options.key,href:path+'?'+params(key)})),notes:[...(derived?.notes??[cacheLineageNote,...cacheWindowNotes(sources.flatMap(s=>s.rows))]),roll.note,'每日值為該詞每小時觀測峰值。這不是同時在線人數、不重複觀眾或累計觀看。分類可重疊，彼此不相加。','完整有效的空快取或缺少該詞才記為 0；快取、詞彙時段資料缺漏或未發布時保留空值與涵蓋日數。圖表只顯示前 12 詞。','資料量過大、讀取中更新或格式不完整的日期暫不顯示；可縮短日期範圍後再查詢。',...(kind==='group'?['頻道分類沿用已知的預設設定；舊站的自訂分類設定尚未取得，因此可能與當時顯示的分類不同。']:[]),...(options.allExpansion==='unavailable'?['尚未取得此群組「包含全部」的額外分類設定；目前僅顯示已知分類，未推定額外組合。']:[])]});
+  return {...result,trend:roll.settings,analysis:derived?.analysis,period,evidenceCoverage:{metric:options.metric,requestedGroup:options.requested,group:options.key,definitionSource:kind==='keyword'?'LegacyLiveGroupDefinitions':'LegacyKeywordGroupDefinitions embedded fallback',fileDefinitions:kind==='group'?'unavailable':'not-applicable',tagSetSource,includeAllRequested:options.includeAll,allExpansion:options.allExpansion,requestedDates:period.dates.length,sourceFrom:roll.start(period.from),sourceTo:period.to,unsafeTotals,groups:sources.map(s=>({name:s.group.name,selectedDays:s.metadata.length,observedDays:s.days.size,withheldDays:s.withheld,oversizedDays:s.oversized,budgetExceededDays:s.budget,changedDays:s.changed,malformedDays:s.malformed}))}};
  };
  register('/keywords/:keyword/live/trends',(p,q)=>report('keyword',p.keyword,q));
  register('/groups/:name/live',(p,q)=>report('group',p.name,q));

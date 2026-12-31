@@ -942,3 +942,67 @@ test("live periods preserves the applied range and its day count",async t=>{
     const summary=(await render('/live/periods')).match(/<summary[^>]*>.*?修改條件.*?<\/summary>/s)?.[0]??'';
     assert.match(summary,/已套用.*2026-10-09.*2026-10-11.*共 3 日/s);
 });
+
+test('all comparable reports default to one shared plot and keep missing groups and incompatible axes separate',async t=>{
+    const points=Array.from({length:11},(_,i)=>({time:'2026-12-'+(i+10),value:i}));
+    const lines=['泛藍','泛白','泛綠','泛紅'].map(name=>({name,unit:'人次',points}));
+    const keyword=lines.map(s=>({...s,name:s.name+'／跨年'}));
+    const paths=['keywords/word/groups/trends','keywords/word/live/trends','groups/position/trends','groups/word/live','live/groups/position/hours','live/trends/daily','tags/compare'];
+    responses(t,{
+        ...Object.fromEntries(paths.map(path=>[path,{...report,series:path.startsWith('keywords/')||path.endsWith('/live')?keyword:lines}])),
+        'groups/mixed/trends':{...report,series:[...lines,{name:'缺日群組',unit:'人次',points:[{time:'2026-12-10',value:null}]}]},
+        'live/videos/fixture/trend':{...report,series:[lines[0],{...lines[1],points:points.map(p=>({...p,time:p.time+'T00:00:00Z'}))}]},
+    });
+    for(const path of paths){
+        const html=await render('/'+path);
+        assert.equal(html.match(/role="img"/g)?.length,1,path);
+        assert.doesNotMatch(html,/>分圖</,path);
+        assert.match(html,/>數值<.*>比例<.*最近 7 點.*泛藍、泛白、泛綠、泛紅/s,path);
+    }
+    assert.match(await render('/groups/mixed/trends'),/泛藍、泛白、泛綠、泛紅.*另有 1 組.*缺日群組/s);
+    const video=await render('/live/videos/fixture/trend');
+    assert.equal(video.match(/role="img"/g)?.length,2);
+    assert.doesNotMatch(video,/圖表顯示方式/);
+});
+
+test('trend reports show the same controls and use actual inclusive dates with dynamic window copy',async t=>{
+    const points=Array.from({length:7},(_,i)=>({time:new Date(Date.UTC(2026,11,26+i)).toISOString().slice(0,10),value:i}));
+    const lines=['泛藍','泛白','泛綠','泛紅'].map(name=>({name:name+'／跨年',unit:'人次',points}));
+    const paths=['keywords/word/groups/trends','keywords/word/live/trends','groups/position/trends','groups/word/live','live/trends/daily','tags/compare','tags/trends','channels/1/trends'];
+    const trend={window:14,aggregation:'avg'};
+    responses(t,Object.fromEntries(paths.map(path=>[path,{...report,trend,series:lines}])));
+    for(const path of paths){
+        const html=renderToStaticMarkup(await ExpandedReport({...props('/'+path),search:{window:'14',aggregation:'avg',offset:'50',analysis:'stale',type:'tags_views'}}));
+        const form=html.match(/<form[^>]*aria-label="趨勢設定"[^>]*>.*?<\/form>/s)?.[0]??'';
+        assert.match(form,/查詢期間.*7 天.*14 天.*30 天.*90 天.*自訂日期/s,path);
+        assert.match(form,/移動窗口.*1 天（原始值）.*3 天.*7 天.*14 天.*30 天/s,path);
+        assert.match(form,/計算方式.*移動加總.*移動平均/s,path);
+        assert.match(form,/name="type" value="tags_views"/,path);
+        assert.doesNotMatch(form,/name="(?:analysis|offset)"/,path);
+        assert.match(form,/2026-12-26 至 2027-01-01/,path);
+        if(path==='groups/position/trends')assert.match(form,/name="from" value="2026-12-25"/);
+        if(path==='live/trends/daily')assert.match(form,/name="today" value="1"/);
+        assert.doesNotMatch(html,/選擇比較項目|每點回看含當日|按有值日數平均/,path);
+        assert.doesNotMatch(html,/每點回看 7 天|前 6 天的每日峰值/,path);
+    }
+});
+
+test('initial trend reads request the same calculation as reapplying the displayed defaults',async t=>{
+    const seen:URL[]=[];
+    t.mock.method(globalThis,'fetch',async(url:string)=>{
+        seen.push(new URL(url));
+        return Response.json({data:report,meta:{schemaVersion:1,timezone:'Asia/Taipei',coverage:{},warnings:[]}});
+    });
+    for(const [path,aggregation] of [['/tags/trends','sum'],['/tags/3/trends','sum'],['/live/trends/daily','avg'],['/channels/3/trends','avg']]){
+        const search=path.startsWith('/tags/')?{type:'average'}:{};
+        for(const query of [search,{...search,window:'7',aggregation},{...search,window:'3',aggregation:'avg'}]){
+            await ExpandedReport({...props(path),search:query});
+        }
+        const urls=seen.filter(u=>u.pathname.endsWith('/api/v1'+path));
+        assert.equal(urls.length,3);
+        assert.equal(urls[0].search,urls[1].search);
+        assert.equal(urls[0].searchParams.get('aggregation'),aggregation);
+        assert.equal(urls[2].searchParams.get('window'),'3');
+        assert.equal(urls[2].searchParams.get('aggregation'),'avg');
+    }
+});

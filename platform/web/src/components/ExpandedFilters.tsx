@@ -1,3 +1,4 @@
+import {shiftTrendDate} from '../../../shared/trend-settings';
 import type {Search} from '@/lib/api';
 import type {ReportData} from '@/lib/report-contract';
 import {reportStyle as ui} from '@/lib/report-styles';
@@ -16,7 +17,7 @@ export function filterDates(text:string) {
     return text.split(/(\d{4}-\d{2}-\d{2})/).map((part,i)=>i%2?<span key={i} className="whitespace-nowrap">{part}</span>:part);
 }
 
-export function ExpandedFilters({path,search,filters,range}:{path:string;search:Search;filters:Fields;range?:{from?:unknown;to?:unknown}}) {
+export function ExpandedFilters({path,search,filters,range,sharedRange}:{sharedRange?:boolean;path:string;search:Search;filters:Fields;range?:{from?:unknown;to?:unknown}}) {
     const known = new Set(filters.map(f => f.key));
     const period = periodModel(path,filters,search);
     const fields = filters.filter(f => !period?.keys.includes(f.key));
@@ -34,7 +35,10 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
     const applied = fields.filter(f=>f.value && !(f.key==='today' && f.value==='0' && f.type==='number')).map(f=>{
         const selection=f.options?.find(option=>option.value===f.value)?.label || f.value;
         if ((channelTrend || liveTags || ((groupMetric || tagTrend) && !year)) && from && to) {
-            if (f.key==='from') return from+' 至 '+to;
+            if (f.key==='from') {
+                const first=groupMetric&&sharedRange&&from<to&&calendarDate(from)&&Number.isFinite(Date.parse(from))?shiftTrendDate(from,1):from;
+                return first+' 至 '+to;
+            }
             if (f.key==='to' || f.key==='all') return;
             if (f.key==='mode') return selection;
         }
@@ -75,7 +79,7 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
         if (dailyRanking && !to && search.today && search.today!=='0') applied.push('結束日往前 '+search.today+' 天');
     }
     const form = <ReportFilterForm path={path} alignEnd>
-        {Object.entries(search).filter(([key]) => !known.has(key) && key!=='offset' && !period?.keys.includes(key))
+        {Object.entries(search).filter(([key]) => !known.has(key) && key!=='offset' && (!sharedRange||key!=='analysis') && !period?.keys.includes(key))
             .flatMap(([key,value]) => [value].flat().map((v,i) => <input type="hidden" key={key+i} name={key} value={v}/>))}
         {period && <LivePeriodFields model={period}/>}
         {fields.map(filter=>taxonomy[filter.key] ? (
@@ -110,7 +114,7 @@ export function ExpandedFilters({path,search,filters,range}:{path:string;search:
             {form}
         </details>;
     }
-    return filters.length > 3 || period
+    return sharedRange || filters.length > 3 || period
         ? <details key={key} className={'group/applied mb-4 rounded-xl border border-zinc-300 px-3 text-sm dark:border-zinc-700'+(path==='/live/periods'?' w-fit max-w-full open:w-full':'')}>
             <AppliedConditions label={applied.length ? undefined : '篩選條件'}>{applied.length ? filterDates(applied.join(' · ')) : '展開調整查詢範圍'}</AppliedConditions>
             {form}

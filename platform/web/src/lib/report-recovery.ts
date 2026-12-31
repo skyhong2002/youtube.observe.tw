@@ -205,6 +205,7 @@ type RangeCheck = {note:string; evidence?:string; empty?:boolean; date?:string};
 function trendCheck(data:ReportData,from:string,to:string,days:number,expected:ReportData["series"],
     around?:{from:string;to:string}):RangeCheck {
     const series=data.series, range=period(from,to);
+    const span=data.trend?data.trend.window+' 日':'七日';
     const same=(s:NonNullable<ReportData["series"]>[number])=>expected?.some(e=>e.name===s.name && e.unit===s.unit);
     const points=series?.filter(same).flatMap(s=>s.points.flatMap(p=>
         day(p.time) && p.time>=from && p.time<=to && finite(p.value)
@@ -218,11 +219,11 @@ function trendCheck(data:ReportData,from:string,to:string,days:number,expected:R
         s.points.every((p,i)=>p.time===shift(from,i) && (p.value===null || finite(p.value))));
     if (latest) {
         const known=new Set(points.map(p=>p.date)).size;
-        return {note:`${complete?"已核對":"部分回傳"} ${range}，${known} 天有值，共 ${count(points.length)} 筆七日趨勢值。`,date:latest.date,
-            evidence:`${latest.date} 有七日趨勢值 · ${latest.name} ${count(latest.value)} ${latest.unit}`};
+        return {note:`${complete?"已核對":"部分回傳"} ${range}，${known} 天有值，共 ${count(points.length)} 筆${span}趨勢值。`,date:latest.date,
+            evidence:`${latest.date} 有${span}趨勢值 · ${latest.name} ${count(latest.value)} ${latest.unit}`};
     }
     if (complete && series) {
-        return {note:`已核對 ${range}，${series.length} 組 × ${days} 天，七日趨勢有值 0 筆。`,empty:true};
+        return {note:`已核對 ${range}，${series.length} 組 × ${days} 天，${span}趨勢有值 0 筆。`,empty:true};
     }
     const returned=series?.reduce((sum,s)=>sum+s.points.length,0)??0;
     return {note:`${range} 回傳 ${count(returned)} 筆，日期或序列不完整，無法確認整段是否有值。`};
