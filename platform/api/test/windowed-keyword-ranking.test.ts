@@ -60,10 +60,8 @@ it('ranked evidence retains only qualified exact aliases while raw evidence keep
  const service=reports(data,()=>now,undefined,client(['OPENAI'],['OpenAI']));
  function candidateQueries(){
   const candidates=queries.filter(q=>q.sql.includes('keyword_candidates'));
-  expect(candidates).toHaveLength(2);
-  expect(candidates.map(q=>q.sql)).toEqual(expect.arrayContaining([
-   expect.stringContaining('AS keyword_page'),expect.stringMatching(/^SELECT COUNT\(\*\) AS total/),
-  ]));
+  expect(candidates).toHaveLength(1);
+  expect(candidates[0]!.sql).toContain('COUNT(*) OVER() AS matched_total');
   return candidates;
  }
  await service.videos({keyword:'OPENAI',...windows.today,rankingPool:'early'});

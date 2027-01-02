@@ -3,7 +3,7 @@ import type {AuthRuntime} from '../auth/types.js';
 import {ReviewError,fail,parseCommand} from './domain.js';
 import {decideRankingDisplay,executeReview,parseRankingDisplay,previewReview,type ReviewRepository} from './repository.js';
 /** onRankingDisplayChanged: drop in-process ranking caches after a one-click decision. */
-export interface KeywordReviewOptions {auth?:AuthRuntime;env?:NodeJS.ProcessEnv;keywordReviewRepository?:ReviewRepository;clock?:()=>Date;onRankingDisplayChanged?:()=>void}
+export interface KeywordReviewOptions {trends?:import('../trend-store.js').TrendStore;auth?:AuthRuntime;env?:NodeJS.ProcessEnv;keywordReviewRepository?:ReviewRepository;clock?:()=>Date;onRankingDisplayChanged?:()=>void}
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Deliberately session-only: existing ops bearer authority never grants review access. */
@@ -58,7 +58,9 @@ export async function registerKeywordReviewOps(app:FastifyInstance,options:Keywo
    const command=parseCommand(req.body.command),db=await available();
    if(mode==='preview')return {mode,...await previewReview(db,command,actor,clock().toISOString())};
    if(!writable()||req.body.execute!==true)return fail('KEYWORD_REVIEW_WRITE_DISABLED',403);
-   return {mode,...await executeReview(db,command,actor,String(req.body.previewHash??''),clock().toISOString())};
+   const result=await executeReview(db,command,actor,String(req.body.previewHash??''),clock().toISOString());
+   if(!result.replayed&&result.review.context==='youtube-ranking-display'&&command.action==='approve')options.onRankingDisplayChanged?.();
+   return {mode,...result};
   });
  });
 }

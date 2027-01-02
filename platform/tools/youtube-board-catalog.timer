@@ -1,0 +1,8 @@
+[Unit]
+Description=Check for new shared YouTube vocabulary versions
+[Timer]
+OnBootSec=30
+OnUnitInactiveSec=30
+AccuracySec=2
+[Install]
+WantedBy=timers.target

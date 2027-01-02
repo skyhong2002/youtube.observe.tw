@@ -10,5 +10,5 @@ export async function registerOps(app: FastifyInstance, options: IngestionOpsOpt
   await registerDeployOps(app, options);
   await registerWorkflowOps(app, options);
   await registerEditorialOps(app, options);
-  await registerKeywordReviewOps(app,{...options,keywordReviewRepository:options.keywordReviewRepository??configuredKeywordReviewRepository(options.env??process.env)});
+  await registerKeywordReviewOps(app,{...options,keywordReviewRepository:options.keywordReviewRepository??configuredKeywordReviewRepository(options.env??process.env,options.trends)});
 }

@@ -1,0 +1,8 @@
+[Unit]
+Description=Register verified YouTube vocabulary metadata for editorial references
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/youtube-board-ts-worker/register-catalog.py --execute
+UMask=0077
+TimeoutStartSec=90

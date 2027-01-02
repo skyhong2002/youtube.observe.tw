@@ -1,3 +1,6 @@
+import {publicReads} from './reports/read-pressure.js';
+import {enablePeopleCache} from './reports/people-sources.js';
+import {reportAdmission} from './report-admission.js';
 import type {TrendStore} from './trend-store.js';
 import {createRankedPoolClient,type RankedPoolClient} from './reports/tag-ranked-pool.js';
 import {createTagIllustration} from './reports/tag-illustration.js';
@@ -87,10 +90,15 @@ declare module 'fastify' {
 export function buildApp(options: AppOptions = {}) {
     const fixture=(options.dataset??process.env.DATASET_KIND)==='fixture';
     const rankingPools=options.rankingPools===false?undefined:options.rankingPools??(fixture?undefined:createRankedPoolClient({clock:options.clock,serviceToken:process.env.TS_TAG_RELATIONS_AUTH_MODE==='service'?async()=>(await tagHttpOptions(process.env)).serviceToken:undefined,onEvent:event=>{writeSync(2,'TAG_RANKING_POOL_UPSTREAM '+JSON.stringify(event)+'\n');}}));
-    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
+    // Bursts of simultaneous page reads may exceed 24 acquisitions in a single tick.
+    // Keep the same six connections and three-second wait bound.
+    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
-        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},options.trends);
+        // Optional large coverage scans never consume a request or home refresh connection.
+        coverageReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,
+            {acquireMs:1500,statementMs:30000},{maxStatementMs:30000,connectionLimit:1}),
+        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},coverageReader,options.trends);
     const reportDataSourceFailure = dataSourceReporter();
     app.decorate('keywordRankingChanged',()=>service.invalidateKeywordRanking());
     if(options.publicApi!==false)registerPublicApiPolicy(app,{clock,...options.publicApi});
@@ -105,7 +113,10 @@ export function buildApp(options: AppOptions = {}) {
         catch{return reply.code(404).send();}
     });
     const keywordRelations=createKeywordRelationsReport({...options.tagRelations,clock:options.clock??options.tagRelations?.clock});
-    const sitemaps=registerSitemaps(app,reader,{staticLastModified:'2026-10-12T14:00:00.000Z',now:()=>+clock()});
+    // Sitemap preparation is sequential and must not compete for request pool slots.
+    const sitemapReader=options.reader ? undefined : createReader(options.databaseUrl ?? process.env.DATABASE_URL,
+        {acquireMs:3000,statementMs:5000},{connectionLimit:1});
+    const sitemaps=registerSitemaps(app,sitemapReader ?? reader,{staticLastModified:'2026-10-12T14:00:00.000Z',now:()=>+clock()});
     const sitemapWarmupMs=options.sitemapWarmupMs??30_000;let sitemapWarmupUntil=Infinity;
     if(options.sitemapWarmup)app.addHook('onReady',async()=>{sitemapWarmupUntil=performance.now()+sitemapWarmupMs;sitemaps.start();});
     if(options.homeWarmup)app.addHook('onReady',async()=>{service.home().catch(()=>{});});
@@ -127,14 +138,24 @@ export function buildApp(options: AppOptions = {}) {
         return reply.send(result.body);
     });
     registerMediaAssets(app);
+    const admit=reportAdmission();
+    const sharedReads=options.trends&&!options.reader?publicReads():undefined;
+    if(sharedReads) {
+        const stop=enablePeopleCache(reader);
+        app.addHook('onClose',async()=>stop());
+    }
     const registered: string[] = [];
     const register = (path: string, handler: (params: Record<string, string>, query: Query, channel?:ChannelIdentity) => Promise<unknown>) => {
         registered.push('/api/v1' + path);
         return app.get(`/api/v1${path}`, async (request, reply) => {
             const params=request.params as Record<string,string>;
-            const channel=channelHistoryPaths.has(path)?await readChannelIdentity(reader,positiveId(params.id)):undefined;
-            const data = await handler(params, request.query as Query,channel);
-            await enrichPublicMedia(reader, data);
+            const load=()=>admit(path,reply.raw,async()=>{
+                const channel=channelHistoryPaths.has(path)?await readChannelIdentity(reader,positiveId(params.id)):undefined;
+                const data=await handler(params,request.query as Query,channel);
+                await enrichPublicMedia(reader,data);
+                return {channel,data};
+            });
+            const {channel,data}=await (sharedReads?sharedReads(path,params,request.query as Query,reply.raw,load):load());
             const m = meta(data), record = object(data);
             if(path==='/keywords/:keyword/relations'||path==='/keywords/:keyword/illustration'||path==='/keywords/illustrations'){
                 m.source='tag.observe.tw';m.updatedAt=null;
@@ -151,6 +172,7 @@ export function buildApp(options: AppOptions = {}) {
                 m.updatedAt=null;
                 if((record.streams as {record?:unknown}[]).some(s=>s.record===undefined)){markPublicV1Partial(reply);m.warnings.push('本站收錄資料暫時無法取得，未核對不代表未收錄。');}
             }
+            if(record.totalStatus==='unavailable')markPublicV1Partial(reply);
             if(m.coverage.coverageStatus==='unavailable'){markPublicV1Partial(reply);m.warnings.push('比對涵蓋統計暫時無法取得；影片仍依有效比對證據顯示，未取得的統計不代表零。');}
             if(m.coverage.coverageStatus==='not-calculated')m.warnings.push(record.totalStatus==='not-computed'
                 ? '全歷史查詢未計算符合總數與全站比對涵蓋統計。請依 hasNext 判斷是否還有下一頁。'
@@ -282,7 +304,7 @@ export function buildApp(options: AppOptions = {}) {
             process.stderr.write(`youtube-board-api: internal request error${error instanceof DataQueryFailed ? ' [' + error.driverCode + ']' : ''}\n`);
         reply.code(code).header('Cache-Control', 'no-store').send(_request.url.startsWith('/api/v1/') ? { error: message, code: key } : { error: { code: key, message } });
     });
-    app.addHook('onClose', async () => {await keywordStore?.close().catch(()=>{});await keywordReader?.close();await reader.close();});
+    app.addHook('onClose', async () => {await keywordStore?.close().catch(()=>{});await keywordReader?.close();await coverageReader?.close();await sitemapReader?.close();await reader.close();});
     return app;
 }
 /** Freshness is derived only from source timestamps carried by report rows. */

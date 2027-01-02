@@ -40,7 +40,7 @@ async function fixture(){
         const {sql}=dialect.sqlToQuery(q);
         queries.push(sql);
         const rows:Row[]=sql.includes('SELECT c.run_id')?[{run_id:'archive'}]:sql.includes('COUNT(*) AS total')?[{total:1}]:
-            sql.includes('LIMIT 20')?samples:[video];
+            sql.includes('LIMIT 20')?samples:[{...video,matched_total:1}];
         return rows as T[];
     },async close(){}};
     return {path,store,build,meta,reader,queries};
@@ -76,7 +76,7 @@ it('rechecks new, older and edited text on demand and keeps the last index on fa
 });
 it('lists and hydrates only verified keyword hits with the matching version',async()=>{
     const {reader,store,queries,meta}=await fixture();
-    const result=await reports(reader,()=>now,undefined,undefined,undefined,undefined,store)
+    const result=await reports(reader,()=>now,undefined,undefined,undefined,undefined,undefined,store)
         .videos({keyword:'古巴',from:'2026-12-27',to:'2027-01-02'});
     expect(result.evidenceCoverage).toMatchObject({vocabularyVersion:meta.version,indexedVideos:1});
     expect(result.rows[0].keywordEvidence?.map(hit=>hit.field)).toEqual(['title','description']);
@@ -93,4 +93,45 @@ it('keeps supplementary characters intact at both snippet boundaries',()=>{
         expect(hit.snippet).toEqual('a'.repeat(lead-1)+'古巴'+'b'.repeat(39));
         expect(hit.snippet.slice(start-hit.snippetStart,end-hit.snippetStart)).toEqual('古巴');
     }
+});
+
+import {computeRanking} from '../../runtime/video-ranking.js';
+import {rankingPoolWindows} from '../src/reports/tag-ranked-pool.js';
+import {vocabulary} from '../src/reports/vocabulary.js';
+import {catalogRecord} from '../../jobs/src/register-catalog.js';
+import {sourceTextFingerprint} from '../../shared/video-fingerprint.js';
+it('publishes one catalog, per-video index, ranking and review key set and rejects mixed versions',async()=>{
+    const {store,reader}=await fixture();
+    const labels={...active,checksum:'a'.repeat(64)};
+    const candidate=trendVocabulary(base,labels,pool,now),{snapshot}=candidate;
+    const record={id:snapshot.id,checksum:labels.checksum,active:labels.id,base:base.id,
+        publishedAt:snapshot.publishedAt,terms:snapshot.terms.map(t=>t.term)};
+    expect(catalogRecord(record).count).toBe(snapshot.terms.length);
+    expect(()=>catalogRecord({...record,terms:['古巴']})).toThrow();
+    const range=rankingPoolWindows(now);
+    const qualified=(window:typeof range.week)=>({provenance:{window},entries:[{tag:'古巴'}]}) as RankedPool;
+    const pools={today:qualified(range.today),week:qualified(range.week)};
+    const rows=['2027-01-02 11:00:00','2027-01-01 10:00:00','2026-12-26 11:00:00']
+        .map((publishedAt,i)=>({...video,publishedAt,viewCount:50,pk:100+i,videoId:'VideoTest0'+i}));
+    const db={query:async(q:string)=>[q.includes('UNION ALL')||q.includes('SET STATEMENT')?samples:
+        q.startsWith('SELECT pk,LEFT')?[rows[0]]:rows.map(r=>({...r,digest:sourceTextFingerprint(r.title,r.description)}))]} as unknown as Connection;
+    const path=store.videoPath(0);
+    await buildVideoIndex(path,db,snapshot,now,new AbortController().signal);
+    const windows=computeRanking(path,snapshot,pools,[]);
+    expect(windows.keywordToday.rows[0]).toMatchObject({term:'古巴',videoCount:1,titleVideos:1,descriptionOnlyVideos:0});
+    expect(windows.keywords.rows[0]).toMatchObject({videoCount:2,views:100,channelCount:1,representativeVideoId:'VideoTest00'});
+    expect(windows.keywordToday.rows[0]!.trend.filter(d=>d.heat)).toHaveLength(2);
+    const publication={slot:0,windows,revision:'one',pools,excluded:[]};
+    store.installVocabulary(labels,candidate,publication);
+    expect(store.reviewTerm(snapshot.id,termKey('古巴'))?.term).toBe('古巴');
+    expect(store.reviewTerm(base.id,termKey('古巴'))).toBeUndefined();
+    expect((await vocabulary(reader,{scope:'evidence',q:'古巴'},undefined,now,store)).version).toBe(snapshot.id);
+    expect(()=>store.installVocabulary(labels,current,publication)).toThrow();
+    expect(store.catalogVersion()).toBe(snapshot.id);
+    expect(computeRanking(path,snapshot,pools,[termKey('古巴')]).keywords.rows).toEqual([]);
+    expect(recentCandidates(store.videoPath(),'古巴')?.candidates).toHaveLength(3);
+    rows[0]!.title='更正';rows[0]!.description='';rows.pop();rows[1]!.viewCount=75;
+    await buildVideoIndex(store.videoPath(1),db,snapshot,now,new AbortController().signal,undefined,path);
+    expect(recentCandidates(store.videoPath(1),'古巴')?.candidates).toHaveLength(1);
+    expect(store.publishedRanking()?.keywords.rows[0]?.views).toBe(100);
 });

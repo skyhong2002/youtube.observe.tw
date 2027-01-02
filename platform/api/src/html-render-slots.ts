@@ -1,6 +1,5 @@
-/** Bounded buffering + a short FIFO wait. Excess traffic gets retryable backpressure,
- * not an unbounded collection of HTML documents in the gateway heap. */
-export class HtmlRenderSlots {
+/** Bounded FIFO permits. Each consumer has independent active, queue and wait limits. */
+export class BoundedSlots {
   private active=0;
   private readonly waiting=new Set<()=>void>();
   constructor(private readonly limit=4,private readonly queueLimit=16,private readonly waitMs=2000){}
@@ -23,3 +22,5 @@ export class HtmlRenderSlots {
     });
   }
 }
+
+export {BoundedSlots as HtmlRenderSlots};

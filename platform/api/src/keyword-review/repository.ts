@@ -1,5 +1,5 @@
 import type {Connection,RowDataPacket} from 'mysql2/promise';
-import {matchingRuleForSnapshot} from '../../../shared/youtube-match-policy.js';
+import {matchingRuleForSnapshot,MATCH_RULE} from '../../../shared/youtube-match-policy.js';
 import {createHash} from 'node:crypto';
 import {fail,hash,type Evidence,type Review,type Plan,type Command,planReview} from './domain.js';
 export interface SavedRequest {actor:string;inputHash:string;result:Result}
@@ -47,7 +47,7 @@ export async function decideRankingDisplay(repo:ReviewRepository,input:RankingDi
    if(current&&current.decision===input.decision){results.push({term,termKey,status:'unchanged',review:current});continue;}
    if(!current&&input.decision==='keep')return fail('NOTHING_TO_RESTORE',409);
    const lookup=async(version:string|null)=>version?tx.evidence({requestId:submitId,id,action:'submit',reason:input.reason,vocabularyVersion:version,termKey}):null;
-   const evidence=await lookup(serving)??(input.decision==='keep'?await lookup(current!.evidence.vocabularyVersion):null);
+   const evidence=await lookup(serving)??(input.decision==='keep'?current!.evidence:null);
    if(!evidence)return fail('TERM_NOT_IN_VOCABULARY',409);
    const submit:Command={requestId:submitId,id,action:'submit',reason:input.reason,vocabularyVersion:evidence.vocabularyVersion,termKey,ruleVersion:evidence.ruleVersion,context:'youtube-ranking-display',decision:input.decision};
    const submitted=planReview(submit,await tx.get(id),evidence,actor,at);await tx.save(submitted,hash(submit),at);
@@ -63,13 +63,23 @@ const json=<T>(value:unknown):T=>{if(typeof value!=='string'||Buffer.byteLength(
 const bounded=(v:unknown)=>{const s=JSON.stringify(v);if(Buffer.byteLength(s)>MAX_STATE_BYTES)return fail('REVIEW_EVIDENCE_TOO_LARGE',409);return s;};
 const sqlTime=(at:string)=>new Date(at).toISOString().slice(0,23).replace('T',' ');
 /** Inject a dedicated own-schema connection. No URL/env inference and no source grants. */
-export function mysqlReviewRepository(connect:()=>Promise<Connection>,expectedSchema:string):ReviewRepository {
+export function mysqlReviewRepository(connect:()=>Promise<Connection>,expectedSchema:string,trends?:import('../trend-store.js').TrendStore):ReviewRepository {
  if(!/^[a-z][a-z0-9_]{0,63}$/.test(expectedSchema)||['youtube_board','mysql','sys','information_schema','performance_schema'].includes(expectedSchema))return fail('REVIEW_STATE_SCHEMA_REQUIRED',503);
  const use=async<T>(fn:(db:Connection)=>Promise<T>)=>{const db=await connect();try{const [r]=await db.query<RowDataPacket[]>('SELECT DATABASE() AS name');if(r[0]?.name!==expectedSchema)return fail('REVIEW_STATE_SCHEMA_MISMATCH',503);return await fn(db);}finally{await db.end();}};
  const txOf=(db:Connection,locking=false):ReviewTransaction=>({
   async get(id){const[r]=await db.execute<RowDataPacket[]>('SELECT CASE WHEN OCTET_LENGTH(state_json)<=131072 THEN state_json ELSE NULL END AS state_json FROM ts_keyword_reviews WHERE id=?'+(locking?' FOR UPDATE':''),[id]);return r[0]?json<Review>(r[0].state_json):null;},
   async request(id){const[r]=await db.execute<RowDataPacket[]>('SELECT actor,input_sha256,CASE WHEN OCTET_LENGTH(result_json)<=131072 THEN result_json ELSE NULL END AS result_json FROM ts_keyword_review_requests WHERE request_id=?'+(locking?' FOR UPDATE':''),[id]);return r[0]?{actor:String(r[0].actor),inputHash:String(r[0].input_sha256),result:json<Result>(r[0].result_json)}:null;},
   async evidence(c){
+   const version=trends?.publication()?.version;
+   if(version){
+    if(c.vocabularyVersion!==version)return null;
+    const payload=trends!.reviewTerm(version,c.termKey!);
+    if(!payload||payload.key!==rankingTermKey(payload.term))return null;
+    const [registered]=await db.execute<RowDataPacket[]>("SELECT id FROM ts_vocabulary_runs WHERE id=? AND status='catalog'",[version]);
+    if(!registered.length)return fail('REVIEW_SOURCE_INVALID',503);
+    const evidence:Omit<Evidence,'sha256'>={vocabularyVersion:version,termKey:payload.key,rawTerm:payload.term,ruleVersion:MATCH_RULE,payload,source:SOURCE};
+    return {...evidence,sha256:hash(evidence)};
+   }
    const[r]=await db.execute<RowDataPacket[]>('SELECT CASE WHEN OCTET_LENGTH(snapshot)<=8388608 THEN snapshot ELSE NULL END AS snapshot FROM ts_vocabulary_runs WHERE id=? AND status=? LIMIT 1',[c.vocabularyVersion!,'published']);
    if(!r[0]||typeof r[0].snapshot!=='string')return null;
    const snapshot=JSON.parse(r[0].snapshot);if(snapshot.id!==c.vocabularyVersion||snapshot.source!=='https://tag.observe.tw')return fail('REVIEW_SOURCE_INVALID',503);const ruleVersion=matchingRuleForSnapshot(snapshot);
@@ -81,9 +91,13 @@ export function mysqlReviewRepository(connect:()=>Promise<Connection>,expectedSc
    const evidence={vocabularyVersion:c.vocabularyVersion!,termKey:c.termKey!,rawTerm:(payload as {term:string}).term,ruleVersion,payload,source:'https://tag.observe.tw' as const};
    return {...evidence,sha256:hash(evidence)};
   },
-  async serving(){const[r]=await db.execute<RowDataPacket[]>("SELECT c.run_id FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source=? LIMIT 1",[SOURCE]);return r[0]?String(r[0].run_id):null;},
+  async serving(){const version=trends?.publication()?.version;if(version)return version;const[r]=await db.execute<RowDataPacket[]>("SELECT c.run_id FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source=? LIMIT 1",[SOURCE]);return r[0]?String(r[0].run_id):null;},
   async effective(termKey){const[r]=await db.execute<RowDataPacket[]>("SELECT CASE WHEN OCTET_LENGTH(state_json)<=131072 THEN state_json ELSE NULL END AS state_json FROM ts_keyword_reviews WHERE term_key=? AND context='youtube-ranking-display' AND status='approved' ORDER BY updated_at DESC,created_at DESC,id DESC LIMIT 1"+(locking?' FOR UPDATE':''),[termKey]);return r[0]?json<Review>(r[0].state_json):null;},
-  async save(plan,inputHash,at){const r=plan.after,body=bounded(r),time=sqlTime(at);
+  async save(plan,inputHash,at){
+   const r=plan.after,body=bounded(r),time=sqlTime(at),version=trends?.publication()?.version;
+   if(version&&r.evidence.vocabularyVersion!==version&&plan.command.action!=='reject'&&
+     !(r.context==='youtube-ranking-display'&&r.decision==='keep'&&(await txOf(db,true).effective(r.evidence.termKey))?.decision==='exclude'))
+     return fail('REVIEW_SOURCE_CHANGED',409);
    if(plan.before){const[changed]=await db.execute<import('mysql2').ResultSetHeader>('UPDATE ts_keyword_reviews SET revision=?,status=?,state_json=?,updated_at=? WHERE id=? AND revision=?',[r.revision,r.status,body,time,r.id,plan.before.revision]);if(changed.affectedRows!==1)return fail('REVISION_CONFLICT',409);}
    else await db.execute('INSERT INTO ts_keyword_reviews(id,revision,status,vocabulary_version,term_key,rule_version,context,state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[r.id,r.revision,r.status,r.evidence.vocabularyVersion,r.evidence.termKey,r.evidence.ruleVersion,r.context,body,time,time]);
    const result:Result={review:r,requestId:plan.command.requestId,applied:false,applicationStatus:'not-applied',replayed:false};

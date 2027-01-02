@@ -1,3 +1,6 @@
+import type {KeywordWindows} from './reports/home-exploration.js';
+import type {Pools} from '../../runtime/video-ranking.js';
+export interface Publication {slot:number;revision:string;windows:KeywordWindows;pools:Pools;excluded:string[]}
 import type { ActiveLabels, trendVocabulary } from '../../runtime/trend-vocabulary.js';
 import { termKey, type VocabularySnapshot } from '../../jobs/src/vocabulary.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -62,6 +65,9 @@ export class TrendStore {
       CREATE TABLE IF NOT EXISTS catalog(id INTEGER PRIMARY KEY, metadata TEXT, provenance TEXT, active TEXT);
       CREATE TABLE IF NOT EXISTS labels(term TEXT PRIMARY KEY, folded TEXT, articles INTEGER, payload TEXT) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_articles ON labels(articles DESC,term);
+      CREATE TABLE IF NOT EXISTS publication(id INTEGER PRIMARY KEY,version TEXT,slot INTEGER,revision TEXT,windows TEXT,pools TEXT,excluded TEXT);
+      CREATE TABLE IF NOT EXISTS review_keys(term_key TEXT PRIMARY KEY,term TEXT,alias TEXT) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS review_alias ON review_keys(alias);
       CREATE TABLE IF NOT EXISTS requests(actor TEXT, at INTEGER);
       CREATE TABLE IF NOT EXISTS worker(id INTEGER PRIMARY KEY, heartbeat INTEGER);`);
     }
@@ -125,21 +131,73 @@ export class TrendStore {
             return { version:metadata.id, publishedAt:metadata.publishedAt, trendSources:JSON.parse(String(row.provenance)), rows,total,limit,offset };
         }, false);
     }
-    installVocabulary(active: ActiveLabels, {snapshot,provenance}: ReturnType<typeof trendVocabulary>) {
+    currentCandidate(){
+        return this.transaction(()=>{
+            const row=this.db.prepare('SELECT metadata,provenance,active FROM catalog WHERE id=1').get();
+            if(!row)return;
+            const terms=this.db.prepare('SELECT payload FROM labels').all().map(r=>JSON.parse(String(r.payload)));
+            const snapshot:VocabularySnapshot={...JSON.parse(String(row.metadata)),terms};
+            return {active:JSON.parse(String(row.active)) as ActiveLabels,candidate:{snapshot,provenance:JSON.parse(String(row.provenance))}};
+        },false);
+    }
+    publication(){
+        const row=this.db.prepare('SELECT version,slot,revision FROM publication WHERE id=1').get();
+        return row?{version:String(row.version),slot:Number(row.slot),revision:String(row.revision)}:undefined;
+    }
+    videoPath(slot=this.publication()?.slot){
+        return slot===undefined?this.path:this.path+'.slot'+slot;
+    }
+    publishedRanking():KeywordWindows|undefined {
+        const row=this.db.prepare('SELECT windows FROM publication WHERE id=1').get();
+        return row?JSON.parse(String(row.windows)):undefined;
+    }
+    private inputs?:{revision:string;pools:Pools;excluded:string[]};
+    rankingInputs():Pick<Publication,'pools'|'excluded'>|undefined {
+        const current=this.publication();
+        if(!current)return;
+        if(this.inputs?.revision===current.revision)return this.inputs;
+        const row=this.db.prepare('SELECT revision,pools,excluded FROM publication WHERE id=1').get()!;
+        this.inputs={revision:String(row.revision),pools:JSON.parse(String(row.pools)),excluded:JSON.parse(String(row.excluded))};
+        return this.inputs;
+    }
+    reviewTerm(version:string,key:string){
+        const r=this.db.prepare(`SELECT l.payload FROM review_keys k JOIN labels l ON l.term=k.term
+            JOIN publication p ON p.id=1 WHERE p.version=? AND k.term_key=?`).get(version,key);
+        return r?JSON.parse(String(r.payload)) as VocabularySnapshot['terms'][number]:undefined;
+    }
+    aliases(keyword:string){
+        return this.db.prepare('SELECT term_key,term FROM review_keys WHERE alias=?').all(asciiCaseFold(keyword))
+            .map(r=>({key:String(r.term_key),term:String(r.term)}));
+    }
+    installVocabulary(active: ActiveLabels, {snapshot,provenance}: ReturnType<typeof trendVocabulary>,publication?:Publication) {
         return this.transaction(() => {
             const old = this.db.prepare('SELECT metadata,provenance FROM catalog WHERE id=1').get();
             if (old && JSON.parse(String(old.provenance)).generatedAt > active.generatedAt)
                 throw Error('Refusing stale active vocabulary');
-            if (old && JSON.parse(String(old.metadata)).id === snapshot.id) return false;
-            const { terms, ...metadata } = snapshot;
-            this.db.prepare('INSERT OR REPLACE INTO catalog VALUES(1,?,?,?)')
-                .run(JSON.stringify(metadata), JSON.stringify(provenance), JSON.stringify(active));
-            this.db.exec('DELETE FROM labels');
-            const add = this.db.prepare('INSERT INTO labels VALUES(?,?,?,?)');
-            for (const t of terms) add.run(t.term,t.term.toLowerCase(),t.articleCount,JSON.stringify(t));
-            // Leave published data readable until each replacement commits.
-            this.db.exec("UPDATE days SET expires=0 WHERE published>0");
-            return true;
+            const changed=!old||JSON.parse(String(old.metadata)).id!==snapshot.id;
+            if(!publication && this.publication())throw Error('Incomplete publication');
+            if (changed) {
+                const { terms, ...metadata } = snapshot;
+                this.db.prepare('INSERT OR REPLACE INTO catalog VALUES(1,?,?,?)')
+                    .run(JSON.stringify(metadata), JSON.stringify(provenance), JSON.stringify(active));
+                this.db.exec('DELETE FROM labels');
+                const add = this.db.prepare('INSERT INTO labels VALUES(?,?,?,?)');
+                for (const t of terms) add.run(t.term,t.term.toLowerCase(),t.articleCount,JSON.stringify(t));
+                this.db.exec("UPDATE days SET expires=0 WHERE published>0");
+            }
+            if(publication){
+                const {slot,revision,windows,pools,excluded}=publication;
+                if(![0,1].includes(slot)||[windows.keywordToday,windows.keywords].some(w=>w.version!==snapshot.id||w.status!=='synchronized'))
+                    throw Error('Inconsistent publication');
+                if(changed||!this.publication()){
+                    this.db.exec('DELETE FROM review_keys');
+                    const add=this.db.prepare('INSERT INTO review_keys VALUES(?,?,?)');
+                    for(const t of snapshot.terms)add.run(t.key,t.term,asciiCaseFold(t.term));
+                }
+                this.db.prepare('INSERT OR REPLACE INTO publication VALUES(1,?,?,?,?,?,?)')
+                    .run(snapshot.id,slot,revision,JSON.stringify(windows),JSON.stringify(pools),JSON.stringify(excluded));
+            }
+            return changed;
         });
     }
     // Feed a few automatic jobs at a time so a refresh cannot occupy the reader queue.

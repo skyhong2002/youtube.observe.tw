@@ -16,6 +16,13 @@ export async function vocabulary(reader: Reader, query: Query = {},poolClient?:R
     const annotate=async(raw:VocabularyData):Promise<VocabularyData>=>{
         // Administrator ranking decisions are read last, after the vocabulary page itself.
         const adminExcluded=await rankingDisplayExclusions(reader),data={...raw,rows:raw.rows.map(row=>({...row,displayExclusion:row.displayExclusion??(adminExcluded.has(row.key)?ADMIN_RANKING_EXCLUSION:null)}))};
+        const inputs=trends?.rankingInputs();
+        if(inputs&&raw.version===trends?.publication()?.version){
+            const eligibility=(term:string,w:'today'|'week')=>inputs.pools[w].entries.some(e=>e.tag===term)?null:'upstream-window-not-qualified' as const;
+            return {...data,rows:data.rows.map(row=>({...row,rankingEligibility:{
+                today:row.displayExclusion??eligibility(row.term,'today'),week:row.displayExclusion??eligibility(row.term,'week'),
+            }}))};
+        }
         if(!poolClient)return data;
         const windows=rankingPoolWindows(now),sets:Partial<Record<'today'|'week',Set<string>>>={};
         for(const period of ['today','week'] as const){try{sets[period]=new Set((await poolClient.load(windows[period])).entries.map(e=>e.tag));}catch{/* unavailable is explicit per window; raw rows remain intact */}}
@@ -23,7 +30,7 @@ export async function vocabulary(reader: Reader, query: Query = {},poolClient?:R
     };
     const { limit, offset } = page(query);
     search(query.q);
-    const catalog = query.scope === 'evidence' ? undefined : trends?.catalogPage(String(query.q??''),limit,offset);
+    const catalog = query.scope === 'evidence' && !trends?.publication() ? undefined : trends?.catalogPage(String(query.q??''),limit,offset);
     if (catalog) return annotate({
         ...catalog, source, attribution:'標籤來源：新文易數（tag.observe.tw）', window:null,
         coverage:'trend-vocabulary', upstreamSnapshotConsistent:false,
@@ -52,7 +59,7 @@ export async function videoTagEvidence(reader: Reader, videoId: string, trends?:
     const versionId=trends?.catalogVersion(), channelId=integer(v.u_id), pk=integer(v.pk);
     if(trends && versionId && channelId && pk && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
         const video={pk,videoId,channelId,title:text(v.title),description:text(v.description)};
-        const indexed=indexedVideo(trends.path,video,versionId);
+        const indexed=indexedVideo(trends.videoPath(),video,versionId);
         if(indexed) return indexed;
         // New uploads, edited videos and older publications need current matches
         // even before the next scheduled pass. A public read never creates work.

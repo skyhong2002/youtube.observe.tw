@@ -1,3 +1,5 @@
+import {countReport} from '../report-counters.js';
+import {readQueue} from '../report-admission.js';
 import {sql} from 'drizzle-orm';
 import {DataSourceUnavailable, type Reader, type Row} from '../db/client.js';
 import {channelEventHref} from '../../../shared/channel-event-link.js';
@@ -10,7 +12,7 @@ import {BadQuery, bounded, dateFilter, type Query} from './query.js';
 
 const maxSources = 3600, maxBytes = 48 * 1024 * 1024, maxVideos = 80_000;
 const maxTitleBytes = 16 * 1024 * 1024, maxPersonReferences = 1_000_000;
-type Reserve = (bytes:number) => void;
+type Reserve = (bytes:number) => Promise<void>;
 const maxEvents = 40_000, maxReferences = 120_000, maxNames = 150_000;
 const shift = (date: string, days: number) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0,10);
 export interface PeopleWindow {
@@ -36,7 +38,7 @@ async function resolveVideos(reader: Reader, ids: string[], reserve: Reserve) {
         const bytes = rows.reduce((total,row) => total + Buffer.byteLength(text(row.title)),0);
         titleBytes += bytes;
         checkBounds(rows.length > 2000 || titleBytes > maxTitleBytes);
-        reserve(bytes);
+        await reserve(bytes);
         for (const row of rows) {
             const id = text(row.videoId);
             videos.set(id, videos.has(id) ? null : {owner:Number(row.u_id),title:text(row.title)});
@@ -61,7 +63,7 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
         WHERE ${active} ORDER BY a.date_from DESC,a.pk DESC LIMIT ${maxSources+1}`);
     const bytes = metadata.reduce((n,r) => n + Number(r.bytes),0);
     checkBounds(metadata.length > maxSources || bytes > maxBytes);
-    reserve(bytes);
+    await reserve(bytes);
     const observed = new Set<string>(), channels = new Set<number>(), ids = new Set<string>();
     const events: PeopleEvent[] = [], tones = new Map<PeopleEvent, Row>();
     let updatedAt: string | null = null, sources = 0, invalid = 0, references = 0, names = 0, personReferences = 0;
@@ -139,25 +141,70 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
     }};
 }
 
-// Simultaneous ranking/person/compare requests share only the current load, never a stale
-// publication or a snapshot from another Reader. User-supplied names/search do not create keys.
+// Cache completed public source windows per reader. Never cache individual search
+// strings, raw AI payloads or partial computations. A successful load carries the
+// actual publication timestamps and is replaced as a whole on refresh.
+const completed=new WeakMap<Reader, Map<string,{value:PeopleWindow;expires:number;bytes:number}>>();
+export function enablePeopleCache(reader:Reader){
+    completed.set(reader,new Map());
+    let stopped=false;
+    const warm=async()=>{
+        for(const days of ['7','30']){
+            if(stopped)return;
+            if(!windows.get(reader)?.size)await peopleWindow(reader,{days}).catch(()=>{});
+        }
+    };
+    const first=setTimeout(warm,5000).unref(),timer=setInterval(warm,60000).unref();
+    return ()=>{stopped=true;clearTimeout(first);clearInterval(timer);completed.delete(reader);};
+}
+
 // Bound aggregate input across overlapping, unrelated windows. This budget counts database
 // payload bytes, not actual heap usage, and is released even if the next batch fails.
 const reserved = new WeakMap<Reader,number>();
+const queues = new WeakMap<Reader,ReturnType<typeof readQueue>>();
+const waitingForBytes = new WeakMap<Reader,Set<()=>void>>();
+// Only an initial reservation may wait. A batch already holding memory
+// cannot wait for another batch holding memory. Recheck after waking.
+function waitForRelease(reader:Reader,waitMs:number){
+    const waiting=waitingForBytes.get(reader)??new Set<()=>void>();
+    waitingForBytes.set(reader,waiting);
+    return new Promise<void>(resolve=>{
+        const done=()=>{clearTimeout(timer);waiting.delete(done);resolve();};
+        const timer=setTimeout(done,waitMs);
+        waiting.add(done);
+    });
+}
 const windows = new WeakMap<Reader,Map<string,Promise<PeopleWindow>>>();
 export async function peopleWindow(reader: Reader, q: Query, id?: number): Promise<PeopleWindow> {
     const days = bounded(q.days,7,1,90), to = dateFilter(q.date) ?? shift(taipeiDate(new Date()),-1);
     if (to < '1001-01-01') throw new BadQuery('Date is outside the supported window.');
     const key = [to,days,id ?? 'all'].join(':');
+    const cache=completed.get(reader),hit=cache?.get(key);
+    if(hit&&hit.expires>performance.now()){
+        countReport('peopleReused');
+        return hit.value;
+    }
     const current = windows.get(reader) ?? new Map<string,Promise<PeopleWindow>>();
     const existing = current.get(key);
     if (existing) return existing;
-    if (current.size >= 4) throw new DataSourceUnavailable(undefined,'pool-admission');
+    const run=queues.get(reader)??readQueue(4,8,1500,'peopleRejected');
+    queues.set(reader,run);
     windows.set(reader,current);
     let held = 0;
-    const reserve = (bytes: number) => {
+    const reserve = async (bytes: number) => {
+        // Releasing a small window can wake several readers. Only reserve
+        // when the entire input fits and never restart the wait budget.
+        const until=Math.min(deadline,performance.now()+1250);
+        while(!held && (reserved.get(reader)??0)+bytes>maxBytes+maxTitleBytes){
+            const remaining=until-performance.now();
+            if(remaining<=0)break;
+            await waitForRelease(reader,remaining);
+        }
         const total = (reserved.get(reader) ?? 0) + bytes;
-        if (total > maxBytes + maxTitleBytes) throw new DataSourceUnavailable(undefined,'pool-admission');
+        if (total > maxBytes + maxTitleBytes) {
+            countReport('peopleBytesRejected');
+            throw new DataSourceUnavailable(undefined,'pool-admission');
+        }
         reserved.set(reader,total);
         held += bytes;
     };
@@ -171,10 +218,38 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
         },
         close:async () => {}
     };
-    const load = readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id);
+    // Coalesce per window before admission. Queued windows hold no SQL
+    // connection or payload bytes, and count towards the same 10s deadline.
+    const load = run(async()=>{
+        try{return await readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id);}
+        finally{
+            if(held){
+                reserved.set(reader,(reserved.get(reader)??0)-held);
+                waitingForBytes.get(reader)?.forEach(wake=>wake());
+            }
+        }
+    });
     current.set(key,load);
-    try {return await load;} finally {
-        reserved.set(reader,(reserved.get(reader) ?? 0) - held);
+    try {
+        const value=await load;
+        if(cache){
+            countReport('peopleLoaded');
+            let bytes=0;
+            for(const event of value.events){
+                bytes+=JSON.stringify(event).length*2+512;
+                if(bytes>32*1024*1024)break;
+            }
+            if(bytes<=32*1024*1024) {
+                const now=performance.now();
+                cache.delete(key);
+                let total=bytes;
+                for(const [k,v] of cache)if(v.expires<=now)cache.delete(k);else total+=v.bytes;
+                for(const [k,v] of cache){if(total<=64*1024*1024&&cache.size<96)break;cache.delete(k);total-=v.bytes;}
+                cache.set(key,{value,bytes,expires:now+60000});
+            }
+        }
+        return value;
+    } finally {
         current.delete(key);
     }
 }

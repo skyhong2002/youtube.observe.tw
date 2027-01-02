@@ -17,7 +17,7 @@ await registerReaderAccounts(app,auth,{databaseUrl:databases.auth});
 await registerManage(app,auth,{stateUrl:databases.state,reportsUrl:databases.reports});
 await registerChannelAdmin(app,auth,{stateUrl:databases.state});
 await registerVideoRefresh(app,auth,process.env.TS_VIDEO_REFRESH_ENABLED==='true'&&auth.enabled&&databases.state&&databases.reports?mysqlVideoRefreshStore(databases.state,databases.reports):null);
-await registerOps(app,{auth,onRankingDisplayChanged:()=>app.keywordRankingChanged()});
+await registerOps(app,{auth,trends,onRankingDisplayChanged:()=>app.keywordRankingChanged()});
 await registerWebsub(app,{databaseUrl:databases.state});
 const port = Number(process.env.PORT ?? 4100);
 await app.listen({ host: process.env.HOST ?? '127.0.0.1', port });
