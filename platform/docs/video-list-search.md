@@ -77,3 +77,49 @@ and5–10ms for four concurrent default-page requests; taxonomy retained its exa
 377,535total and generic lists their670,997total. These clone measurements do not
 replace production acceptance. The recorded rare-term probe still reached the
 five-second deadline and correctly returned an availability error.
+
+## Production search index (2027-01-02)
+
+The Web search worker reads a derived index in `search-v1` next to
+`TS_TREND_DB`. Its initial build covered 13,092,307 rows in 200 files
+(13.66 GB). The index uses MariaDB Unicode character weights for characters
+and adjacent pairs. It stores candidate primary keys, channel IDs and
+publication times. Collisions can add candidates. MariaDB applies the actual
+escaped LIKE predicates, access scope, filters, ordering and pagination.
+The API includes inserts above the high-water mark and metadata changes since
+the cutoff. Keep setting Taipei `ctime` on every text republication.
+
+Run `node --import tsx runtime/search-build.ts` in the release image with
+`TS_TREND_REPORTS_FILE` pointing to the read-only report credential file
+and `SEARCH_DIR` pointing to the private destination. Preview is the default.
+Use `--execute` to build into an unpublished directory. The builder can resume
+its progress and refuses to overwrite a published manifest. One MariaDB
+advisory lock protects both builds and updates. Publish only a complete
+manifest and restart the Web reader after first installation.
+
+The worker starts a refresh 15 seconds after startup and schedules the next
+one 30 minutes after completion. It keeps a 15-minute overlap and compacts
+the open segment. At less than 12 GiB free it stops writing segments.
+Investigate `SEARCH_REFRESH_FAILED` or a stale manifest promptly. Existing
+pages still check the SQL tail, whose cost grows with lag. Check
+`SEARCH_READY` and `SEARCH_UPDATED`, disk space, actual search results,
+a rare absent term, ordering and a cursor continuation after deployment.
+
+When the index is unavailable or a term has over 300,000 candidates, the
+original bounded SQL plan can still reach its deadline. A failed query must
+remain distinguishable from a successful empty result.
+
+## Channel taxonomy and report capacity
+
+For a positive channel tag filter without text or a vocabulary keyword,
+metric-sorted pages can check the top 8,192 keys with the full predicate
+and PK tie-break. If the prefix cannot prove another hit, select the page
+from matching channels using the video owner index. The total always
+uses the full filter. An exclusion-only filter must retain videos with
+no channel count row, so it keeps the original outer join.
+
+Channel insights have their own admission queue. Public response caches
+reserve 16 MiB for people reports and 32 MiB for other lists and details.
+Distinct callers can wait on the same worker window without opening more
+SQL connections. Check `peopleWorkerRejected` separately from
+`peopleRejected` and `listingRejected` when diagnosing pressure.

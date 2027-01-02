@@ -78,3 +78,11 @@ it('batches fixed report counters and resets the next sample',async()=>{
         expect(lines.map(line=>JSON.parse(line).counts)).toEqual([{peopleRejected:2,coverageDeferred:1},{coverageAvailable:1}]);
     }finally{vi.useRealTimers();}
 });
+
+it('keeps channel insight waiters out of the main listing queue',async()=>{
+    const admit=reportAdmission(),gate=deferred<void>();
+    const response=()=>new EventEmitter() as ServerResponse;
+    const active=Array.from({length:16},()=>admit('/channels/:id/insights',response(),()=>gate.promise));
+    try{expect(await admit('/videos',response(),async()=>1)).toBe(1);}
+    finally{gate.resolve();await Promise.all(active);}
+});

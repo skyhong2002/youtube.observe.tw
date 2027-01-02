@@ -16,7 +16,7 @@ export function videoDetailReader(fallback:(id:string)=>Promise<VideoData>){
 }
 
 export function peopleReader(fallback:(input:PeopleRequest)=>ReturnType<typeof loadPeople>){
-    return reportReader<PeopleRequest,Awaited<ReturnType<typeof loadPeople>>>('PEOPLE',fallback,112,512);
+    return reportReader<PeopleRequest,Awaited<ReturnType<typeof loadPeople>>>('PEOPLE',fallback,192,512);
 }
 
 function reportReader<I,T>(kind:'VIDEO_DETAIL'|'PEOPLE',fallback:(input:I)=>Promise<T>,limit:number,heap:number){

@@ -72,6 +72,16 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
   const racing=buildApp({reader:{rows:async query=>{const q=dialect.sqlToQuery(query),rows=(await connection.execute('SET STATEMENT max_statement_time=5 FOR '+q.sql,q.params as any))[0] as any[];if(q.sql.includes('MIN(boundary.')&&!changed){changed=true;await connection.execute("UPDATE urt_video SET title='changed out of search',description='changed' WHERE u_id=?",[uid]);}return rows as any;},close:async()=>{await connection.end();}}});
   try{const response=await racing.inject('/api/v1/videos?'+new URLSearchParams({q:term,limit:'1'}));expect(response.statusCode,response.body).toBe(200);expect(response.json().data).toMatchObject({rows:[],total:null,totalStatus:'not-computed',hasNext:false});}finally{await racing.close();await db.execute('UPDATE urt_video SET title=?,description=? WHERE u_id=? AND title=?',[term,'plain description',uid,'changed out of search']);}
  });
+ it('uses a verified tag metric prefix or the exact channel-first fallback, including sparse and empty pages',async()=>{
+  for(const offset of [0,1000,1010]){
+   const data=await get({q:'',tagid:'999',column:'commentCount',limit:'10',offset:String(offset)});
+   const [expected]=await db.query<RowDataPacket[]>('SELECT v.videoId FROM urt_video v JOIN urt_count n ON v.u_id=n.u_id WHERE n.tags LIKE ? ORDER BY v.commentCount DESC,v.pk DESC LIMIT 11 OFFSET ?',['%[999]%',offset]);
+   expect(data.rows.map((r:any)=>r.id)).toEqual(expected.slice(0,10).map(r=>r.videoId));
+   expect(data.hasNext).toBe(expected.length>10);
+   expect(data.total).toBe(1010);
+  }
+  expect(await get({q:'',or:'999',not:'999',column:'likeCount'})).toMatchObject({rows:[],total:0,hasNext:false});
+ });
  it('retains exact nontext counts and limit+1 pagination across a NULL metric tail and all ties',async()=>{
   for(const column of ['publishedAt','viewCount','likeCount','commentCount'])for(const offset of [0,1000,100000]){const response=await app.inject('/api/v1/videos?'+new URLSearchParams({channelIds:String(uid),column,limit:'10',offset:String(offset)}));expect(response.statusCode,response.body).toBe(200);const data=response.json().data,[expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY `'+column+'` DESC,pk DESC LIMIT 11 OFFSET ?',[uid,offset]);expect(data).toMatchObject({total:1010,totalStatus:'exact',hasNext:expected.length>10});expect(data.rows.map((row:any)=>row.id)).toEqual(expected.slice(0,10).map(row=>row.videoId));}
  });

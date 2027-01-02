@@ -206,7 +206,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const positiveTags=idList(query.tagid).length>0||idList(query.or).length>0;
         const taggedScope=requestedScope==='taxonomy'||positiveTags||idList(query.not).length>0;
         const byChannel=sql`FROM urt_count n STRAIGHT_JOIN urt_video v ON v.u_id=n.u_id`;
-        const indexedTags=!keyword && positiveTags && column==='publishedAt' && !term && min===null;
+        const indexedTags=!keyword && positiveTags && !term;
         const plainHistory=!recent && !!keyword && !cursor && column==='publishedAt' && !term && !taggedScope &&
            channelId===null && !ids.length && !exactWindow && !from && !to &&
            hours===null && min===null && dayFrom===null;
@@ -295,6 +295,19 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     return {rows:rows.slice(0,limit),hasNext:true};
                 }
                 // Never infer a last page, empty result or total from a prefix.
+            }
+            // Sparse channel tags can walk the entire metric index looking
+            // for one more row. For a dense category a verified prefix is
+            // enough. Otherwise enumerate only videos of eligible channels.
+            // Keep ties deterministic and never infer a total from the prefix.
+            if(indexedTags&&column!=='publishedAt'&&offset+limit<=1000&&!lower&&!upper&&channelId===null&&!ids.length){
+                const rows=await reader.rows(sql`SELECT ${fields} FROM (
+                    SELECT v.pk FROM urt_video v ORDER BY ${order} LIMIT 8192
+                ) ranked STRAIGHT_JOIN urt_video v ON v.pk=ranked.pk
+                STRAIGHT_JOIN urt_count n ON n.u_id=v.u_id
+                WHERE ${filter} ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}`,
+                    {operation:'taxonomy-video-page'});
+                if(rows.length>limit)return {rows:rows.slice(0,limit),hasNext:true};
             }
             // Materialize only page keys, then hydrate within the same statement.
             // Count keyword matches before cursor filtering (as for the separate count).

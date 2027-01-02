@@ -16,3 +16,14 @@ it('coalesces identical public reads before admission, isolating filters, failur
     for(let i=0;i<2;i++){await run('古巴','next');await run('partial');}
     expect(calls).toBe(6);
 });
+
+it('preserves video cache admission during a burst of distinct people requests',async()=>{
+    const load=publicReads(),res=new EventEmitter() as ServerResponse;
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    const requests=Array.from({length:170},(_,i)=>load('/people/:name',{name:String(i)},{},res,async()=>{
+        await gate;return {channel:undefined,data:{i}};
+    }));
+    try{expect((await load('/videos',{}, {},res,async()=>({channel:undefined,data:1}))).data).toBe(1);}
+    finally{release();await Promise.all(requests);}
+});
