@@ -117,8 +117,8 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
             ) : progress === 'ready' ? (
                 <>
                     {analysis.unknownTerm
-                        ? '部分日期的詞彙表未收錄這個關鍵字，缺少的數值會留白。'
-                        : '已完成共用分析。缺少觀測的日期會留白。'}
+                        ? '部分或全部日期的詞彙表未收錄這個關鍵字，這些日期會留白。'
+                        : '已完成共用分析。0 表示有觀測但數值為零，空白表示缺少觀測。'}
                 </>
             ) : (
                 <>
@@ -127,7 +127,7 @@ export function TrendRequest({ analysis }: { analysis: TrendAnalysis }) {
                             ? '部分日期分析失敗，請於五分鐘後重試。'
                             : revision
                               ? '目前顯示上次分析。'
-                              : '目前顯示既有統計，資料可能不完整。'}
+                              : '這段期間尚未完成共用分析，目前僅顯示既有統計。'}
                         登入後可申請背景分析，每小時最多 3 次，完成後所有人都能查看。
                     </span>
                     {!loading &&

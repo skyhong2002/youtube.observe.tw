@@ -1,3 +1,4 @@
+import type { TrendStore } from '../trend-store.js';
 import {rankingPoolWindows,type RankedPoolClient} from './tag-ranked-pool.js';
 import {tagDisplayExclusion,matchingRuleForSnapshot} from '../../../shared/youtube-match-policy.js';
 import { sourceTextFingerprint } from '../../../shared/video-fingerprint.js';
@@ -9,7 +10,7 @@ import { page, NotFound, search, type Query } from './query.js';
 import { vocabularySourceQuality } from './vocabulary-quality.js';
 import {ADMIN_RANKING_EXCLUSION,rankingDisplayExclusions} from './keyword-overlay.js';
 const source = 'https://tag.observe.tw' as const;
-export async function vocabulary(reader: Reader, query: Query = {},poolClient?:RankedPoolClient,now=new Date()): Promise<VocabularyData> {
+export async function vocabulary(reader: Reader, query: Query = {},poolClient?:RankedPoolClient,now=new Date(), trends?:TrendStore): Promise<VocabularyData> {
     const annotate=async(raw:VocabularyData):Promise<VocabularyData>=>{
         // Administrator ranking decisions are read last, after the vocabulary page itself.
         const adminExcluded=await rankingDisplayExclusions(reader),data={...raw,rows:raw.rows.map(row=>({...row,displayExclusion:row.displayExclusion??(adminExcluded.has(row.key)?ADMIN_RANKING_EXCLUSION:null)}))};
@@ -20,6 +21,12 @@ export async function vocabulary(reader: Reader, query: Query = {},poolClient?:R
     };
     const { limit, offset } = page(query);
     search(query.q);
+    const catalog = query.scope === 'evidence' ? undefined : trends?.catalogPage(String(query.q??''),limit,offset);
+    if (catalog) return annotate({
+        ...catalog, source, attribution:'標籤來源：新文易數（tag.observe.tw）', window:null,
+        coverage:'trend-vocabulary', upstreamSnapshotConsistent:false,
+        rows:catalog.rows.map(t=>({...t,displayExclusion:tagDisplayExclusion(t.term)})),
+    });
     const row = (await reader.rows(sql `SELECT r.id,r.snapshot FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id WHERE c.source=${source} AND r.status='published' LIMIT 1`))[0];
     const snapshot = object(row?.snapshot), window = object(snapshot.window), sourceQuality = vocabularySourceQuality(snapshot.sourceQuality);
     if (snapshot.termsStoredSeparately === true && row) {

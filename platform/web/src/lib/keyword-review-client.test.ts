@@ -124,15 +124,15 @@ const vocabBody=(data:Record<string,unknown>={},meta:Record<string,unknown>={})=
 const oneRow=(over:Record<string,unknown>)=>vocabBody({rows:[vocabRowFixture(over)],total:1});
 
 test('vocabulary lookup URL is fixed: encoded trimmed q and limit=20 only',()=>{
- assert.equal(vocabularyLookupUrl('直播'),'/api/v1/vocabulary?q='+encodeURIComponent('直播')+'&limit=20');
- assert.equal(vocabularyLookupUrl('  a&limit=200#x?y=/  '),'/api/v1/vocabulary?q=a%26limit%3D200%23x%3Fy%3D%2F&limit=20');
+ assert.equal(vocabularyLookupUrl('直播'),'/api/v1/vocabulary?q='+encodeURIComponent('直播')+'&limit=20&scope=evidence');
+ assert.equal(vocabularyLookupUrl('  a&limit=200#x?y=/  '),'/api/v1/vocabulary?q=a%26limit%3D200%23x%3Fy%3D%2F&limit=20&scope=evidence');
  for(const bad of ['','   ','x'.repeat(101),'a\u0000b','a\nb'])assert.throws(()=>vocabularyLookupUrl(bad),{code:'VOCABULARY_QUERY_INVALID'},JSON.stringify(bad));
 });
 test('vocabulary lookup is a public GET with credentials omitted, no CSRF/Authorization, no-store and redirect:error',async()=>{
  const {calls,fetcher}=recorder(()=>Response.json(vocabBody()));
  const out=await lookupVocabulary(' 直播 ',{fetcher});
  assert.equal(calls.length,1);const c=calls[0]!;
- assert.equal(c.url,'/api/v1/vocabulary?q=%E7%9B%B4%E6%92%AD&limit=20');
+ assert.equal(c.url,'/api/v1/vocabulary?q=%E7%9B%B4%E6%92%AD&limit=20&scope=evidence');
  assert.equal(c.init?.method,'GET');assert.equal(c.init?.credentials,'omit');assert.equal(c.init?.cache,'no-store');assert.equal(c.init?.redirect,'error');assert.ok(c.init?.signal);assert.equal(c.init?.body,undefined);
  const h=new Headers(c.init?.headers);assert.equal(h.has('authorization'),false);assert.equal(h.has('x-csrf-token'),false);assert.equal(h.has('cookie'),false);
  assert.equal(out.status,'synchronized');

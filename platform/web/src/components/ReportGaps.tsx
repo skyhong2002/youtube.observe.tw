@@ -174,6 +174,13 @@ export async function reportGap(path:string, data:ReportData, search:Search, cov
         </section>;
     }
     const noTrend=data.series?.length && !data.series.some(s=>s.points.some(p=>Number.isFinite(p.value)));
+    if (noTrend && data.analysis?.unknownTerm) {
+        return <section className={ui.panel+" my-4 space-y-2 text-sm leading-relaxed"}>
+            <h2 className="text-base font-semibold">這段期間的詞彙表未完整收錄這個關鍵字</h2>
+            <p>未收錄或缺少觀測的日期無法計算，空白不代表數值為零。系統每小時檢查新詞彙。</p>
+            <Link className={ui.link} href="/vocabulary">查看目前的趨勢詞彙</Link>
+        </section>;
+    }
     if (liveTrend(path) && noTrend && data.series![0].points.length) {
         const names=trendSiblings[path.startsWith("/keywords/")?"keywords":"live"];
         const items=familyTabs(path,search,coverage).flatMap(tab=>

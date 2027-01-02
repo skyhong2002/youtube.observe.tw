@@ -30,7 +30,7 @@ import { metaNotes } from "./ReportMethod";
 /** Shared by /keywords (ranking) and /vocabulary (complete original pool). */
 export const keywordTabs = [
     { href: "/keywords", label: "熱門標籤排行" },
-    { href: "/vocabulary", label: "共同標籤詞彙（原始詞彙池）" },
+    { href: "/vocabulary", label: "共同標籤詞彙" },
     { href: "/tags", label: "頻道分類" },
 ];
 export async function VocabularyReport({
@@ -44,6 +44,7 @@ export async function VocabularyReport({
     if (!result.ok)
         return <Unavailable status={result.status} title="共同標籤詞彙" />;
     const { data, meta } = result.response;
+    const trends = data.coverage === "trend-vocabulary";
     return (
         <>
             <Heading
@@ -69,7 +70,7 @@ export async function VocabularyReport({
                     <Metric
                         label="同步範圍"
                         value={
-                            data.coverage === "all-current-indexed-article-tags"
+                            trends ? "趨勢分析用詞彙" : data.coverage === "all-current-indexed-article-tags"
                                 ? "目前已索引文章"
                                 : "未記錄"
                         }
@@ -80,6 +81,7 @@ export async function VocabularyReport({
                     value={dateTime(data.publishedAt)}
                 />
             </div>
+            {trends && <p className="my-3 text-sm">每小時檢查新文易數的活躍標籤和近七日新聞詞彙。影片比對證據沿用產生時的版本。</p>}
             <form action={path} className={ui.form}>
                 <label className={ui.label}>
                     搜尋詞彙
@@ -116,6 +118,7 @@ export async function VocabularyReport({
                                     </td>
                                     <td data-label="新聞文章數" className={table.num+" "+cards.cell+" "+cards.label+" max-sm:text-right!"}>
                                         {count(term.articleCount)}
+                                        {term.countSource && <small className="block">{({active:"已索引文章",news:"近七日新聞",evidence:"原比對期間"})[term.countSource]}</small>}
                                     </td>
                                     <td className={[table.cell,cards.cell,cards.wide].join(" ") + " whitespace-normal leading-5 [overflow-wrap:anywhere]" + (term.displayExclusion ? " text-amber-800 dark:text-amber-300" : " text-zinc-600 dark:text-zinc-400")}>
                                         <div data-label="排行顯示" className={"sm:w-64 "+cards.label}>
@@ -148,6 +151,7 @@ export async function VocabularyReport({
                                     </td>
                                     <td className={[table.cell,cards.cell,cards.wide].join(" ")}>
                                         <div className="flex items-center gap-3 max-sm:flex-wrap max-sm:gap-y-0 max-sm:border-t max-sm:border-(--line) max-sm:[&_a]:inline-flex max-sm:[&_a]:min-h-10 max-sm:[&_a]:items-center"><FollowButton kind="tag" target={term.term}/>
+                                            {trends && <Link className={ui.link} href={`/keywords/${encodeURIComponent(term.term)}/live/trends`}>直播趨勢 →</Link>}
                                             <Link
                                                 className={ui.link}
                                                 href={`/keywords/${encodeURIComponent(term.term)}/videos`}
@@ -189,8 +193,8 @@ export async function VocabularyReport({
             <PageMethod>
                 <VocabularyMethod />
                 <PageNotes notes={[
-                    "沿用新文易數持續維護的新聞標籤，作為跨平台探索的共同詞彙；這裡列出完整的原始詞彙池，包含不列入熱門標籤排行的詞，排除只影響排行顯示，詞彙與比對證據不會刪除。",
-                    data.coverage === "all-current-indexed-article-tags"
+                    trends ? "本表列出直播和影片群組趨勢的比對用詞。新聞文章數不會計入 YouTube 觀看數。" : "沿用新文易數持續維護的新聞標籤，作為跨平台探索的共同詞彙；這裡列出完整的原始詞彙池，包含不列入熱門標籤排行的詞，排除只影響排行顯示，詞彙與比對證據不會刪除。",
+                    trends ? "涵蓋上游活躍標籤、近七日符合跨媒體門檻的新聞詞彙，以及既有影片比對詞彙。各來源的文章數涵蓋期間不同。" : data.coverage === "all-current-indexed-article-tags"
                         ? "範圍：上游目前已索引文章的標籤，不代表全部可能詞彙或完整人工分類詞典。"
                         : `範圍：上游文章時間窗${data.window ? `（${dateTime(data.window.since)} 至 ${dateTime(data.window.until)}）` : ""}內已觀測到的標籤，不是新文易數全部歷史文章的完整標籤庫。`,
                     data.upstreamSnapshotConsistent ? "上游提供版本固定的快照。" : "上游讀取不保證同一時間的完整快照，同步期間的上游資料可能更新。",

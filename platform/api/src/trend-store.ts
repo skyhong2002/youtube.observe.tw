@@ -1,3 +1,5 @@
+import type { ActiveLabels, trendVocabulary } from '../../runtime/trend-vocabulary.js';
+import type { VocabularySnapshot } from '../../jobs/src/vocabulary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { asciiCaseFold } from '../../shared/ascii-case.js';
 import type { TrendAnalysis, TrendProgress, TrendWindow } from '../../shared/keyword-trends.js';
@@ -57,8 +59,83 @@ export class TrendStore {
         expires INTEGER DEFAULT 0, info TEXT);
       CREATE TABLE IF NOT EXISTS terms(id TEXT, term TEXT, payload TEXT, PRIMARY KEY(id,term)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS vocabulary(version TEXT, term TEXT, PRIMARY KEY(version,term)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS catalog(id INTEGER PRIMARY KEY, metadata TEXT, provenance TEXT, active TEXT);
+      CREATE TABLE IF NOT EXISTS labels(term TEXT PRIMARY KEY, folded TEXT, articles INTEGER, payload TEXT) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS by_articles ON labels(articles DESC,term);
       CREATE TABLE IF NOT EXISTS requests(actor TEXT, at INTEGER);
       CREATE TABLE IF NOT EXISTS worker(id INTEGER PRIMARY KEY, heartbeat INTEGER);`);
+    }
+    activeLabels(): ActiveLabels | undefined {
+        const row = this.db.prepare('SELECT active FROM catalog WHERE id=1').get();
+        if (row) return JSON.parse(String(row.active));
+    }
+    currentVocabulary(): VocabularySnapshot | undefined {
+        return this.transaction(() => {
+            const row = this.db.prepare('SELECT metadata FROM catalog WHERE id=1').get();
+            if (!row) return;
+            const terms = this.db.prepare('SELECT payload FROM labels').all().map(r => JSON.parse(String(r.payload)));
+            return { ...JSON.parse(String(row.metadata)), terms };
+        }, false);
+    }
+    catalogPage(q: string, limit: number, offset: number) {
+        return this.transaction(() => {
+            const row = this.db.prepare('SELECT metadata,provenance FROM catalog WHERE id=1').get();
+            if (!row) return;
+            const search = q.toLowerCase();
+            const total = Number(this.db.prepare('SELECT count(*) n FROM labels WHERE instr(folded,?)').get(search)?.n);
+            const rows = this.db.prepare('SELECT payload FROM labels WHERE instr(folded,?) ORDER BY articles DESC,term LIMIT ? OFFSET ?')
+                .all(search,limit,offset).map(r => JSON.parse(String(r.payload)));
+            const metadata = JSON.parse(String(row.metadata)) as VocabularySnapshot;
+            return { version:metadata.id, publishedAt:metadata.publishedAt, trendSources:JSON.parse(String(row.provenance)), rows,total,limit,offset };
+        }, false);
+    }
+    installVocabulary(active: ActiveLabels, {snapshot,provenance}: ReturnType<typeof trendVocabulary>) {
+        return this.transaction(() => {
+            const old = this.db.prepare('SELECT metadata,provenance FROM catalog WHERE id=1').get();
+            if (old && JSON.parse(String(old.provenance)).generatedAt > active.generatedAt)
+                throw Error('Refusing stale active vocabulary');
+            if (old && JSON.parse(String(old.metadata)).id === snapshot.id) return false;
+            const { terms, ...metadata } = snapshot;
+            this.db.prepare('INSERT OR REPLACE INTO catalog VALUES(1,?,?,?)')
+                .run(JSON.stringify(metadata), JSON.stringify(provenance), JSON.stringify(active));
+            this.db.exec('DELETE FROM labels');
+            const add = this.db.prepare('INSERT INTO labels VALUES(?,?,?,?)');
+            for (const t of terms) add.run(t.term,t.term.toLowerCase(),t.articleCount,JSON.stringify(t));
+            // Leave published data readable until each replacement commits.
+            this.db.exec("UPDATE days SET expires=0 WHERE published>0");
+            return true;
+        });
+    }
+    // Feed a few automatic jobs at a time so a refresh cannot occupy the reader queue.
+    warm(now: number, upgradeHistory = true) {
+        const today = taipeiDate(new Date(now));
+        return this.transaction(() => {
+            if (this.db.prepare("SELECT 1 FROM days WHERE state IN ('queued','running')").get()) return 0;
+            const read = this.db.prepare('SELECT state,expires,retry FROM days WHERE id=?');
+            const add = this.db.prepare(`INSERT INTO days(id,kind,category,day,state,queued) VALUES(?,?,?,?,'queued',?)
+                ON CONFLICT(id) DO UPDATE SET state='queued',queued=excluded.queued`);
+            let added = 0;
+            for (const kind of ['live','video'] as const) {
+                const groups = kind === 'live' ? Object.keys(groupDefinitions) : ['position','two_all'];
+                for (const group of groups) {
+                    const from = shiftDay(today,kind === 'live' ? -20 : -6);
+                    for (const b of buckets({kind,group,from,to:today})) {
+                        const id = bucketId(b), row = read.get(id);
+                        if (row && (Number(row.expires)>now || Number(row.retry)>now)) continue;
+                        add.run(id,kind,group,b.day,now);
+                        if (++added === 12) return added;
+                    }
+                }
+            }
+            // Upgrade previously requested history once, without keeping it alive forever.
+            if (!upgradeHistory) return added;
+            const old = this.db.prepare(`SELECT id FROM days WHERE published>0 AND retry<=?
+                AND json_extract(info,'$.source.coverage') <> 'trend-vocabulary'
+                ORDER BY day DESC LIMIT ?`).all(now,12-added);
+            const queue = this.db.prepare("UPDATE days SET state='queued',queued=? WHERE id=?");
+            for (const row of old) queue.run(now,row.id);
+            return added + old.length;
+        });
     }
     close() {
         this.db.close();
@@ -188,9 +265,8 @@ export class TrendStore {
                 this.db.prepare('DELETE FROM terms WHERE id=?').run(id);
                 this.db.prepare('DELETE FROM days WHERE id=?').run(id);
             }
-            if (old.length)
-                this.db.exec(
-                    "DELETE FROM vocabulary WHERE version NOT IN (SELECT DISTINCT json_extract(info,'$.source.version') FROM days WHERE info IS NOT NULL)",
+            this.db.exec(
+                    "DELETE FROM vocabulary WHERE version IN (SELECT DISTINCT version FROM vocabulary EXCEPT SELECT json_extract(info,'$.source.version') FROM days WHERE info IS NOT NULL)",
                 );
         });
     }

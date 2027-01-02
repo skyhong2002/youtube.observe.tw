@@ -272,7 +272,7 @@ export function vocabularyQuery(input:string):string|null{
 /** Fixed URL builder: only the query text varies; limit is always 20. */
 export function vocabularyLookupUrl(input:string):string{
  const q=vocabularyQuery(input);if(q===null)throw new KeywordReviewError('VOCABULARY_QUERY_INVALID');
- return VOCABULARY_ENDPOINT+'?q='+encodeURIComponent(q)+'&limit='+VOCABULARY_LIMIT;
+ return VOCABULARY_ENDPOINT+'?q='+encodeURIComponent(q)+'&limit='+VOCABULARY_LIMIT+'&scope=evidence';
 }
 const vocabMalformed=():never=>{throw new KeywordReviewError('VOCABULARY_MALFORMED');};
 function vocabRow(v:unknown):VocabularyChoice{

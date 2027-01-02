@@ -14,7 +14,7 @@ export interface ArticlePage { articles: SourceArticle[]; nextCursor: string | n
 export interface VocabularyTerm { key: string; term: string; articleCount: number; media: string[]; provenance: 'upstream-article-tag-origin-unspecified'; upstreamId?: string; upstream?: ExportTerm }
 export interface VocabularySnapshot {
   id: string; source: typeof SOURCE; window: Window | null; publishedAt: string;
-  coverage: 'observed-article-window' | 'all-current-indexed-article-tags'; upstreamSnapshotConsistent: boolean; becameCurrent?: boolean;
+  coverage: 'observed-article-window' | 'all-current-indexed-article-tags' | 'trend-vocabulary'; upstreamSnapshotConsistent: boolean; becameCurrent?: boolean;
   upstreamSnapshotId?: string; upstreamGeneratedAt?: string; upstreamChecksum?: string;
   termsStoredSeparately?: boolean; termCount?: number; upstreamManifest?: ExportManifest; localPayloadChecksum?: string;
   matchingRule?:'exact-text-v1'|'youtube-quality-v2';

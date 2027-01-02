@@ -352,6 +352,7 @@ export interface VideoData {
     livePeak: number | null;
 }
 export interface VocabularyTerm {
+    countSource?: 'active' | 'news' | 'evidence';
     displayExclusion?: string | null;
     rankingEligibility?:{today:string|null;week:string|null};
     key: string;
@@ -370,7 +371,7 @@ export interface VocabularyData extends Collection<VocabularyTerm> {
         until: string;
     } | null;
     publishedAt: string | null;
-    coverage: 'observed-article-window' | 'all-current-indexed-article-tags';
+    coverage: 'observed-article-window' | 'all-current-indexed-article-tags' | 'trend-vocabulary';
     upstreamSnapshotConsistent: boolean;
     sourceQuality?: VocabularySourceQuality;
 }

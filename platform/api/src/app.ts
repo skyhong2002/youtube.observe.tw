@@ -161,7 +161,7 @@ export function buildApp(options: AppOptions = {}) {
                 m.updatedAt = text(record.publishedAt) || null;
                 m.coverage = { scope: text(record.coverage), totalTerms: integer(record.total), upstreamSnapshotConsistent: record.upstreamSnapshotConsistent === true };
                 addVocabularyQualityNotice(m, record.sourceQuality);
-                m.warnings.push(record.coverage === 'all-current-indexed-article-tags' ? '上游目前已索引文章完整詞彙快照；來源未逐詞區分記者、編輯或規則補標。' : '觀測期間文章標籤；不代表上游完整詞典，來源未逐詞區分記者、編輯或規則補標。');
+                m.warnings.push(record.coverage === 'trend-vocabulary' ? '趨勢詞彙包含上游活躍標籤、近期新聞詞彙及既有影片比對詞彙。各來源的文章數統計期間不同。' : record.coverage === 'all-current-indexed-article-tags' ? '上游目前已索引文章完整詞彙快照；來源未逐詞區分記者、編輯或規則補標。' : '觀測期間文章標籤；不代表上游完整詞典，來源未逐詞區分記者、編輯或規則補標。');
             }
             if (path === '/home') {
                 const exploration=object(record.exploration);addVocabularyQualityNotice(m,object(exploration.keywords).sourceQuality);for(const key of ['categories','keywords'])if(object(exploration[key]).status==='unavailable')m.warnings.push(key==='categories'?'分類統計目前無法完整讀取。':'關鍵字統計目前無法完整讀取。');
@@ -235,9 +235,9 @@ export function buildApp(options: AppOptions = {}) {
         if (!Number.isSafeInteger(page) || page < 1 || page > 200) throw new BadQuery('Invalid page.');
         return service.topicRelated(positiveId(p.id), q.event, page);
     });
-    register('/vocabulary', (_p, q) => vocabulary(reader, q,rankingPools,clock()));
+    register('/vocabulary', (_p, q) => vocabulary(reader, q,rankingPools,clock(),options.trends));
     // Content keywords now originate from the maintained upstream vocabulary.
-    register('/keywords', (_p, q) => vocabulary(reader, q,rankingPools,clock()));
+    register('/keywords', (_p, q) => vocabulary(reader, q,rankingPools,clock(),options.trends));
     registerVideoAnalytics(register, reader);
     registerAuthors(register, reader);
     register('/people', (_p,q) => peopleReport(reader,q));

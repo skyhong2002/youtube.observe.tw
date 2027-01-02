@@ -1,3 +1,8 @@
+import { activeLabels, trendVocabulary } from '../../runtime/trend-vocabulary.js';
+import type { RankedPool } from '../src/reports/tag-ranked-pool.js';
+import { groupDefinitions } from '../src/reports/group-definitions.js';
+import { hash, type ExportManifest, type ExportActivePage } from '../../jobs/src/snapshot-client.js';
+
 import {mayorCandidateTerms} from '../../ingestion/src/mayor-candidates.js';
 import {CANDIDATE_LIST_VERSION} from '../../shared/city-definitions.js';
 import type {Reader} from '../src/db/client.js';
@@ -13,13 +18,13 @@ import { aggregateTrend } from '../../runtime/trend-builder.js';
 import type { VocabularySnapshot } from '../../jobs/src/vocabulary.js';
 
 const terms = ['殺警', '案件'];
-const snapshot = {
-    id: 'fixture',
+const snapshot: VocabularySnapshot = {
+    id: 'fixture', window:null, publishedAt:'2026-12-23T06:00:00Z', upstreamSnapshotConsistent:false,
     source: 'https://tag.observe.tw',
     coverage: 'observed-article-window',
     matchingRule: 'youtube-quality-v2',
-    terms: terms.map((term) => ({ term, key: term })),
-} as VocabularySnapshot;
+    terms: terms.map((term) => ({ term, key: term, articleCount:1, media:[], provenance:'upstream-article-tag-origin-unspecified' })),
+};
 const now = Date.parse('2026-12-23T06:00:00Z');
 const window = { kind: 'live' as const, group: 'media', from: '2026-12-13', to: '2026-12-23' };
 const live = aggregateTrend(
@@ -170,4 +175,53 @@ it('retains measured candidate zeros without treating other terms as observed in
         expect(await last(mayorCandidateTerms()[0])).toMatchObject({series_0_0:0,'series_0_0：日數':1});
         expect(await last('殺警')).toMatchObject({series_0_0:null,'series_0_0：日數':0});
     } finally {await app.close();}
+});
+
+it('checks active count and aggregate checksum before adding the news pool and preserving existing labels', async () => {
+    const entry = {label:'古巴', articleCount:35};
+    const active = { total:1,pages:['page'],sha256:hash(JSON.stringify(entry)+'\n') };
+    const manifest = {active,id:'active',generatedAt:new Date(now).toISOString()} as ExportManifest;
+    const source = {activePage:async()=>({entries:[entry]} as ExportActivePage)};
+    expect((await activeLabels(source,manifest)).labels).toEqual([['古巴',35]]);
+    active.sha256='invalid';
+    await expect(activeLabels(source,manifest)).rejects.toThrow('Incomplete');
+    active.total=0;
+    await expect(activeLabels(source,manifest)).rejects.toThrow('size');
+});
+
+it('refreshes all public live groups including the lookback, and invalidates old results only on vocabulary changes',async()=>{
+    const store = new TrendStore(':memory:');
+    const active = {id:'latest',generatedAt:new Date(now).toISOString(),checksum:'verified',labels:[['古巴',35] as [string,number]]};
+    const pool = {provenance:{snapshotId:'news'},entries:[{tag:'新詞',articleCount:15,media:{a:12,b:3}}]} as unknown as RankedPool;
+    const v = trendVocabulary(snapshot,active,pool,new Date(now));
+    expect(v.snapshot.terms.map(t=>t.term)).toEqual([...terms,'古巴','新詞']);
+    expect(store.installVocabulary(active,v)).toBe(true);
+    expect(store.activeLabels()).toEqual(active);
+    expect(store.currentVocabulary()?.id).toBe(v.snapshot.id);
+    expect(store.catalogPage('古巴',1,0)).toMatchObject({total:1,rows:[{term:'古巴',articleCount:35}]});
+    const app=buildApp({trends:store,dataset:'fixture',reader:{rows:async()=>[],close:async()=>{}}});
+    const url='/api/v1/vocabulary?q='+encodeURIComponent('古巴');
+    expect((await app.inject(url)).json().data).toMatchObject({coverage:'trend-vocabulary',total:1,version:v.snapshot.id});
+    expect((await app.inject(url+'&scope=evidence')).json().data.total).toBe(0);
+    const result = aggregateTrend('live',[new Set([1])],[{u_id:1,title:'古巴',videoId:'x',log_json:'{"10:00":14}'}] as RowDataPacket[],v.snapshot);
+    const labels=v.snapshot.terms.map(t=>t.term);
+    let batches=0;
+    while(store.warm(now)) {
+        expect(++batches).toBeLessThan(35);
+        for(let claim;(claim=store.claim(now));)store.publish(claim,result,labels,now);
+    }
+    const w={...window,group:'two_all',from:shiftDay(window.to,-6)};
+    for (const group of Object.keys(groupDefinitions)) {
+        expect(store.status({...w,group},now)).toMatchObject({state:'ready',total:13,completed:13});
+    }
+    expect(store.installVocabulary(active,v)).toBe(false);
+    expect(store.status(w,now).completed).toBe(13);
+    const older={...active,generatedAt:'2020-01-01T00:00:00.000Z'};
+    expect(()=>store.installVocabulary(older,trendVocabulary(snapshot,older,pool,new Date(now)))).toThrow('stale');
+    const augmented={...pool,entries:[...pool.entries,{...pool.entries[0],tag:'另一詞'}]};
+    expect(store.installVocabulary(active,trendVocabulary(snapshot,active,augmented,new Date(now)))).toBe(true);
+    expect(store.status(w,now).completed).toBe(0);
+    expect(store.read(w,'古巴','tags_views').groups[0].days.size).toBe(13);
+    await app.close();
+    store.close();
 });

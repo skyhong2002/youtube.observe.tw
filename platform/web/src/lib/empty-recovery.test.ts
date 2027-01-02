@@ -284,3 +284,15 @@ test("an empty trend is one card: its method and per-group zeros fold behind one
     known={"2026-10-11":3};
     assert.doesNotMatch(await page(keywordLive),/各組逐日數值與計算說明/);
 });
+
+test("a missing trend keyword explains vocabulary coverage without treating unrelated reports as evidence",async t=>{
+    const from="2026-10-01",to="2026-10-11";
+    const calls=serve(t,()=>({data:{...live(from,to),analysis:{
+        kind:"live",group:"position",from,to,revision:1,sources:[],unknownTerm:true,
+    }}}));
+    const html=await page(keywordLive,{group:"position",type:"tags_views"});
+    assert.match(html,/詞彙表未完整收錄這個關鍵字/);
+    assert.match(html,/空白不代表數值為零/);
+    assert.doesNotMatch(html,/已核對有資料/);
+    assert.equal(calls.length,1);
+});
