@@ -1,3 +1,4 @@
+import {videoDetailReader} from '../src/video-detail-reader.js';
 import {beforeAll,afterAll,describe,it,expect} from 'vitest';
 import mysql from 'mysql2/promise';
 import {assertTestDatabaseUrl} from '../../shared/test-database.js';
@@ -18,6 +19,19 @@ describe.skipIf(!url)('video analytics isolated MariaDB fixtures',()=>{
  await db.execute("INSERT INTO urt_video_log(videoId,ctime,themonth,thedata) VALUES(?,'2026-10-11 18:00:00','2026-10-01',?)",[ids[2],JSON.stringify({'2026-10-11':{view:8}})]);
  });
  afterAll(async()=>{await app.close();if(db){await clear();await db.end();}});
+ it('serves six concurrent detail reports on one reserved connection with the original response and 404 semantics',async()=>{
+  expect(assertTestDatabaseUrl(process.env.DATABASE_URL!)).toBe(url);
+  const worker=videoDetailReader(async()=>{throw Error('unexpected fallback');});
+  try{
+   await expect.poll(()=>worker.ready,{timeout:10000}).toBe(true);
+   const result=await Promise.all(Array.from({length:6},(_,i)=>worker.load(ids[i%2]!)));
+   for(const [i,id] of ids.slice(0,2).entries()){
+    const expected=(await app.inject('/api/v1/videos/'+id)).json().data;
+    expect(JSON.parse(JSON.stringify(result[i]))).toEqual(expected);
+   }
+   await expect(worker.load('MissingVR01')).rejects.toThrow('not found');
+  }finally{await worker.close();}
+ },20000);
  it('keeps IDs byte-exact across all four source tables and excludes future scheduling freshness',async()=>{const upper=await app.inject('/api/v1/videos/AnalytAa001/analytics'),lower=await app.inject('/api/v1/videos/Analytaa001/analytics');expect(upper.statusCode).toBe(200);expect(upper.json().data).toMatchObject({channelId:990911,channelTitle:'Analytics fixture',channelAvatar:null});expect(lower.statusCode).toBe(200);expect(upper.json().data.live.maxCurrent).toBe(20);expect(lower.json().data.live.maxCurrent).toBe(99);expect(upper.json().data.history[0].views).toBe(100);expect(lower.json().data.history[0].views).toBe(999);expect(Date.parse(upper.json().meta.updatedAt)).toBe(Date.parse('2026-10-11T10:00:00.000Z'));expect(upper.json().data.history[0].likes).toBeNull();});
  it('never publishes unfinished comments while completed data uses Taipei dates',async()=>{const upper=await app.inject('/api/v1/videos/AnalytAa001/analytics');expect(upper.body).not.toContain('UNPUBLISHED_SENTINEL');expect(upper.json().data.comments).toMatchObject({status:'pending',top:[],authors:[],decodedCount:null});const lower=await app.inject('/api/v1/videos/Analytaa001/analytics');expect(lower.json().data.comments).toMatchObject({status:'complete',decodedCount:1,daily:[{time:'2026-10-12',value:1}]});expect(lower.json().meta.coverage.commentStatus).toBe('complete');});
  it('returns real historic-only observations and missing IDs as 404',async()=>{const old=await app.inject('/api/v1/videos/AnalytHist1/analytics');expect(old.statusCode).toBe(200);expect(old.json().data.title).toBe('AnalytHist1');expect(old.json().data.history[0].views).toBe(8);expect((await app.inject('/api/v1/videos/AnalytNone1/analytics')).statusCode).toBe(404);});

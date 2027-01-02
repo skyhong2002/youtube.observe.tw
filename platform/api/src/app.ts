@@ -1,3 +1,4 @@
+import {videoDetailReader} from './video-detail-reader.js';
 import {observeReport} from './report-counters.js';
 import {publicReads} from './reports/read-pressure.js';
 import {enablePeopleCache} from './reports/people-sources.js';
@@ -91,15 +92,22 @@ declare module 'fastify' {
 export function buildApp(options: AppOptions = {}) {
     const fixture=(options.dataset??process.env.DATASET_KIND)==='fixture';
     const rankingPools=options.rankingPools===false?undefined:options.rankingPools??(fixture?undefined:createRankedPoolClient({clock:options.clock,serviceToken:process.env.TS_TAG_RELATIONS_AUTH_MODE==='service'?async()=>(await tagHttpOptions(process.env)).serviceToken:undefined,onEvent:event=>{writeSync(2,'TAG_RANKING_POOL_UPSTREAM '+JSON.stringify(event)+'\n');}}));
-    // Bursts of simultaneous page reads may exceed 24 acquisitions in a single tick.
-    // Keep the same six connections and three-second wait bound.
-    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
+    // Use five shared connections and one dedicated to public video detail.
+    // An injected reader or URL must never cause a worker to read the environment.
+    const isolateDetails=!!options.trends&&!options.reader&&options.databaseUrl===undefined&&!!process.env.DATABASE_URL;
+    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?5:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
         // Optional large coverage scans never consume a request or home refresh connection.
         coverageReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,
             {acquireMs:1500,statementMs:30000},{maxStatementMs:30000,connectionLimit:1}),
         service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},coverageReader,options.trends);
+    const details=isolateDetails?videoDetailReader(async id=>{
+        const data=await service.video(id);
+        await enrichPublicMedia(reader,data);
+        return data;
+    }):undefined;
+    if(details)app.addHook('onClose',async()=>details.close());
     const reportDataSourceFailure = dataSourceReporter();
     app.decorate('keywordRankingChanged',()=>service.invalidateKeywordRanking());
     if(options.publicApi!==false)registerPublicApiPolicy(app,{clock,...options.publicApi});
@@ -156,7 +164,7 @@ export function buildApp(options: AppOptions = {}) {
             const load=()=>admit(path,reply.raw,async()=>{
                 const channel=channelHistoryPaths.has(path)?await readChannelIdentity(reader,positiveId(params.id)):undefined;
                 const data=await handler(params,request.query as Query,channel);
-                await enrichPublicMedia(reader,data);
+                if(path!=='/videos/:id'||!details)await enrichPublicMedia(reader,data);
                 return {channel,data};
             });
             const {channel,data}=await (sharedReads?sharedReads(path,params,request.query as Query,reply.raw,load):load());
@@ -240,7 +248,7 @@ export function buildApp(options: AppOptions = {}) {
     register('/keywords/:keyword/relations',p=>keywordRelations(p.keyword!));
     register('/keywords/:keyword/illustration',p=>tagIllustration.report(p.keyword!));
     register('/keywords/illustrations',()=>tagIllustration.pictures());
-    register('/videos/:id', (p) => service.video(videoId(p.id)));
+    register('/videos/:id', (p) => details?details.load(videoId(p.id)):service.video(videoId(p.id)));
     // The old ranking connection is idle after publication. Reuse its single
     // permit with the ordinary query deadline so free-text scans cannot starve evidence.
     const evidenceReader:Reader=keywordReader?{
