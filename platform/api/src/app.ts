@@ -93,11 +93,11 @@ declare module 'fastify' {
 export function buildApp(options: AppOptions = {}) {
     const fixture=(options.dataset??process.env.DATASET_KIND)==='fixture';
     const rankingPools=options.rankingPools===false?undefined:options.rankingPools??(fixture?undefined:createRankedPoolClient({clock:options.clock,serviceToken:process.env.TS_TAG_RELATIONS_AUTH_MODE==='service'?async()=>(await tagHttpOptions(process.env)).serviceToken:undefined,onEvent:event=>{writeSync(2,'TAG_RANKING_POOL_UPSTREAM '+JSON.stringify(event)+'\n');}}));
-    // Four shared connections, one for video detail and one for people reports.
+    // Five shared connections, one for video detail and one for people reports.
     // An injected reader or URL must never cause a worker to read the environment.
     const isolateDetails=!!options.trends&&!options.reader&&options.databaseUrl===undefined&&!!process.env.DATABASE_URL;
     const archive=isolateDetails&&options.trends?.path?searchReader(options.trends.path):undefined;
-    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?4:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
+    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?5:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
         // Optional large coverage scans never consume a request or home refresh connection.
@@ -157,7 +157,7 @@ export function buildApp(options: AppOptions = {}) {
     const sharedReads=options.trends&&!options.reader?publicReads():undefined;
     if(sharedReads) {
         app.addHook('onResponse',async(request,reply)=>{
-            observeReport(request.routeOptions.url??'',reply.statusCode,reply.elapsedTime);
+            observeReport(request.routeOptions.url??'',reply.statusCode,reply.elapsedTime,!!(request.query as Query|undefined)?.q);
         });
         const stop=people?undefined:enablePeopleCache(reader);
         if(stop)app.addHook('onClose',async()=>stop());

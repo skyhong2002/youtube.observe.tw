@@ -1,3 +1,4 @@
+import {htmlChecks} from './html-checks.js';
 import proxy from '@fastify/http-proxy';
 import {robotsText} from '../../shared/robots.js';
 import type { FastifyInstance } from 'fastify';
@@ -17,7 +18,7 @@ const brotliAsync=promisify(brotliCompress);
 export type HtmlSecurityOptions = {assets:ReadonlyMap<string,string>;themeScript:string;analytics?:boolean}&UnavailableAssets;
 
 /** The gateway owns API/ops namespaces; the exact read-only console page reaches Next. */
-export async function registerUiProxy(app: FastifyInstance, options: { origin: string; htmlSecurity?:HtmlSecurityOptions;cacheDiagnostics?:ReturnType<typeof publicCacheDiagnostics> }) {
+export async function registerUiProxy(app: FastifyInstance, options: { origin: string; dashboard?:boolean; htmlSecurity?:HtmlSecurityOptions;cacheDiagnostics?:ReturnType<typeof publicCacheDiagnostics> }) {
   const origin = new URL(options.origin);
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Invalid UI origin');
   // Keep this exact route independent of Next, including during a rolling restart.
@@ -26,6 +27,8 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
     .header('Cache-Control','public, max-age=300')
     .header('X-Content-Type-Options','nosniff')
     .send(robotsText));
+  const validators=options.dashboard&&options.htmlSecurity?htmlChecks(options.htmlSecurity):undefined;
+  if(validators)app.addHook('onClose',validators.close);
   const slots=new HtmlRenderSlots(8,40,3000);
   // Slow streaming reports must not occupy all permits for the landing page or probes.
   const homeSlots=new HtmlRenderSlots(2,12,2500),aboutSlots=new HtmlRenderSlots(1,6,2000);
@@ -72,6 +75,14 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
       done();
     },
     replyOptions: {
+      // A second loopback renderer runs the identical build. Only fixed
+      // local origins are eligible, regardless of any incoming headers.
+      getUpstream(request,base){
+        if(!options.dashboard)return base;
+        const [path,query]=request.url.split('?',2);
+        return path==='/'||path==='/about'||(path==='/videos'&&new URLSearchParams(query).has('q'))
+          ?'http://127.0.0.1:3101':base;
+      },
       ...(options.htmlSecurity?{retryDelay:()=>null,onError(reply){if(!reply.sent&&!reply.raw.destroyed&&!reply.request.raw.aborted)unavailable.send(reply);}}:{}),
       // Forward a repeated Location as the single value it is.
       rewriteHeaders: headers => { const location = headers.location as unknown; if (Array.isArray(location)) headers.location = String(location[0]); return headers; },
@@ -137,7 +148,8 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
               if((size+=buffer.length)>8*1024*1024) throw new Error('HTML response exceeds budget');
               chunks.push(buffer);
             }
-            const result=securePublicHtml(Buffer.concat(chunks),security);
+            const html=Buffer.concat(chunks);
+            const result=validators?await validators.check(html):securePublicHtml(html,security);
             // Dynamic keyword pages can start streaming before the primary read
             // fails. Keep the retry UI, but never publish that document as a hit.
             if(reply.statusCode===200 && result.reportUnavailable){

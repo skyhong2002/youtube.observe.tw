@@ -18,7 +18,7 @@ export function publicReads(){
             const v=data as {totalStatus?:string;hasNext?:boolean};
             return !!v&&v.totalStatus!=='unavailable';
         }});
-    const search=readQueue(2,12,1500,'searchRejected');
+    const search=readQueue(3,12,4200,'searchRejected');
     return async(path:string,params:Record<string,string>,query:Query,response:ServerResponse,load:()=>Promise<Result>)=>{
         countReport('reportRequests');
         if(!lists.has(path))return load();

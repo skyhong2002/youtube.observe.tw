@@ -204,3 +204,18 @@ it('keeps the keyword retry page but returns an uncacheable 503 only for a marke
     expect((await app.inject('/keywords/sample/days')).statusCode).toBe(200);
   }finally{await app.close();await ui.close();}
 });
+
+it('uses the same HTML security checks on both isolated validation threads and rejects unsanctioned code',async()=>{
+ const {htmlChecks}=await import('../src/html-checks.js');
+ const {securePublicHtml}=await import('../src/public-html-csp.js');
+ const options={assets:new Map<string,string>(),themeScript:'window.themeReady=true'};
+ const html=Buffer.from('<!doctype html><html><head><script>'+options.themeScript+'</script></head><body>古巴</body></html>');
+ const pool=htmlChecks(options);
+ try{
+  await expect.poll(()=>pool.ready,{timeout:10000}).toBe(true);
+  const expected=securePublicHtml(html,options);
+  const pair=await Promise.all([pool.check(html),pool.check(html)]);
+  expect(pair).toEqual([expected,expected]);
+  await expect(pool.check(Buffer.from(html.toString().replace('古巴','<script>bad()</script>')))).rejects.toThrow();
+ }finally{await pool.close();}
+},15000);
