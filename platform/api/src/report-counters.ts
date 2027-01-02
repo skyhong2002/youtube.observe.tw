@@ -1,6 +1,6 @@
 // Only fixed aggregate counters leave the process. No terms, SQL, filters or IDs.
 type Metric=`${'peoplePage'|'listing'|'search'|'rankingList'}${'OK'|'Slow'|'Failed'}`|'searchIndexed'|'searchPrefix'|'searchIndexUnavailable'|'searchBroadFallback'|'searchDeepFallback'|'searchSparseFallback'|'homeOK'|'videoOK'|'evidenceOK'|'homeSlow'|'videoSlow'|'evidenceSlow'
-    |'homeFailed'|'videoFailed'|'evidenceFailed'|'reportRequests'|'peopleWorkerRejected'|'peopleSliceHit'|'detailRejected'|'searchRejected'|'publicLoaded'|'publicReused'|'peopleReused'|'peopleLoaded'|'aggregateRejected'|'listingRejected'|'peopleRejected'|'peopleBytesRejected'|'disconnected'
+    |'homeFailed'|'videoFailed'|'evidenceFailed'|'reportRequests'|'peopleWorkerRejected'|'peopleSliceHit'|'detailRejected'|'searchRejected'|'publicLoaded'|'publicReused'|'peopleReused'|'peopleLoaded'|'aggregateRejected'|'listingRejected'|'peopleRejected'|'peopleBytesRejected'|'peopleRefreshFailed'|'rankingArchiveHit'|'rankingRemote'|'rankingRemoteFailed'|'rankingRevisionRetry'|'rankingOutsideIndex'|'disconnected'
     |'totalScan'|'totalLongScan'|'totalAvailable'|'totalDeferred'|'totalUnavailable'
     |'coverageScan'|'coverageLongScan'|'coverageAvailable'|'coverageDeferred'|'coverageUnavailable';
 export function reportCounters(write=(line:string)=>{if(!process.stderr.writableNeedDrain)process.stderr.write(line);}){

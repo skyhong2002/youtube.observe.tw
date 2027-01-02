@@ -14,7 +14,7 @@ import {buildApp} from '../src/app.js';
 import {assertTestDatabaseUrl} from '../../shared/test-database.js';
 const url=process.env.TEST_DATABASE_URL?assertTestDatabaseUrl(process.env.TEST_DATABASE_URL):undefined;
 describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()=>{
- const uid=randomInt(510000000,520000000),prefix=randomUUID().replaceAll('-','').slice(0,8),term='search-'+randomUUID(),app=buildApp({databaseUrl:url,dataset:'fixture',clock:()=>new Date('2034-07-12T04:00:00Z')});let db:Connection;
+ const uid=randomInt(510000000,520000000),prefix=randomUUID().replaceAll('-','').slice(0,8),term='search-'+uid,app=buildApp({databaseUrl:url,dataset:'fixture',clock:()=>new Date('2034-07-12T04:00:00Z')});let db:Connection;
  beforeAll(async()=>{db=await mysql.createConnection({uri:url!,dateStrings:true});await db.execute("INSERT INTO urt_count(u_id,ctime,tags) VALUES(?,'2034-07-12','[1][999]')",[uid]);
   const values=Array.from({length:1010},(_,i)=>[uid,prefix+(i===0?'Aa01':i===1?'aa01':String(i).padStart(4,'0')),i===0?'description-only':term, i===0?'前'.repeat(300)+term+' %_='+'後'.repeat(300):'plain description',i%2?'2034-07-12 09:00:00':'2034-07-11 09:00:00',i%3===0?null:i%31,i%7,i%5]);
   await db.query("INSERT INTO urt_video(u_id,videoId,title,description,publishedAt,viewCount,likeCount,commentCount,ctime,id,channelId,channelTitle,thumbnails,playlistId,position) VALUES "+values.map(()=>"(?,?,?,?,?,?,?,?,'2034-07-12','fixture','fixture','fixture','','fixture',0)").join(','),values.flat());
@@ -53,6 +53,12 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
     expect(deep.hasNext).toBe(true);
     expect(deep.rows.map(v=>v.id)).toEqual((await get(term,{offset:'1001'})).rows.map(v=>v.id));
     expect(windows).toEqual([undefined,'2034-04-13 12:00:00']);windows.length=0;
+    for(const column of ['viewCount','commentCount','likeCount']){
+        const ranked=await broad.videos({...scoped,q:term,column,offset:'3'});
+        expect(ranked.rows.map(v=>v.id)).toEqual((await get(term,{column,offset:'3'})).rows.map(v=>v.id));
+        expect(ranked.hasNext).toBe(true);
+    }
+    windows.length=0;
     // A prefix lacking an extra hit still has to check earlier history.
     expect((await broad.videos({...scoped,q:'古巴'})).rows.map(v=>v.id)).toEqual([id]);
     expect(windows).toHaveLength(5);

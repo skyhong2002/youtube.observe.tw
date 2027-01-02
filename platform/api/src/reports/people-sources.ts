@@ -30,15 +30,15 @@ function checkBounds(exceeded: boolean) {
 async function resolveVideos(reader: Reader, ids: string[], reserve: Reserve) {
     let titleBytes = 0;
     const videos = new Map<string, {owner: number; title: string} | null>();
-    for (let i = 0; i < ids.length; i += 2000) {
-        const batch = ids.slice(i,i+2000);
+    for (let i = 0; i < ids.length; i += 4000) {
+        const batch = ids.slice(i,i+4000);
         const rows = await reader.rows(sql`SELECT v.videoId,v.u_id,LEFT(v.title,512) AS title
             FROM JSON_TABLE(${JSON.stringify(batch)},'$[*]' COLUMNS(
                 requested VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$')) ids
-            STRAIGHT_JOIN urt_video v ON v.videoId=ids.requested AND BINARY v.videoId=BINARY ids.requested LIMIT 4001`);
+            STRAIGHT_JOIN urt_video v ON v.videoId=ids.requested AND BINARY v.videoId=BINARY ids.requested LIMIT 8001`);
         const bytes = rows.reduce((total,row) => total + Buffer.byteLength(text(row.title)),0);
         titleBytes += bytes;
-        checkBounds(rows.length > 4000 || titleBytes > maxTitleBytes);
+        checkBounds(rows.length > 8000 || titleBytes > maxTitleBytes);
         await reserve(bytes);
         for (const row of rows) {
             const id = text(row.videoId);
@@ -77,7 +77,7 @@ function remember(cache:SliceCache,key:string,source:SourceSlice){
  * Source metadata first bounds payloads. Each batch rechecks ownership, revision and size before
  * using the same publication gate as exact channel citations. No partial result on budget overflow.
  */
-async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?: number, cache?:SliceCache, freshness?:{expires:number}): Promise<PeopleWindow> {
+async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?: number, cache?:SliceCache, freshness?:{expires:number}, refresh=false): Promise<PeopleWindow> {
     const from = dates[0], to = dates.at(-1)!;
     const active = id ? sql`c.u_id=${id}` : sql`(c.flag_del IS NULL OR c.flag_del<1)`;
     const metadata = await reader.rows(sql`SELECT a.pk,a.u_id,a.date_from,a.mtime,OCTET_LENGTH(a.result_json) AS bytes
@@ -94,7 +94,7 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
     const needed=metadata.filter(r=>{
         const key=JSON.stringify([r.pk,r.u_id,r.date_from,r.bytes,r.mtime]);
         const found=cache?.items.get(key);
-        if(!found||found.expires<=now){pending.set(String(r.pk),key);return true;}
+        if(refresh||!found||found.expires<=now){pending.set(String(r.pk),key);return true;}
         selected.set(String(r.pk),found);
         if(freshness)freshness.expires=Math.min(freshness.expires,found.expires);
         return false;
@@ -104,14 +104,28 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
     const observed = new Set<string>(), channels = new Set<number>(), ids = new Set<string>();
     const fresh: PeopleEvent[] = [], tones = new Map<PeopleEvent, Row>();
     let updatedAt: string | null = null, sources = 0, invalid = 0, references = 0, names = 0, personReferences = 0;
-    for (let i = 0; i < needed.length; i += 200) {
-        const batch = needed.slice(i,i+200);
+    // One prepared statement for all batch sizes. Keep the publication
+    // gate's independent 400-row and 16 MiB limits, including for large JSON.
+    for (let i = 0; i < needed.length;) {
+        const batch:Row[]=[];
+        let bytes=0;
+        while(i<needed.length&&batch.length<400){
+            const row=needed[i]!;
+            if(batch.length&&bytes+Number(row.bytes)>16*1024*1024)break;
+            batch.push(row);
+            bytes+=Number(row.bytes);
+            i++;
+        }
+        const selectedRows=batch.map(r=>[r.pk,r.u_id,r.date_from,r.bytes]);
         const rows = await reader.rows(sql`SELECT a.pk,a.u_id,a.date_from,a.date_to,a.data_type,a.user_token,
             a.ai_type,a.ctime,a.mtime,a.result_json,LEFT(c.title,256) AS channelTitle
-            FROM urt_channel_ai a JOIN urt_channel c ON c.u_id=a.u_id WHERE ${active}
+            FROM JSON_TABLE(${JSON.stringify(selectedRows)},'$[*]' COLUMNS(
+                pk BIGINT UNSIGNED PATH '$[0]',owner_id BIGINT UNSIGNED PATH '$[1]',
+                starts DATETIME PATH '$[2]',payload_bytes BIGINT UNSIGNED PATH '$[3]')) chosen
+            STRAIGHT_JOIN urt_channel_ai a ON a.pk=chosen.pk AND a.u_id=chosen.owner_id
+                AND a.date_from=chosen.starts AND OCTET_LENGTH(a.result_json)=chosen.payload_bytes
+            STRAIGHT_JOIN urt_channel c ON c.u_id=a.u_id WHERE ${active}
             AND a.del_flag IS NULL AND a.data_type='oneday'
-            AND (${sql.join(batch.map(r => sql`(a.pk=${r.pk} AND a.u_id=${r.u_id} AND a.date_from=${r.date_from}
-                AND OCTET_LENGTH(a.result_json)=${r.bytes})`),sql` OR `)})
             AND NOT EXISTS (SELECT 1 FROM urt_channel_ai newer WHERE newer.u_id=a.u_id
                 AND newer.date_from=a.date_from AND newer.data_type='oneday' AND newer.del_flag IS NULL AND newer.pk>a.pk)
             ORDER BY a.date_from DESC,a.pk DESC`);
@@ -230,7 +244,17 @@ export function enablePeopleCache(reader:Reader,preload=false){
     };
     if(preload)void warm(true);
     const first=preload?undefined:setTimeout(()=>void warm(),5000).unref();
-    const timer=setInterval(()=>void warm(),60000).unref();
+    // Refresh the dedicated worker in smaller groups while the previous
+    // inputs are still usable. A full cycle takes 45 s. Never extend a
+    // slice's expiry on failure, or enqueue maintenance behind a backlog.
+    let group=0;
+    const rotate=()=>{
+        if(stopped||(windows.get(reader)?.size??0)>1)return;
+        const date=shift(taipeiDate(new Date()),-1-group*15);
+        group=(group+1)%6;
+        void loadWindow(reader,{days:'15',date},undefined,true).catch(()=>countReport('peopleRefreshFailed'));
+    };
+    const timer=preload?setInterval(rotate,7500).unref():setInterval(()=>void warm(),60000).unref();
     return ()=>{stopped=true;clearTimeout(first);clearInterval(timer);completed.delete(reader);slices.delete(reader);};
 }
 
@@ -253,11 +277,14 @@ function waitForRelease(reader:Reader,waitMs:number){
 }
 const windows = new WeakMap<Reader,Map<string,Promise<PeopleWindow>>>();
 export async function peopleWindow(reader: Reader, q: Query, id?: number): Promise<PeopleWindow> {
+    return loadWindow(reader,q,id,false);
+}
+async function loadWindow(reader:Reader,q:Query,id:number|undefined,refresh:boolean):Promise<PeopleWindow>{
     const days = bounded(q.days,7,1,90), to = dateFilter(q.date) ?? shift(taipeiDate(new Date()),-1);
     if (to < '1001-01-01') throw new BadQuery('Date is outside the supported window.');
     const key = [to,days,id ?? 'all'].join(':');
     const cache=completed.get(reader),hit=cache?.get(key);
-    if(hit&&hit.expires>performance.now()){
+    if(!refresh&&hit&&hit.expires>performance.now()){
         countReport('peopleReused');
         return hit.value;
     }
@@ -303,7 +330,7 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     // connection or payload bytes, and count towards the same 10s deadline.
     const freshness={expires:performance.now()+60000};
     const load = run(async()=>{
-        try{return await readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id,slices.get(reader),freshness);}
+        try{return await readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id,slices.get(reader),freshness,refresh);}
         finally{
             if(held){
                 reserved.set(reader,(reserved.get(reader)??0)-held);

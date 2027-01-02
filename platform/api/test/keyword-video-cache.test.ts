@@ -79,3 +79,35 @@ it('reserves published ranking reads during archive saturation and invalidates b
  await service.videos(q);expect(reads).toBe(5);
  revision='two';await service.videos(q);await service.videos({keyword:'term0'});expect(reads).toBe(7);
 });
+
+import {rankingMembership} from '../src/reports/ranking-membership.js';
+import type {RankedPool} from '../src/reports/tag-ranked-pool.js';
+it('keeps exact historical eligibility offline and expires unarchived memberships even under rate limiting',async()=>{
+ const window={since:'2027-01-01T12:00:00.000Z',until:'2027-01-02T12:00:00.000Z'};
+ const external={...window,since:'2027-01-01T11:00:00.000Z'};
+ let time=Date.parse(window.until),calls=0;
+ const store={publishedTags:(w:typeof window)=>w.since===window.since?[]:undefined} as unknown as import('../src/trend-store.js').TrendStore;
+ const membership=rankingMembership(store,{load:async()=>{
+   if(++calls>1)throw Error('429');
+   return {entries:[{tag:'古巴'}],provenance:{expiresAt:new Date(time+1000).toISOString()}} as RankedPool;
+ }},()=>new Date(time));
+ expect((await membership(window)).size).toBe(0);expect(calls).toBe(0);
+ expect(await membership(external)).toEqual(new Set(['古巴']));
+ expect(await membership({...external})).toEqual(new Set(['古巴']));expect(calls).toBe(1);
+ time+=1000;
+ await expect(membership(external)).rejects.toBeInstanceOf(DataSourceUnavailable);
+ expect((await membership(window)).size).toBe(0);expect(calls).toBe(2);
+});
+
+it('retries a crossing publication exactly once and shares the new cache with joining readers',async()=>{
+ let revision=1,reads=0;
+ const reader:Reader={async rows(){if(++reads===1){revision++;throw new DataSourceUnavailable();}return [];},async close(){}};
+ const trends={publication:()=>({revision:String(revision)}),videoPath:()=>undefined} as unknown as import('../src/trend-store.js').TrendStore;
+ const service=reports(reader,undefined,undefined,undefined,undefined,undefined,undefined,trends);
+ const q={keyword:'古巴'};
+ await Promise.all([service.videos(q),service.videos(q)]);
+ await service.videos(q);expect(reads).toBe(2);
+ reader.rows=async()=>{reads++;revision++;throw new DataSourceUnavailable();};
+ await expect(service.videos({keyword:'歷史'})).rejects.toBeInstanceOf(DataSourceUnavailable);
+ expect(reads).toBe(4);
+});

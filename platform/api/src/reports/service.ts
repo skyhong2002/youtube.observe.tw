@@ -1,6 +1,7 @@
+import {rankingMembership} from './ranking-membership.js';
 import {countReport} from '../report-counters.js';
 import {readQueue} from '../report-admission.js';
-import {indexedSearch,type Lookup} from '../archive-search.js';
+import {indexedSearch,metricSearchPrefix,type Lookup} from '../archive-search.js';
 import type {TrendStore} from '../trend-store.js';
 import {recentCandidates} from '../video-index.js';
 import {keywordCoverage} from './keyword-coverage.js';
@@ -56,6 +57,7 @@ const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.descriptio
 export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader,trends?:TrendStore,lookup?:Lookup): ReportService {
     // Queue only distinct cache misses. Keep optional coverage work from
     // occupying all four report slots while it runs on the isolated reader.
+    const eligibleTags=rankingMembership(trends,rankingPools,clock);
     const keywordReads=readQueue(4,20,4000),rankingReads=readQueue(4,20,4000);
     const makeVideoCache=()=>keywordVideoCache<VideoCollection>({maxPending:24,cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // A long-running archive search must not consume the last slot for a
@@ -136,7 +138,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const upper=exactWindow?taipeiSql(new Date(exactWindow.until)):to?taipeiSql(new Date(Date.parse(to+'T00:00:00+08:00')+86400000)):undefined;
         const indexPath=trends?.videoPath(published?.slot);
         const recent=keyword&&indexPath&&(!qualifiedEvidence||published)?recentCandidates(indexPath,keyword,lower,upper,qualifiedEvidence):undefined;
-        if(rankedIndex&&!recent)throw new DataSourceUnavailable();
+        if(rankedIndex&&!recent){
+            countReport('rankingOutsideIndex');
+            throw new DataSourceUnavailable();
+        }
         const scope = sql `${tagFilter(query)} ${requestedScope==='taxonomy'?sql`AND n.u_id IS NOT NULL`:sql``}
       ${channelId === null ? sql `` : sql `AND v.u_id=${channelId}`}
       ${ids.length ? sql `AND v.u_id IN (${sql.join(ids.map(v => sql `${v}`), sql `, `)})` : sql ``}
@@ -158,17 +163,17 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const includeArchive=!recent || !lower || lower<recent.from;
         let identities=keyword&&version&&includeArchive?await maintainedKeywordIdentities(reader,version,keyword):[];
         if(qualifiedEvidence&&recent&&trends&&published){
-            if(!lower||lower<recent.from||!upper||upper>recent.until)throw new DataSourceUnavailable();
+            if(!lower||lower<recent.from||!upper||upper>recent.until){
+                countReport('rankingOutsideIndex');
+                throw new DataSourceUnavailable();
+            }
             const current=trends.rankingInputs()!;
             const pool=Object.values(current.pools).find(p=>p.provenance.window.since===exactWindow!.since&&p.provenance.window.until===exactWindow!.until);
-            const eligible=pool??await rankingPools?.load(exactWindow!);
-            if(!eligible)throw new DataSourceUnavailable();
-            const keys=new Set(eligible.entries.map(e=>e.tag));
+            const keys=pool?new Set(pool.entries.map(e=>e.tag)):await eligibleTags(exactWindow!);
             if(!trends.aliases(keyword!).some(a=>keys.has(a.term)&&!tagDisplayExclusion(a.term)&&!current.excluded.includes(a.key)))
                 recent.candidates=[];
         } else if(qualifiedEvidence){
-            if(!rankingPools)throw new DataSourceUnavailable();
-            let qualified:Set<string>;try{qualified=new Set((await rankingPools.load(exactWindow!)).entries.map(e=>e.tag));}catch{throw new DataSourceUnavailable();}
+            const qualified=await eligibleTags(exactWindow!);
             const adminExcluded=await rankingDisplayExclusions(reader);
             identities=identities.filter(identity=>qualified.has(identity.term)&&!tagDisplayExclusion(identity.term)&&!adminExcluded.has(identity.key));
         }
@@ -258,6 +263,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 if(match&&!match.broad){
                     countReport('searchIndexed');
                     return indexedSearch(reader,match,fields,filter,order,column,limit,offset);
+                }
+                if(match?.broad&&column!=='publishedAt'&&offset+limit<1000){
+                    const page=await metricSearchPrefix(reader,fields,filter,order,limit,offset);
+                    if(page){countReport('searchPrefix');return page;}
                 }
                 // For a broad term, prove a newest-first page in a smaller
                 // index range before considering an unbounded LIKE scan. A
@@ -558,7 +567,17 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             checkPublication();
             const ranked=query.rankingPool==='early'&&revision;
             const cache=ranked?cachedRankingVideos:cachedKeywordVideos;
-            return cache(query,scope,()=>(ranked?rankingReads:keywordReads)(()=>videoRows(query,scope)));
+            const read=()=>(ranked?rankingReads:keywordReads)(()=>videoRows(query,scope));
+            const before=revision;
+            return cache(query,scope,read).catch(error=>{
+                // A swap can invalidate both the SQLite slot and the aliases.
+                // Retry once through the new cache, never replay a bound cursor.
+                if(!(error instanceof DataSourceUnavailable)||!before||query.cursor!==undefined||
+                    trends?.publication()?.revision===before)throw error;
+                checkPublication();
+                countReport('rankingRevisionRetry');
+                return (ranked?cachedRankingVideos:cachedKeywordVideos)(query,scope,read);
+            });
         },
         live: liveRows, tags: tagRows, aiDays,
         channel: async (id) => {

@@ -66,6 +66,8 @@ export class TrendStore {
       CREATE TABLE IF NOT EXISTS labels(term TEXT PRIMARY KEY, folded TEXT, articles INTEGER, payload TEXT) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS by_articles ON labels(articles DESC,term);
       CREATE TABLE IF NOT EXISTS publication(id INTEGER PRIMARY KEY,version TEXT,slot INTEGER,revision TEXT,windows TEXT,pools TEXT,excluded TEXT);
+      CREATE TABLE IF NOT EXISTS ranking_history(since TEXT,until TEXT,provenance TEXT,tags TEXT,bytes INTEGER,
+        PRIMARY KEY(since,until)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS review_keys(term_key TEXT PRIMARY KEY,term TEXT,alias TEXT) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS review_alias ON review_keys(alias);
       CREATE TABLE IF NOT EXISTS requests(actor TEXT, at INTEGER);
@@ -160,6 +162,30 @@ export class TrendStore {
         this.inputs={revision:String(row.revision),pools:JSON.parse(String(row.pools)),excluded:JSON.parse(String(row.excluded))};
         return this.inputs;
     }
+    // Historical eligibility belongs to the exact published half-open window.
+    // Never substitute the latest pool, or persist an arbitrary GET as a publication.
+    publishedTags(window:{since:string;until:string}):string[]|undefined{
+        const row=this.db.prepare('SELECT tags FROM ranking_history WHERE since=? AND until=?')
+            .get(window.since,window.until);
+        return row?JSON.parse(String(row.tags)):undefined;
+    }
+    private archiveRanking(next:Pools){
+        const previous=this.db.prepare('SELECT pools FROM publication WHERE id=1').get();
+        if(!previous)return;
+        const pools=JSON.parse(String(previous.pools)) as Pools;
+        const save=this.db.prepare('INSERT OR REPLACE INTO ranking_history VALUES(?,?,?,?,?)');
+        for(const {entries,provenance} of Object.values(pools)){
+            const {since,until}=provenance.window;
+            const tags=JSON.stringify(entries.map(e=>e.tag)),meta=JSON.stringify(provenance);
+            save.run(since,until,meta,tags,Buffer.byteLength(tags)+Buffer.byteLength(meta));
+        }
+        // Only the last 15 days can intersect the rolling video index.
+        // Bound the payload separately even if upstream labels grow.
+        const oldest=new Date(Date.parse(next.today.provenance.window.until)-15*86400000).toISOString();
+        this.db.prepare(`DELETE FROM ranking_history WHERE until<=? OR (since,until) IN (
+            SELECT since,until FROM (SELECT since,until,SUM(bytes) OVER (ORDER BY until DESC,since DESC) AS used
+                FROM ranking_history) WHERE used>134217728)`).run(oldest);
+    }
     reviewTerm(version:string,key:string){
         const r=this.db.prepare(`SELECT l.payload FROM review_keys k JOIN labels l ON l.term=k.term
             JOIN publication p ON p.id=1 WHERE p.version=? AND k.term_key=?`).get(version,key);
@@ -194,6 +220,7 @@ export class TrendStore {
                     const add=this.db.prepare('INSERT INTO review_keys VALUES(?,?,?)');
                     for(const t of snapshot.terms)add.run(t.key,t.term,asciiCaseFold(t.term));
                 }
+                this.archiveRanking(pools);
                 this.db.prepare('INSERT OR REPLACE INTO publication VALUES(1,?,?,?,?,?,?)')
                     .run(snapshot.id,slot,revision,JSON.stringify(windows),JSON.stringify(pools),JSON.stringify(excluded));
             }

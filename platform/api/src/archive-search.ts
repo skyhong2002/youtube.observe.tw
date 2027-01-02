@@ -29,6 +29,17 @@ export function searchReader(path:string){
     return {lookup,close:async()=>{await worker.terminate();}};
 }
 
+export async function metricSearchPrefix(reader:Reader,fields:SQL,filter:SQL,order:SQL,limit:number,offset:number){
+    // An exact prefix of the metric index already contains the global
+    // top page if enough rows survive. The PK suffix breaks metric ties.
+    const rows=await reader.rows(sql`SELECT ${fields} FROM (
+        SELECT pk FROM urt_video v ORDER BY ${order} LIMIT 8192
+    ) ranked STRAIGHT_JOIN urt_video v ON v.pk=ranked.pk
+    LEFT JOIN urt_count n ON n.u_id=v.u_id WHERE ${filter} ORDER BY ${order}
+    LIMIT ${limit+1} OFFSET ${offset}`,{operation:'video-search-page'});
+    if(rows.length>limit)return {rows:rows.slice(0,limit),hasNext:true};
+}
+
 // PK candidates are only a superset. The existing LIKE collation and scope
 // decide every match. Re-include changed rows and all post-build insertions.
 const keysTable=(keys:number[])=>sql`JSON_TABLE(${JSON.stringify(keys)},'$[*]' COLUMNS(pk BIGINT PATH '$'))`;
@@ -37,14 +48,8 @@ export async function indexedSearch(reader:Reader,match:CandidateSet,fields:SQL,
     const need=offset+limit+1,latest=column==='publishedAt';
     const metric=sql`v.${sql.identifier(column)}`;
     if(!latest&&keys.length>4000&&need<=1000){
-        // An exact prefix of the metric index already contains the global
-        // top page if enough rows survive. The PK suffix breaks metric ties.
-        const rows=await reader.rows(sql`SELECT ${fields} FROM (
-            SELECT pk FROM urt_video v ORDER BY ${order} LIMIT 8192
-        ) ranked STRAIGHT_JOIN urt_video v ON v.pk=ranked.pk
-        LEFT JOIN urt_count n ON n.u_id=v.u_id WHERE ${filter} ORDER BY ${order}
-        LIMIT ${limit+1} OFFSET ${offset}`,{operation:'video-search-page'});
-        if(rows.length>limit)return {rows:rows.slice(0,limit),hasNext:true};
+        const page=await metricSearchPrefix(reader,fields,filter,order,limit,offset);
+        if(page)return page;
     }
     const selected=new Map<number,string|null>();
     const hit=(r:Row)=>selected.set(Number(r.pk),r.sort_value==null?null:String(r.sort_value));

@@ -46,7 +46,10 @@ function fixture(rows:Row[], checks?:Row[], videos?:Row[]) {
             const {sql,params} = dialect.sqlToQuery(query);
             calls.push(sql);
             if (sql.includes('JOIN (SELECT MAX(pk)')) return rows.map(r=>({...r,bytes:Buffer.byteLength(String(r.result_json))})) as unknown as T[];
-            if (sql.includes('NOT EXISTS')) return rows.filter(r => params.includes(r.pk)) as T[];
+            if (sql.includes('NOT EXISTS')) {
+                const selected=JSON.parse(String(params[0])) as [number][];
+                return rows.filter(r=>selected.some(([pk])=>pk===r.pk)) as T[];
+            }
             if (sql.includes('published_before')) return (checks ?? rows.map(r => ({pk:r.pk,published:1,pending:0,published_before:1}))) as T[];
             if (sql.includes('JOIN urt_video v')) return (videos ?? [{videoId:a,u_id:1,title},{videoId:b,u_id:1,title:'人物乙出席活動'},{videoId:c,u_id:2,title:'另一頻道'}]) as T[];
             if (sql.includes('FROM urt_channel WHERE')) return [{u_id:1,title:'測試頻道1'}] as unknown as T[];
@@ -262,9 +265,11 @@ it('preloads the dedicated worker in sequence, reuses its windows and stops the 
         expect(reads()).toBe(3);
         for(const days of ['7','30','90'])await peopleReport(reader,{days});
         expect(reads()).toBe(3);
+        await vi.advanceTimersByTimeAsync(45000);
+        expect(reads()).toBe(9);
         stop();
         await vi.advanceTimersByTimeAsync(120000);
-        expect(reads()).toBe(3);
+        expect(reads()).toBe(9);
     }finally{stop();vi.useRealTimers();}
 });
 it('reuses overlapping channel/day sources after checking current revisions and rechecks replacement rows',async()=>{

@@ -32,7 +32,7 @@ describe.skipIf(!url)('published person reports through Fastify and MariaDB',() 
     }
     beforeAll(async () => {
         db=await mysql.createConnection(url!);
-        for (let i=0;i<3;i++){
+        for (let i=0;i<6;i++){
             const [r]=await db.execute<ResultSetHeader>('INSERT INTO urt_channel(ctime,youtube_id,title)VALUES(?,?,?)',[stamp,'UCPeople'+token+i,'測試新聞'+i]);
             channelIds.push(r.insertId);
         }
@@ -106,6 +106,6 @@ describe.skipIf(!url)('published person reports through Fastify and MariaDB',() 
     });
     it('combines more than one batch of reviewed sources without pagination loss',async()=>{
         const ranked=await get('/people?date=2080-03-09&days=69&q='+encodeURIComponent(name));
-        expect(ranked.ranking[0]).toMatchObject({name,events:204,channels:3});
+        expect(ranked.ranking[0]).toMatchObject({name,events:408,channels:6});
     });
 });

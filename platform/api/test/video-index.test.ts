@@ -136,6 +136,20 @@ it('publishes one catalog, per-video index, ranking and review key set and rejec
     await buildVideoIndex(store.videoPath(1),db,snapshot,now,new AbortController().signal,undefined,path);
     expect(recentCandidates(store.videoPath(1),'古巴')?.candidates).toHaveLength(1);
     expect(store.publishedRanking()?.keywords.rows[0]?.views).toBe(100);
+    expect(store.publishedTags(range.week)).toBeUndefined();
+    const advance=(minutes:number)=>{
+        const next=rankingPoolWindows(new Date(+now+minutes*60000));
+        store.installVocabulary(labels,candidate,{...publication,revision:String(minutes),
+            pools:{today:qualified(next.today),week:qualified(next.week)}});
+    };
+    advance(10);
+    expect(store.publishedTags(range.week)).toEqual(['古巴']);
+    expect(store.publishedTags(range.today)).toEqual(['古巴']);
+    expect(store.publishedTags({...range.week,until:range.today.since})).toBeUndefined();
+    const reopened=new TrendStore(store.path);
+    try{expect(reopened.publishedTags(range.week)).toEqual(['古巴']);}finally{reopened.close();}
+    advance(15*24*60);
+    expect(store.publishedTags(range.week)).toBeUndefined();
 });
 
 import {verifyRankedEdits} from '../src/reports/keyword-evidence.js';

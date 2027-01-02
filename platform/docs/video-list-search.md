@@ -149,7 +149,10 @@ The separate people reader allows 5.2 seconds to acquire its single
 connection while a previous statement finishes. The five-second SQL limit
 is unchanged. Video evidence can wait up to 4.5 seconds for a permit.
 
-The dedicated people worker starts loading 7, 30 and 90 days in sequence
-immediately. Live requests can join the same load. Skip background work
-while busy and refresh only 7 and 30 days on the minute timer. The source
-freshness deadline remains one minute.
+For broad numeric sorts below 1,000 rows including the offset, verify
+the first 8,192 metric keys before attempting the boundary query. A sparse
+prefix still requires the exact fallback.
+
+The dedicated people worker starts loading 7, 30 and 90 days in sequence.
+It rotates six 15-day refreshes 7.5 seconds apart unless backlogged.
+Live requests can join the same load. The source deadline remains one minute.
