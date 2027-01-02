@@ -1,4 +1,4 @@
-import {videoDetailReader} from './video-detail-reader.js';
+import {peopleReader,videoDetailReader} from './video-detail-reader.js';
 import {observeReport} from './report-counters.js';
 import {publicReads} from './reports/read-pressure.js';
 import {enablePeopleCache} from './reports/people-sources.js';
@@ -33,7 +33,7 @@ import { registerLiveExtra } from './reports/live-extra.js';
 import { upcomingLive } from './reports/live-upcoming.js';
 import { registerLegacyApi } from './legacy/index.js';
 import { registerAuthors } from './reports/author.js';
-import { peopleReport, personReport, channelInsights, channelComparison } from './reports/people.js';
+import {loadPeople,type PeopleRequest} from './reports/people-request.js';
 import { registerAspects } from './reports/aspects.js';
 import { registerGroups } from './reports/groups.js';
 import { registerMayor } from './reports/mayor.js';
@@ -92,10 +92,10 @@ declare module 'fastify' {
 export function buildApp(options: AppOptions = {}) {
     const fixture=(options.dataset??process.env.DATASET_KIND)==='fixture';
     const rankingPools=options.rankingPools===false?undefined:options.rankingPools??(fixture?undefined:createRankedPoolClient({clock:options.clock,serviceToken:process.env.TS_TAG_RELATIONS_AUTH_MODE==='service'?async()=>(await tagHttpOptions(process.env)).serviceToken:undefined,onEvent:event=>{writeSync(2,'TAG_RANKING_POOL_UPSTREAM '+JSON.stringify(event)+'\n');}}));
-    // Use five shared connections and one dedicated to public video detail.
+    // Four shared connections, one for video detail and one for people reports.
     // An injected reader or URL must never cause a worker to read the environment.
     const isolateDetails=!!options.trends&&!options.reader&&options.databaseUrl===undefined&&!!process.env.DATABASE_URL;
-    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?5:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
+    const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?4:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
         // Optional large coverage scans never consume a request or home refresh connection.
@@ -108,6 +108,9 @@ export function buildApp(options: AppOptions = {}) {
         return data;
     }):undefined;
     if(details)app.addHook('onClose',async()=>details.close());
+    const people=isolateDetails?peopleReader(input=>loadPeople(reader,input)):undefined;
+    if(people)app.addHook('onClose',async()=>people.close());
+    const readPeople=(input:PeopleRequest)=>people?people.load(input):loadPeople(reader,input);
     const reportDataSourceFailure = dataSourceReporter();
     app.decorate('keywordRankingChanged',()=>service.invalidateKeywordRanking());
     if(options.publicApi!==false)registerPublicApiPolicy(app,{clock,...options.publicApi});
@@ -153,8 +156,8 @@ export function buildApp(options: AppOptions = {}) {
         app.addHook('onResponse',async(request,reply)=>{
             observeReport(request.routeOptions.url??'',reply.statusCode,reply.elapsedTime);
         });
-        const stop=enablePeopleCache(reader);
-        app.addHook('onClose',async()=>stop());
+        const stop=people?undefined:enablePeopleCache(reader);
+        if(stop)app.addHook('onClose',async()=>stop());
     }
     const registered: string[] = [];
     const register = (path: string, handler: (params: Record<string, string>, query: Query, channel?:ChannelIdentity) => Promise<unknown>) => {
@@ -283,10 +286,10 @@ export function buildApp(options: AppOptions = {}) {
     register('/keywords', (_p, q) => vocabulary(reader, q,rankingPools,clock(),options.trends));
     registerVideoAnalytics(register, reader);
     registerAuthors(register, reader);
-    register('/people', (_p,q) => peopleReport(reader,q));
-    register('/people/:name', (p,q) => personReport(reader,p.name!,q));
-    register('/channels/:id/insights', (p,q,identity) => channelInsights(reader,positiveId(p.id),q,identity));
-    register('/ai/channel-comparison', (_p,q) => channelComparison(reader,q));
+    register('/people', (_p,q) => readPeople({kind:'rank',q}));
+    register('/people/:name', (p,q) => readPeople({kind:'person',name:p.name!,q}));
+    register('/channels/:id/insights', (p,q,identity) => readPeople({kind:'channel',id:positiveId(p.id),q,identity}));
+    register('/ai/channel-comparison', (_p,q) => readPeople({kind:'compare',q}));
     registerAspects(register, reader);
     registerGroups(register, reader, clock);
     registerMayor(register, reader, clock);

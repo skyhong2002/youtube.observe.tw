@@ -1,3 +1,6 @@
+import {createReader} from '../src/db/client.js';
+import {enrichPublicMedia} from '../src/reports/media.js';
+import {peopleReader} from '../src/video-detail-reader.js';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import mysql,{type ResultSetHeader} from 'mysql2/promise';
 import {createHash,randomUUID} from 'node:crypto';
@@ -64,6 +67,27 @@ describe.skipIf(!url)('published person reports through Fastify and MariaDB',() 
         expect(response.statusCode,response.body).toBe(200);
         return response.json().data;
     }
+    it('isolates people reads while preserving all four reports and query validation',async()=>{
+        expect(assertTestDatabaseUrl(process.env.DATABASE_URL!)).toBe(url);
+        const mediaReader=createReader(url);
+        const worker=peopleReader(async()=>{throw Error('unexpected fallback');});
+        try{
+            await expect.poll(()=>worker.ready,{timeout:10000}).toBe(true);
+            const q={date,days:'3'},id=channelIds[0]!;
+            const cases=[
+                ['/people',{kind:'rank',q}],
+                ['/people/'+encodeURIComponent(name),{kind:'person',q,name}],
+                ['/ai/channel-comparison',{kind:'compare',q}],
+                ['/channels/'+id+'/insights',{kind:'channel',q,id}],
+            ] as const;
+            const results=await Promise.all(cases.map(([,input])=>worker.load(input)));
+            for(const [i,[path]] of cases.entries()){
+                await enrichPublicMedia(mediaReader,results[i]);
+                expect(JSON.parse(JSON.stringify(results[i]))).toEqual(await get(path+query));
+            }
+            await expect(worker.load({kind:'rank',q:{days:'0'}})).rejects.toThrow('between 1 and 90');
+        }finally{await worker.close();await mediaReader.close();}
+    },20000);
     it('selects the latest channel source, joins only matching titles and links back to its exact event',async () => {
         const report=await get('/people'+query+'&q='+encodeURIComponent(name));
         expect(report.ranking).toMatchObject([{name,events:2,channels:2,videos:1,tones:{正面:1}}]);

@@ -52,11 +52,13 @@ const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.descriptio
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
 export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader,trends?:TrendStore): ReportService {
     const makeVideoCache=()=>keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
-    let cachedKeywordVideos=makeVideoCache(),revision:string|undefined;
+    // A long-running archive search must not consume the last slot for a
+    // published leaderboard. Each lane still bounds pending work and bytes.
+    let cachedKeywordVideos=makeVideoCache(),cachedRankingVideos=makeVideoCache(),revision:string|undefined;
     function checkPublication(){
         const next=trends?.publication()?.revision;
         if(next!==revision){
-            revision=next;cachedHome=homeResultCache();cachedKeywordVideos=makeVideoCache();
+            revision=next;cachedHome=homeResultCache();cachedKeywordVideos=makeVideoCache();cachedRankingVideos=makeVideoCache();
         }
     }
     const readAggregate=keywordCoverage(reader,coverageReader);
@@ -120,13 +122,15 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // Relative windows stay anchored to the first page across a cursor walk.
         const windowNow=cursor?new Date(cursor.anchor):now;
         const dayFrom=days===null?null:new Date(Date.parse(taipeiDate(windowNow))-days*86400000).toISOString().slice(0,10);
-        const pinned = keyword ? (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source='https://tag.observe.tw' LIMIT 1`))[0] : undefined;
+        const rankedIndex=qualifiedEvidence&&published?trends?.videoPath(published.slot):undefined;
+        const pinned = keyword && !rankedIndex ? (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source='https://tag.observe.tw' LIMIT 1`))[0] : undefined;
         const version=pinned?text(pinned.run_id)||null:null,rule=matchingRuleForSnapshot({matchingRule:pinned?.matching_rule??undefined});
         const lower=exactWindow?taipeiSql(new Date(exactWindow.since)):from?from+' 00:00:00':dayFrom?dayFrom+' 00:00:00':
             hours!==null?taipeiSql(new Date(+windowNow-hours*3600000)):undefined;
         const upper=exactWindow?taipeiSql(new Date(exactWindow.until)):to?taipeiSql(new Date(Date.parse(to+'T00:00:00+08:00')+86400000)):undefined;
         const indexPath=trends?.videoPath(published?.slot);
         const recent=keyword&&indexPath&&(!qualifiedEvidence||published)?recentCandidates(indexPath,keyword,lower,upper,qualifiedEvidence):undefined;
+        if(rankedIndex&&!recent)throw new DataSourceUnavailable();
         const scope = sql `${tagFilter(query)} ${requestedScope==='taxonomy'?sql`AND n.u_id IS NOT NULL`:sql``}
       ${channelId === null ? sql `` : sql `AND v.u_id=${channelId}`}
       ${ids.length ? sql `AND v.u_id IN (${sql.join(ids.map(v => sql `${v}`), sql `, `)})` : sql ``}
@@ -465,7 +469,14 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
     const aiDays = async (query: Query = {}) => readAiDaily(reader,query);
     const relatedDay = topicRelatedCache(reader, clock);
     const api: ReportService = {
-        channels: channelsRows, videos: (query={},scope)=>{if(query.keyword===undefined)return videoRows(query,scope);checkPublication();return cachedKeywordVideos(query,scope,()=>videoRows(query,scope));}, live: liveRows, tags: tagRows, aiDays,
+        channels: channelsRows,
+        videos: (query={},scope)=>{
+            if(query.keyword===undefined)return videoRows(query,scope);
+            checkPublication();
+            const cache=query.rankingPool==='early'&&revision?cachedRankingVideos:cachedKeywordVideos;
+            return cache(query,scope,()=>videoRows(query,scope));
+        },
+        live: liveRows, tags: tagRows, aiDays,
         channel: async (id) => {
             const r = (await reader.rows(sql `SELECT ${channelSelect} FROM urt_channel c LEFT JOIN urt_count n ON n.u_id=c.u_id WHERE c.u_id=${id} AND (c.flag_del IS NULL OR c.flag_del<1) LIMIT 1`))[0];
             if (!r)

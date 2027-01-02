@@ -65,3 +65,17 @@ it('counts repeated acyclic branches against budget while rejecting cyclic DTOs'
  const cycle:any={};cycle.self=cycle;await cache({keyword:'cycle'},undefined,async()=>{calls++;return cycle;});await cache({keyword:'cycle'},undefined,async()=>{calls++;return cycle;});expect(calls).toBe(4);
  const result=await cache({keyword:'simple'},undefined,async()=>({a:leaf,b:leaf}));expect(result).toEqual({a:leaf,b:leaf});
 });
+
+it('reserves published ranking reads during archive saturation and invalidates both caches on publication',async()=>{
+ const gate=deferred<Row[]>();let reads=0,revision='one';
+ const reader:Reader={async rows<T extends Row>(){reads++;return await gate.promise as T[];},async close(){}};
+ const trends={publication:()=>({revision}),videoPath:()=>undefined} as unknown as import('../src/trend-store.js').TrendStore;
+ const service=reports(reader,()=>new Date('2027-01-02T12:00:00Z'),undefined,undefined,undefined,undefined,undefined,trends);
+ const archive=Array.from({length:4},(_,i)=>service.videos({keyword:'term'+i}));
+ await expect(service.videos({keyword:'overflow'})).rejects.toBeInstanceOf(DataSourceUnavailable);
+ const q={keyword:'古巴',rankingPool:'early',since:'2027-01-01T12:00:00.000Z',until:'2027-01-02T12:00:00.000Z'};
+ const ranked=service.videos(q);
+ gate.resolve([]);await Promise.all([...archive,ranked]);
+ await service.videos(q);expect(reads).toBe(5);
+ revision='two';await service.videos(q);await service.videos({keyword:'term0'});expect(reads).toBe(7);
+});

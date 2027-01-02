@@ -23,7 +23,8 @@ export function publicReads(){
         countReport('reportRequests');
         if(!lists.has(path))return load();
         const run=()=>query.q&&path.endsWith('/videos')?search(load,response):load();
-        if(query.cursor!==undefined||Object.values(query).some(v=>typeof v!=='string'))return run();
+        // Keyword lists have their own revision-aware cache in the report service.
+        if(query.keyword!==undefined||query.cursor!==undefined||Object.values(query).some(v=>typeof v!=='string'))return run();
         const key=JSON.stringify([path,params,Object.entries(query).sort(([a],[b])=>a<b?-1:a>b?1:0)]);
         if(key.length>1800)return run();
         let executed=false;
