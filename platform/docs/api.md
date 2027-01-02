@@ -804,6 +804,7 @@ Typed report response; additive response fields are permitted.
 | `limit` | query | {"type":"integer","minimum":1,"maximum":200,"default":50} | Page size. |
 | `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Offset pagination; keep filters and ordering unchanged. |
 | `q` | query | {"type":"string","maxLength":100} | Literal search text; runtime limit is 100 JavaScript UTF-16 code units. |
+| `scope` | query | {"type":"string","enum":["trends","evidence"]} | Default trends returns the shared trend vocabulary when available. Use evidence for the version used by individual video matches and review tools. |
 
 ### /api/v1/keywords
 
@@ -814,6 +815,7 @@ Typed report response; additive response fields are permitted.
 | `limit` | query | {"type":"integer","minimum":1,"maximum":200,"default":50} | Page size. |
 | `offset` | query | {"type":"integer","minimum":0,"maximum":100000,"default":0} | Offset pagination; keep filters and ordering unchanged. |
 | `q` | query | {"type":"string","maxLength":100} | Literal search text; runtime limit is 100 JavaScript UTF-16 code units. |
+| `scope` | query | {"type":"string","enum":["trends","evidence"]} | Default trends returns the shared trend vocabulary when available. Use evidence for the version used by individual video matches and review tools. |
 
 ### /api/v1/videos/{id}/analytics
 
@@ -1298,6 +1300,7 @@ The machine-readable spec is authoritative for complete constraints. Additive fi
 | `rows[].articleCount` | integer | yes |  |
 | `rows[].media` | array | yes |  |
 | `rows[].provenance` | string | yes |  |
+| `rows[].countSource` | string | no | Article counts refer to indexed articles (active), the rolling news pool (news), or the original evidence window (evidence). |
 | `rows[].displayExclusion` | string \| null | no | Explainable display exclusion code; null means eligible. Original vocabulary terms and evidence are retained. |
 | `rows[].rankingEligibility` | object | no |  |
 | `total` | integer | yes |  |
@@ -1313,6 +1316,16 @@ The machine-readable spec is authoritative for complete constraints. Additive fi
 | `window` | null | no |  |
 | `publishedAt` | string \| null | yes | UTC ISO 8601 instant ending in Z, e.g. 2026-10-11T16:00:00.000Z. |
 | `coverage` | string | yes |  |
+| `trendSources` | object | no |  |
+| `trendSources.base` | string | yes |  |
+| `trendSources.active` | string | yes |  |
+| `trendSources.generatedAt` | string | yes | UTC ISO 8601 instant ending in Z, e.g. 2026-10-11T16:00:00.000Z. |
+| `trendSources.checksum` | string | yes |  |
+| `trendSources.news` | string | yes |  |
+| `trendSources.newsWindow` | object | yes |  |
+| `trendSources.newsWindow.since` | string | yes | UTC ISO 8601 instant ending in Z, e.g. 2026-10-11T16:00:00.000Z. |
+| `trendSources.newsWindow.until` | string | yes | UTC ISO 8601 instant ending in Z, e.g. 2026-10-11T16:00:00.000Z. |
+| `trendSources.newsChecksum` | string | yes |  |
 | `upstreamSnapshotConsistent` | boolean | yes |  |
 | `sourceQuality` | object | no |  |
 | `sourceQuality.normalizedTags` | integer | yes |  |
