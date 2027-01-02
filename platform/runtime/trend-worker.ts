@@ -1,3 +1,4 @@
+import { buildVideoIndex } from './video-index.js';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import mysql from 'mysql2/promise';
@@ -50,12 +51,27 @@ async function refresh() {
 
 let vocabulary = store.currentVocabulary();
 let labels = vocabulary?.terms.map(t=>t.term);
+let nextVideos=0, indexing=false;
+async function updateVideos(snapshot:NonNullable<typeof vocabulary>) {
+    const db=await connect();
+    try {
+        await db.query('SET SESSION max_statement_time=10');
+        const anchor=new Date();
+        const meta=await buildVideoIndex(path!,db,snapshot,anchor,
+            AbortSignal.any([shutdown.signal,AbortSignal.timeout(20*60000)]),
+            count=>console.log('VIDEO_INDEX_PROGRESS',count));
+        nextVideos=+anchor+3600000;
+        console.log('VIDEO_INDEX_READY',meta.version,meta.videos,meta.from,meta.until,'next',new Date(nextVideos).toISOString());
+    } finally {
+        db.destroy();
+    }
+}
 let nextRefresh = 0, nextPrune = 0, nextWarm = 0;
 let refreshing = false, staged: Awaited<ReturnType<typeof refresh>> | undefined;
 while (!stopped) {
     const now = Date.now();
     // Download in the background, then switch generations only between day claims.
-    if (staged) {
+    if (staged && !indexing) {
         const {active,candidate} = staged;
         staged = undefined;
         try {
@@ -63,6 +79,7 @@ while (!stopped) {
                 vocabulary = candidate.snapshot;
                 labels = vocabulary.terms.map(t=>t.term);
                 nextWarm = 0;
+                nextVideos = 0;
             }
             console.log('TREND_VOCABULARY_READY',candidate.snapshot.id,active.id,labels?.length);
             nextRefresh = now + 3600000;
@@ -71,12 +88,20 @@ while (!stopped) {
             nextRefresh = now + 300000;
         }
     }
-    if (!refreshing && now >= nextRefresh) {
+    if (!refreshing && !staged && !indexing && now >= nextRefresh) {
         refreshing = true;
         void refresh().then(result=>{ staged=result; }).catch(()=>{
             console.error('TREND_VOCABULARY_FAILED',phase);
             nextRefresh = Date.now()+300000;
         }).finally(()=>{refreshing=false;});
+    }
+    if (vocabulary?.coverage==='trend-vocabulary' && !indexing && !refreshing && now>=nextVideos) {
+        indexing=true;
+        void updateVideos(vocabulary).catch(error=>{
+            const code=String(error?.code??'');
+            if(!stopped) console.error('VIDEO_INDEX_FAILED',/^[A-Z0-9_]+$/.test(code)?code:'invalid_source');
+            nextVideos=Date.now()+300000;
+        }).finally(()=>{indexing=false;});
     }
     if (now>=nextPrune) {
         store.prune(now);

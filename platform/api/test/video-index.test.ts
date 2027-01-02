@@ -1,0 +1,86 @@
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {MySqlDialect} from 'drizzle-orm/mysql-core';
+import type {Connection} from 'mysql2/promise';
+import {it,expect,afterEach} from 'vitest';
+import {TrendStore} from '../src/trend-store.js';
+import {indexedVideo,recentCandidates} from '../src/video-index.js';
+import {videoTagEvidence} from '../src/reports/vocabulary.js';
+import {reports} from '../src/reports/service.js';
+import type {Reader,Row} from '../src/db/client.js';
+import type {RankedPool} from '../src/reports/tag-ranked-pool.js';
+import {buildVideoIndex} from '../../runtime/video-index.js';
+import {trendVocabulary} from '../../runtime/trend-vocabulary.js';
+import {termKey,type VocabularySnapshot} from '../../jobs/src/vocabulary.js';
+
+const now=new Date('2027-01-02T09:30:00Z');
+const video={pk:99,u_id:1,videoId:'SampleVid01',publishedAt:'2027-01-01 10:00:00',title:'🌐古巴 Cuba 古巴外交部',
+    description:'頻道宣傳古巴\n#古巴 #Cuba\nhttps://example.com/古巴\n訪問古巴'};
+const samples=Array.from({length:10},(_,i)=>({...video,pk:i+1,videoId:'SampleVid0'+i,description:'頻道宣傳古巴'}));
+const input={...video,channelId:video.u_id};
+const active={id:'active',generatedAt:now.toISOString(),checksum:'verified',labels:[['古巴',4],['CUBA',2],['古巴外交部',2]] as [string,number][]};
+const pool={provenance:{snapshotId:'news'},entries:[{tag:'新詞',articleCount:15,media:{a:12,b:3}}]} as unknown as RankedPool;
+const base:VocabularySnapshot={id:'base',source:'https://tag.observe.tw',publishedAt:now.toISOString(),window:null,
+    coverage:'observed-article-window',upstreamSnapshotConsistent:false,matchingRule:'youtube-quality-v2',
+    terms:[{term:'原詞',key:termKey('原詞'),articleCount:2,media:[],provenance:'upstream-article-tag-origin-unspecified'}]};
+const current=trendVocabulary(base,active,pool,now);
+const dialect=new MySqlDialect();
+const cleanup:(()=>void)[]=[];
+afterEach(()=>{for(const fn of cleanup.splice(0))fn();});
+async function fixture(){
+    const dir=mkdtempSync(join(tmpdir(),'yt-match-')),path=join(dir,'trend.sqlite'),store=new TrendStore(path);
+    cleanup.push(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+    store.installVocabulary(active,current);
+    const db={query:async(q:string)=>[q.includes('UNION ALL')||q.includes('SET STATEMENT')?samples:[video]]} as unknown as Connection;
+    const build=(snapshot=current.snapshot)=>buildVideoIndex(path,db,snapshot,now,new AbortController().signal);
+    const meta=await build();
+    const queries:string[]=[];
+    const reader:Reader={async rows<T extends Row>(q:Parameters<Reader['rows']>[0]){
+        const {sql}=dialect.sqlToQuery(q);
+        queries.push(sql);
+        const rows:Row[]=sql.includes('SELECT c.run_id')?[{run_id:'archive'}]:sql.includes('COUNT(*) AS total')?[{total:1}]:
+            sql.includes('LIMIT 20')?samples:[video];
+        return rows as T[];
+    },async close(){}};
+    return {path,store,build,meta,reader,queries};
+}
+
+it('publishes complete rolling matches, preserving original offsets, overlaps and template exclusions',async()=>{
+    const {path,meta,reader,store,queries}=await fixture();
+    expect(meta).toMatchObject({from:'2026-12-18 17:30:00',until:'2027-01-02 17:30:00',videos:1});
+    const tags=await videoTagEvidence(reader,video.videoId,store,now);
+    expect(queries).toHaveLength(1);
+    expect(tags.rows.map(r=>r.text)).toEqual(['古巴','Cuba','古巴外交部','古巴']);
+    expect(tags.rows[0]).toMatchObject({field:'title',start:2,end:4,key:termKey('古巴')});
+    expect(recentCandidates(path,'cuba')?.candidates).toHaveLength(1);
+    expect(recentCandidates(path,'古巴')?.candidates).toHaveLength(1);
+    expect(recentCandidates(path,'古巴',undefined,meta.from)).toBeUndefined();
+    expect(indexedVideo(path,{...input,channelId:2},meta.version)).toBeUndefined();
+    expect(indexedVideo(path,{...input,pk:98},meta.version)).toBeUndefined();
+});
+it('rechecks new, older and edited text on demand and keeps the last index on failure',async()=>{
+    const {store,path,reader,meta,build}=await fixture();
+    const changed={...video,title:'新詞',description:'',pk:100};
+    const edit={...reader,rows:async()=>[changed]} as unknown as Reader;
+    expect((await videoTagEvidence(edit,video.videoId,store,now)).rows.map(r=>r.term)).toEqual(['新詞']);
+    expect(indexedVideo(path,{...input,title:'改標題'},meta.version)).toBeUndefined();
+    const next=trendVocabulary(base,{...active,labels:[['新詞',2]]},pool,now);
+    store.installVocabulary(active,next);
+    expect((await videoTagEvidence(reader,video.videoId,store,now))).toMatchObject({status:'matched',rows:[],version:next.snapshot.id});
+    await expect(build({...next.snapshot,matchingRule:'exact-text-v1'})).rejects.toThrow();
+    expect(indexedVideo(path,input,meta.version)?.rows).toHaveLength(4);
+    await build(next.snapshot);
+    expect(indexedVideo(path,input,meta.version)).toBeUndefined();
+    expect(recentCandidates(path,'古巴')?.candidates).toEqual([]);
+});
+it('lists and hydrates only verified keyword hits with the matching version',async()=>{
+    const {reader,store,queries,meta}=await fixture();
+    const result=await reports(reader,()=>now,undefined,undefined,undefined,undefined,store)
+        .videos({keyword:'古巴',from:'2026-12-27',to:'2027-01-02'});
+    expect(result.evidenceCoverage).toMatchObject({vocabularyVersion:meta.version,indexedVideos:1});
+    expect(result.rows[0].keywordEvidence?.map(hit=>hit.field)).toEqual(['title','description']);
+    const query=queries.find(q=>q.includes('JSON_TABLE'))!;
+    for(const clause of ['m.channel_id=v.u_id','BINARY v.videoId=BINARY m.video_id','source_text_sha256=BINARY SHA2','newer.pk>v.pk'])expect(query).toContain(clause);
+    expect(query).not.toContain('ts_video_tag_evidence');
+});

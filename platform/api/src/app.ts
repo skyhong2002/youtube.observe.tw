@@ -90,7 +90,7 @@ export function buildApp(options: AppOptions = {}) {
     const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
-        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000});
+        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},options.trends);
     const reportDataSourceFailure = dataSourceReporter();
     app.decorate('keywordRankingChanged',()=>service.invalidateKeywordRanking());
     if(options.publicApi!==false)registerPublicApiPolicy(app,{clock,...options.publicApi});
@@ -211,7 +211,7 @@ export function buildApp(options: AppOptions = {}) {
     register('/keywords/:keyword/illustration',p=>tagIllustration.report(p.keyword!));
     register('/keywords/illustrations',()=>tagIllustration.pictures());
     register('/videos/:id', (p) => service.video(videoId(p.id)));
-    register('/videos/:id/tags', (p) => videoTagEvidence(reader, videoId(p.id)));
+    register('/videos/:id/tags', (p) => videoTagEvidence(reader, videoId(p.id),options.trends,clock()));
     register('/live/current', (_p, q) => service.live(q));
     register('/live/upcoming', () => upcomingLive(reader, clock()));
     register('/tags', (_p, q) => service.tags(q));

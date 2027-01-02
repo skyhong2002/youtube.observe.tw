@@ -1,5 +1,5 @@
 import type { ActiveLabels, trendVocabulary } from '../../runtime/trend-vocabulary.js';
-import type { VocabularySnapshot } from '../../jobs/src/vocabulary.js';
+import { termKey, type VocabularySnapshot } from '../../jobs/src/vocabulary.js';
 import { DatabaseSync } from 'node:sqlite';
 import { asciiCaseFold } from '../../shared/ascii-case.js';
 import type { TrendAnalysis, TrendProgress, TrendWindow } from '../../shared/keyword-trends.js';
@@ -50,7 +50,7 @@ function buckets(w: TrendWindow) {
 // creates work. Old results remain visible until their replacement commits.
 export class TrendStore {
     private db: DatabaseSync;
-    constructor(path: string) {
+    constructor(readonly path: string) {
         this.db = new DatabaseSync(path);
         this.db
             .exec(`PRAGMA busy_timeout=250; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA max_page_count=524288;
@@ -68,6 +68,42 @@ export class TrendStore {
     activeLabels(): ActiveLabels | undefined {
         const row = this.db.prepare('SELECT active FROM catalog WHERE id=1').get();
         if (row) return JSON.parse(String(row.active));
+    }
+    catalogVersion() {
+        const row = this.db.prepare("SELECT json_extract(metadata,'$.id') version FROM catalog WHERE id=1").get();
+        return row ? String(row.version) : undefined;
+    }
+    private lookup?: { id:string; prefixes:Map<string,string[]> };
+    // For archival reads cache only label prefixes. The normal matcher receives
+    // every possible literal match, including overlaps and ASCII case aliases.
+    vocabularyForText(title:string, description:string) {
+        return this.transaction(()=>{
+            const row=this.db.prepare('SELECT metadata FROM catalog WHERE id=1').get();
+            if(!row) return;
+            const snapshot=JSON.parse(String(row.metadata)) as VocabularySnapshot;
+            if(this.lookup?.id!==snapshot.id) {
+                const prefixes=new Map<string,string[]>();
+                for(const row of this.db.prepare('SELECT term FROM labels').iterate()) {
+                    const label=String(row.term), prefix=asciiCaseFold(label.slice(0,2));
+                    const bucket=prefixes.get(prefix)??[];
+                    bucket.push(label);
+                    prefixes.set(prefix,bucket);
+                }
+                this.lookup={id:snapshot.id,prefixes};
+            }
+            const possible=new Set<string>();
+            for(const value of [title,description]) {
+                const text=asciiCaseFold(value);
+                for(let i=0;i<text.length;i++) {
+                    possible.add(text[i]);
+                    possible.add(text.slice(i,i+2));
+                }
+            }
+            snapshot.terms=[];
+            for(const key of possible) for(const term of this.lookup.prefixes.get(key)??[])
+                snapshot.terms.push({term,key:termKey(term),articleCount:0,media:[],provenance:'upstream-article-tag-origin-unspecified'});
+            return snapshot;
+        },false);
     }
     currentVocabulary(): VocabularySnapshot | undefined {
         return this.transaction(() => {

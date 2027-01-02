@@ -1,9 +1,11 @@
+import type {TrendStore} from '../trend-store.js';
+import {recentCandidates} from '../video-index.js';
 import type {RankedPoolClient} from './tag-ranked-pool.js';
 import type {HomeDiagnosticCallback} from './home-diagnostics.js';
 import {homeResultCache} from './home-result-cache.js';
 import {matchingRuleForSnapshot,tagDisplayExclusion} from '../../../shared/youtube-match-policy.js';
 import {maintainedKeywordIdentities} from './keyword-alias.js';
-import {enrichKeywordEvidence} from './keyword-evidence.js';
+import {enrichKeywordEvidence,enrichIndexedEvidence} from './keyword-evidence.js';
 import {keywordCandidateSource, keywordIdentityPredicate, latestKeywordVideo, newerKeywordVideo} from './keyword-candidates.js';
 import {keywordVideoCache} from './keyword-video-cache.js';
 import {cursorPk,cursorTimestamp,decodeVideoCursor,encodeVideoCursor,videoFilterDigest} from '../public-api/cursor.js';
@@ -47,7 +49,7 @@ export interface ReportService {
 const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.description,c.publishedAt,c.mtime,c.stime,c.ctime,
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
-export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource): ReportService {
+export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,trends?:TrendStore): ReportService {
     let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>[value.keywords,value.keywordToday].every(w=>w.status==='synchronized'&&w.exclusions?.youtubePolicyVersion===YOUTUBE_DISPLAY_POLICY_VERSION),{store:keywordStore});
     const cachedKeywordVideos=keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // InnoDB has no stored row count: the unfiltered archive total scans an index
@@ -114,13 +116,19 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
       ${dayFrom===null?sql``:sql`AND v.publishedAt>=${dayFrom+' 00:00:00'} AND v.publishedAt<=${taipeiDate(windowNow)+' 23:59:59'}`} ${cursor?sql`AND v.pk<=${cursor.maxPk}`:sql``}`;
         const pinned = keyword ? (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source='https://tag.observe.tw' LIMIT 1`))[0] : undefined;
         const version=pinned?text(pinned.run_id)||null:null,rule=matchingRuleForSnapshot({matchingRule:pinned?.matching_rule??undefined});
-        if(cursor&&cursor.vocabulary!==version)throw new BadQuery('Vocabulary changed; restart video pagination.');
-        if (keyword && !version)
+        const lower=exactWindow?taipeiSql(new Date(exactWindow.since)):from?from+' 00:00:00':dayFrom?dayFrom+' 00:00:00':
+            hours!==null?taipeiSql(new Date(+windowNow-hours*3600000)):undefined;
+        const upper=exactWindow?taipeiSql(new Date(exactWindow.until)):to?taipeiSql(new Date(Date.parse(to+'T00:00:00+08:00')+86400000)):undefined;
+        const recent=keyword&&trends&&!qualifiedEvidence?recentCandidates(trends.path,keyword,lower,upper):undefined;
+        const listingVersion=recent?.version??version;
+        if(cursor&&cursor.vocabulary!==listingVersion)throw new BadQuery('Vocabulary changed; restart video pagination.');
+        if (keyword && !listingVersion)
             return { rows: [], total: 0, hasNext:false,totalStatus:'exact',limit, offset,...(column==='publishedAt'?{nextCursor:null}:{}), evidenceCoverage: { status: 'not-synchronized', vocabularyVersion: null } };
-        const fresh = sql `m.rule_version=${rule} AND m.source_pk=v.pk AND BINARY m.source_text_sha256=BINARY ${videoTextDigest()}`;
+        const fresh = recent ? sql`BINARY m.source_text_sha256=BINARY ${videoTextDigest()}` : sql `m.rule_version=${rule} AND m.source_pk=v.pk AND BINARY m.source_text_sha256=BINARY ${videoTextDigest()}`;
         // utf8mb4_bin still uses PAD SPACE equality; an upstream label with a
         // trailing space must not match another exact vocabulary identity.
-        let identities=keyword&&version?await maintainedKeywordIdentities(reader,version,keyword):[];
+        const includeArchive=!recent || !lower || lower<recent.from;
+        let identities=keyword&&version&&includeArchive?await maintainedKeywordIdentities(reader,version,keyword):[];
         if(qualifiedEvidence){
             if(!rankingPools)throw new DataSourceUnavailable();
             let qualified:Set<string>;try{qualified=new Set((await rankingPools.load(exactWindow!)).entries.map(e=>e.tag));}catch{throw new DataSourceUnavailable();}
@@ -134,7 +142,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             WHERE ${termRange}
             LIMIT 1 OFFSET 8192`)).length>0;
         const shortWindow=(days!==null && days<=7) || (from && to && Date.parse(to)-Date.parse(from)<=7*86400000);
-        const byDate=keyword && shortWindow && await wideKeyword();
+        const byDate=!recent && keyword && shortWindow && await wideKeyword();
         // The match key is unique. EXISTS avoids duplicates across aliases,
         // fields and offsets. Check the digest only after an exact evidence hit.
         const marker=sql`STRAIGHT_JOIN ts_video_tag_matches m ON m.video_id=CONVERT(v.videoId USING ascii)
@@ -155,7 +163,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
         const tagScoped=requestedScope==='taxonomy'||idList(query.tagid).length>0||idList(query.or).length>0||idList(query.not).length>0;
-        const plainHistory=!!keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
+        const plainHistory=!recent && !!keyword && !cursor && column==='publishedAt' && !term && !tagScoped &&
            channelId===null && !ids.length && !exactWindow && !from && !to &&
            hours===null && min===null && dayFrom===null;
         // The version_term index also carries the evidence PK (including video_id).
@@ -166,7 +174,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             STRAIGHT_JOIN (SELECT DISTINCT BINARY video_id AS video_id FROM ts_video_tag_evidence WHERE ${termRange}) term_ids
                 ON term_ids.video_id=BINARY v.videoId
             ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id`
-            : keyword ? keywordCandidateSource(version!,identities,rule,plainHistory && offset+limit>512) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
+            : keyword ? keywordCandidateSource(version!,identities,rule,plainHistory && offset+limit>512,recent) : sql`FROM urt_video v LEFT JOIN urt_count n ON n.u_id=v.u_id`;
         let prefixPage:{rows:Row[];hasNext:true;total:null;totalStatus:'not-computed'}|undefined;
         // A bounded covering-index probe only chooses the plan. Repeated
         // evidence is not a count of videos. Rare terms keep the exact path.
@@ -188,7 +196,23 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             }
             // Never infer a last page, empty result or total from a prefix.
         }
+        // Archive rows precede the index window in time. For a common term,
+        // one extra verified recent hit proves a newest-first page without
+        // scanning years of evidence. Fall back for sparse or deep pages.
+        let indexedPage:Row[]|undefined;
+        if(recent && identities.length && column==='publishedAt' && offset+limit<=512 &&
+            recent.candidates.length>offset+limit && await wideKeyword()){
+            const indexed=keywordCandidateSource(version!,[],rule,false,recent);
+            const boundary=cursor?sql`AND (v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}))`:sql``;
+            const page=await reader.rows(sql`SELECT ${fields} FROM (
+                SELECT STRAIGHT_JOIN v.pk ${indexed} WHERE ${where} ${boundary}
+                ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}
+            ) recent_keys STRAIGHT_JOIN urt_video v ON v.pk=recent_keys.pk
+            LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'keyword-video-page'});
+            if(page.length>limit) indexedPage=page.slice(0,limit);
+        }
         const selection=async():Promise<{rows:Row[];hasNext:boolean}>=>{
+            if(indexedPage) return {rows:indexedPage,hasNext:true};
             // Keyset continuation: DESC publishedAt then pk, NULL publication last.
             // It takes the same boundary path as offset pages: on its own the
             // predicate matches nearly the whole archive, and the publishedAt,pk
@@ -224,6 +248,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
         };
         const count=async():Promise<{total:number|null;totalStatus:VideoCollection['totalStatus']}>=>{
+            if(indexedPage) return {total:null,totalStatus:'not-computed'};
             // Exact substring counts require scanning the full text table and can
             // exceed the production deadline. Never invent a total from page size.
             if(term)return {total:null,totalStatus:'not-computed'};
@@ -240,7 +265,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // The unbounded historical coverage scan is independent of the indexed
         // keyword result and can hash every description in the archive. Do not
         // run it on a public cache miss; a bounded period can request coverage.
-        const omitHistoricalCoverage=!!keyword&&!from&&!dayFrom&&!exactWindow&&hours===null&&channelId===null;
+        const omitHistoricalCoverage=!!recent||!!keyword&&!from&&!dayFrom&&!exactWindow&&hours===null&&channelId===null;
         const coverage=async():Promise<Row[]|null>=>{
             if(!keyword)return [];
             if(omitHistoricalCoverage)return null;
@@ -283,15 +308,20 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             try{
                 // Already-returned rows may have been deleted before MAX(pk).
                 const ceiling=rows.reduce((max,row)=>{const pk=cursorPk(row.pk);return BigInt(pk)>BigInt(max)?pk:max;},cursorPk(maxPk??last.pk));
-                nextCursor=encodeVideoCursor({v:1,publishedAt:cursorTimestamp(last.publishedAt),pk:cursorPk(last.pk),maxPk:ceiling,anchor:cursor?.anchor??now.toISOString(),filters:filterDigest,vocabulary:version});
+                nextCursor=encodeVideoCursor({v:1,publishedAt:cursorTimestamp(last.publishedAt),pk:cursorPk(last.pk),maxPk:ceiling,anchor:cursor?.anchor??now.toISOString(),filters:filterDigest,vocabulary:listingVersion});
             }
             catch{throw new DataQueryFailed('INVALID_VIDEO_CURSOR_BOUNDARY');}
         }
         const c = coverageRows?.[0];
         const listingScope=keyword?'keyword':requestedScope??(channelId!==null?'channel':idList(query.tagid).length||idList(query.or).length||idList(query.not).length?'taxonomy':'general');
         const enriched=await enrichVideoListings(reader,rows,listingScope,listingScope==='taxonomy'?await names():new Map());
-        if(keyword&&version)await enrichKeywordEvidence(reader,enriched,version,rule,identities);
-        return { rows: enriched, total,hasNext,totalStatus, limit, offset,...(column==='publishedAt'?{nextCursor}:{}),evidenceCoverage:{totalStatus,...(keyword? { status: 'synchronized', vocabularyVersion: version, coverageStatus:omitHistoricalCoverage?'not-calculated':coverageRows===null?'unavailable':'available',sourceVideos:coverageRows===null?null:integer(c?.sourceVideos) ?? 0, freshVideos:coverageRows===null?null:integer(c?.freshVideos) ?? 0, staleVideos:coverageRows===null?null:integer(c?.staleVideos) ?? 0, unprocessedVideos:coverageRows===null?null:integer(c?.unprocessedVideos) ?? 0, keywordMatchedVideos: total }:{})} };
+        if(keyword && recent && trends) {
+            const archive=await enrichIndexedEvidence(reader,rows,enriched,trends.path,recent,keyword);
+            if(version) await enrichKeywordEvidence(reader,archive,version,rule,identities);
+        } else if(keyword&&version)await enrichKeywordEvidence(reader,enriched,version,rule,identities);
+        return { rows: enriched, total,hasNext,totalStatus, limit, offset,...(column==='publishedAt'?{nextCursor}:{}),evidenceCoverage:{totalStatus,...(keyword? { status: 'synchronized', vocabularyVersion: listingVersion,
+            ...(recent?{archiveVersion:includeArchive?version:null,indexedFrom:recent.from,indexedUntil:recent.until,indexedVideos:recent.videos,indexedAt:recent.matchedAt}:{}),
+            coverageStatus:recent&&lower?'partial':omitHistoricalCoverage?'not-calculated':coverageRows===null?'unavailable':'available',sourceVideos:coverageRows===null?null:integer(c?.sourceVideos) ?? 0, freshVideos:coverageRows===null?null:integer(c?.freshVideos) ?? 0, staleVideos:coverageRows===null?null:integer(c?.staleVideos) ?? 0, unprocessedVideos:coverageRows===null?null:integer(c?.unprocessedVideos) ?? 0, keywordMatchedVideos: total }:{})} };
     };
     const liveRows = (query: Query = {}) => currentLive(reader,query,clock,names);
     const tagRows = async (query: Query = {}): Promise<Collection<TagRow>> => {

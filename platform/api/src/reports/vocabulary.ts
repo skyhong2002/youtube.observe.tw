@@ -1,3 +1,5 @@
+import { indexedVideo, renderHits, matchVideo } from '../video-index.js';
+import { buildDescriptionTemplateProfile } from '../../../jobs/src/description-templates.js';
 import type { TrendStore } from '../trend-store.js';
 import {rankingPoolWindows,type RankedPoolClient} from './tag-ranked-pool.js';
 import {tagDisplayExclusion,matchingRuleForSnapshot} from '../../../shared/youtube-match-policy.js';
@@ -5,7 +7,7 @@ import { sourceTextFingerprint } from '../../../shared/video-fingerprint.js';
 import { sql } from 'drizzle-orm';
 import type { Reader } from '../db/client.js';
 import type { VocabularyData, VocabularyTerm, VideoTagEvidenceData } from '../contracts.js';
-import { object, list, text, integer, timestamp, timestampWindow } from './normalize.js';
+import { object, list, text, integer, timestamp, timestampWindow, taipeiSql } from './normalize.js';
 import { page, NotFound, search, type Query } from './query.js';
 import { vocabularySourceQuality } from './vocabulary-quality.js';
 import {ADMIN_RANKING_EXCLUSION,rankingDisplayExclusions} from './keyword-overlay.js';
@@ -43,10 +45,26 @@ export async function vocabulary(reader: Reader, query: Query = {},poolClient?:R
     const filtered = terms.filter(t => matches === null || matches.has(t.key)).sort((a, b) => b.articleCount - a.articleCount || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     return annotate({ rows: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset, version: row ? text(row.id) : null, source, attribution: '標籤來源：新文易數（tag.observe.tw）', window: timestampWindow(window), publishedAt: timestamp(snapshot.publishedAt), coverage: snapshot.coverage === 'all-current-indexed-article-tags' ? 'all-current-indexed-article-tags' : 'observed-article-window', upstreamSnapshotConsistent: snapshot.upstreamSnapshotConsistent === true, ...(sourceQuality ? { sourceQuality } : {}) });
 }
-export async function videoTagEvidence(reader: Reader, videoId: string): Promise<VideoTagEvidenceData> {
-    const v = (await reader.rows(sql `SELECT pk,videoId,title,description FROM urt_video WHERE videoId=${videoId} AND BINARY videoId=BINARY ${videoId} ORDER BY pk DESC LIMIT 1`))[0];
+export async function videoTagEvidence(reader: Reader, videoId: string, trends?:TrendStore, now=new Date()): Promise<VideoTagEvidenceData> {
+    const v = (await reader.rows(sql `SELECT pk,videoId,title,description,u_id FROM urt_video WHERE videoId=${videoId} AND BINARY videoId=BINARY ${videoId} ORDER BY pk DESC LIMIT 1`))[0];
     if (!v)
         throw new NotFound();
+    const versionId=trends?.catalogVersion(), channelId=integer(v.u_id), pk=integer(v.pk);
+    if(trends && versionId && channelId && pk && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        const video={pk,videoId,channelId,title:text(v.title),description:text(v.description)};
+        const indexed=indexedVideo(trends.path,video,versionId);
+        if(indexed) return indexed;
+        // New uploads, edited videos and older publications need current matches
+        // even before the next scheduled pass. A public read never creates work.
+        const sample=await reader.rows(sql`SELECT pk,videoId,publishedAt,LEFT(description,20001) description
+            FROM urt_video WHERE u_id=${channelId} AND publishedAt>='1000-01-01 00:00:00' AND publishedAt<=${taipeiSql(now)}
+            ORDER BY publishedAt DESC,pk DESC LIMIT 20`);
+        const profile=buildDescriptionTemplateProfile(channelId,sample.map(r=>({
+            pk:Number(r.pk), videoId:text(r.videoId),publishedAt:text(r.publishedAt),description:text(r.description),
+        })));
+        const snapshot=trends.vocabularyForText(video.title,video.description);
+        if(snapshot) return renderHits(video,matchVideo(video,snapshot,profile),snapshot.id,now.toISOString());
+    }
     const current = (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id WHERE c.source=${source} AND r.status='published' LIMIT 1`))[0];
     const version = current ? text(current.run_id) : null,rule=matchingRuleForSnapshot({matchingRule:current?.matching_rule??undefined});
     const base = { videoId, version, matchedAt: null, source, rows: [], status: 'not-matched' } as VideoTagEvidenceData;

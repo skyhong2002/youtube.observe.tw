@@ -1,3 +1,5 @@
+import {asciiCaseFold} from '../../../shared/ascii-case.js';
+import {indexedVideo,type IndexMeta} from '../video-index.js';
 import {sql} from 'drizzle-orm';
 import {DataSourceUnavailable,type Reader,type Row} from '../db/client.js';
 import type {VideoRow} from '../contracts.js';
@@ -34,4 +36,29 @@ export function boundedKeywordEvidence(rows:Row[],ids:Set<string>){
   entries.push({term:row.term,field:row.field_name as 'title'|'description'|'caption',snippet:row.snippet,start,end,snippetStart});result.set(row.video_id,entries);
  }
  return result;
+}
+
+export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:VideoRow[],path:string,meta:IndexMeta,keyword:string){
+    const selected=new Map<number,VideoRow>(), archive:VideoRow[]=[];
+    for(const [i,row] of rows.slice(0,50).entries()){
+        const date=String(row.publishedAt);
+        if(date>=meta.from && date<meta.until) selected.set(Number(row.pk),videos[i]);
+        else archive.push(videos[i]);
+    }
+    if(!selected.size) return archive;
+    try {
+        const sources=await reader.rows(sql`SELECT pk,videoId,u_id,title,description FROM urt_video
+            WHERE pk IN (${sql.join([...selected.keys()].map(pk=>sql`${pk}`),sql`,`)}) LIMIT 50`,{operation:'keyword-video-snippets'});
+        for(const row of sources){
+            const pk=Number(row.pk),video=selected.get(pk);
+            if(!video || video.id!==row.videoId) continue;
+            const evidence=indexedVideo(path,{pk,videoId:video.id,channelId:Number(row.u_id),
+                title:String(row.title??''),description:String(row.description??'')},meta.version);
+            video.keywordEvidence=evidence?.rows.filter(hit=>asciiCaseFold(hit.term)===asciiCaseFold(keyword))
+                .slice(0,3).map(({term,field,start,end,snippet,snippetStart})=>({
+                    term,field:field==='title'?'title':'description',start,end,snippet,snippetStart,
+                }))??[];
+        }
+    } catch(error) { if(!(error instanceof DataSourceUnavailable)) throw error; }
+    return archive;
 }
