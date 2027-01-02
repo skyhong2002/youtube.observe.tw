@@ -1,3 +1,4 @@
+import {countReport} from '../report-counters.js';
 import {readQueue} from '../report-admission.js';
 import {indexedSearch,type Lookup} from '../archive-search.js';
 import type {TrendStore} from '../trend-store.js';
@@ -255,6 +256,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     before:cursor?.publishedAt,maxPk:cursor?.maxPk};
                 const match=await lookup(input);
                 if(match&&!match.broad){
+                    countReport('searchIndexed');
                     return indexedSearch(reader,match,fields,filter,order,column,limit,offset);
                 }
                 // For a broad term, prove a newest-first page in a smaller
@@ -263,15 +265,16 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 if(match?.broad&&column==='publishedAt'&&offset+limit<=1000){
                     const end=[upper,cursor?.publishedAt].filter((v):v is string=>!!v).sort()[0];
                     const anchor=end?Date.parse(end.replace(' ','T')+'+08:00'):+windowNow;
-                    const start=taipeiSql(new Date(anchor-14*86400000));
-                    if(!lower||start>lower){
+                    for(const days of [14,180]){
+                        const start=taipeiSql(new Date(anchor-days*86400000));
+                        if(lower&&start<=lower)break;
                         const prefix=await lookup({...input,lower:start});
-                        if(prefix&&!prefix.broad){
-                            const page=await indexedSearch(reader,prefix,fields,sql`${filter} AND v.publishedAt>=${start}`,order,column,limit,offset);
-                            if(page.hasNext)return page;
-                        }
+                        if(!prefix||prefix.broad)break;
+                        const page=await indexedSearch(reader,prefix,fields,sql`${filter} AND v.publishedAt>=${start}`,order,column,limit,offset);
+                        if(page.hasNext){countReport('searchPrefix');return page;}
                     }
                 }
+                countReport(!match?'searchIndexUnavailable':'searchBroadFallback');
             }
             if(extended && byDate && column==='publishedAt' && !term && offset+limit<=512){
                 const rows=await reader.rows(sql`SELECT ${fields} FROM (
@@ -316,7 +319,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // for one more row. For a dense category a verified prefix is
             // enough. Otherwise enumerate only videos of eligible channels.
             // Keep ties deterministic and never infer a total from the prefix.
-            if(indexedTags&&column!=='publishedAt'&&offset+limit<=1000&&!lower&&!upper&&channelId===null&&!ids.length){
+            if(indexedTags&&offset+limit<=1000&&!cursor&&!lower&&!upper&&channelId===null&&!ids.length){
                 const rows=await reader.rows(sql`SELECT ${fields} FROM (
                     SELECT v.pk FROM urt_video v ORDER BY ${order} LIMIT 8192
                 ) ranked STRAIGHT_JOIN urt_video v ON v.pk=ranked.pk
@@ -357,6 +360,23 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
             }
             if(!keyword&&!term&&column!=='publishedAt'&&(channelId!==null||ids.length)){
+                // Compare covering indexes before fetching hundreds of
+                // thousands of full records for a large channel. Materialize
+                // the owner PKs (unlimited LIMIT prevents derived merging).
+                // Only an extra survivor proves the exact page in this prefix.
+                if(channelId!==null&&!ids.length&&!taggedScope&&!lower&&!upper&&min===null&&offset+limit<=1000){
+                    const metric=sql.identifier(column);
+                    const prefix=await reader.rows(sql`SELECT ${fields} FROM (
+                        SELECT ranked.pk FROM (
+                            SELECT pk,${metric} FROM urt_video ORDER BY ${metric} DESC,pk DESC LIMIT 131072
+                        ) ranked STRAIGHT_JOIN (
+                            SELECT pk FROM urt_video WHERE u_id=${channelId} LIMIT 18446744073709551615
+                        ) matching ON matching.pk=ranked.pk
+                        ORDER BY ranked.${metric} DESC,ranked.pk DESC LIMIT ${limit+1} OFFSET ${offset}
+                    ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
+                    LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'video-list-page'});
+                    if(prefix.length>limit)return {rows:prefix.slice(0,limit),hasNext:true};
+                }
                 // A global metric index can scan millions of unrelated rows
                 // for a small channel. Sort only the matching owner keys.
                 // Adding zero preserves integer order and the NULL tail while

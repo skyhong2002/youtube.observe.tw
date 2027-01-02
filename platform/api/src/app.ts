@@ -296,7 +296,7 @@ export function buildApp(options: AppOptions = {}) {
     registerAspects(register, reader);
     registerGroups(register, reader, clock);
     registerMayor(register, reader, clock);
-    registerMayorPerson(register, reader, clock);
+    registerMayorPerson(register, reader, clock, archive?.lookup);
     registerEditorialPublic(register, reader);
     registerPromptPreview(register, reader, clock);
     registerEventExtra(register, service);

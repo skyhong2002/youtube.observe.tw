@@ -86,3 +86,17 @@ it('keeps channel insight waiters out of the main listing queue',async()=>{
     try{expect(await admit('/videos',response(),async()=>1)).toBe(1);}
     finally{gate.resolve();await Promise.all(active);}
 });
+
+it('allows a short stall on the reserved evidence reader without starting extra work',async()=>{
+ vi.useFakeTimers();
+ const admit=reportAdmission(),gate=deferred<void>(),run=vi.fn(async()=>1);
+ const response=()=>new EventEmitter() as ServerResponse;
+ const jobs=Array.from({length:4},()=>admit('/videos/:id/tags',response(),()=>gate.promise));
+ try{
+   const waiting=admit('/videos/:id/tags',response(),run);
+   await vi.advanceTimersByTimeAsync(3500);
+   expect(run).not.toHaveBeenCalled();
+   gate.resolve();
+   expect(await waiting).toBe(1);
+ }finally{gate.resolve();await Promise.all(jobs);vi.useRealTimers();}
+});

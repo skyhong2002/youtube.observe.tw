@@ -34,6 +34,18 @@ describe.skipIf(!url)('neutral mayor-person bounded source MariaDB contract',()=
   const city=await get('/api/v1/mayor/cities/taipei?from='+day+'&to='+day+'&type=views');expect(data.summary.rolling.value).toBe(city.data.rows[0][name]);expect(data.summary.rolling.sharePercent).toBe(city.data.rows[0][name+'：占比']);
   expect(data.rows.filter((r:any)=>r.kind==='來源影片').map((r:any)=>r.name.href)).toEqual(['/videos/'+id]);expect(meta.coverage).toMatchObject({comparableDays:true,rollingComplete:true,referenceCache:'legacy'});
  });
+ it('ranks only same-day text matches by exact views and descending PK, capped at eight',async()=>{
+  const term='日查'+suffix,videoId=(i:number)=>'D'+suffix+i;
+  const counts=['9007199254740993','9007199254740992',50,50,40,30,20,10,5,null,1000,1001,1002];
+  for(const [i,views] of counts.entries()){
+   const at=i===10?previous+' 23:59:59':i===11?'2077-03-08 00:00:00':day+(i===0?' 00:00:00':' 23:59:59');
+   await db.execute("INSERT INTO urt_video(u_id,videoId,title,publishedAt,ctime,viewCount,id,channelId,thumbnails,channelTitle,playlistId,position,description) VALUES(?,?,?,?,?,?,'fixture','fixture','','fixture','fixture',0,?)",
+    [uid,videoId(i),i===12||i===1?'Other title':term,at,stamp,views,i===1?term:'']);
+  }
+  const {data}=await get('/api/v1/mayor/cities/taipei/people/'+encodeURIComponent(term)+'/days/'+day);
+  expect(data.rows.filter((r:any)=>r.kind==='來源影片').map((r:any)=>r.name.href))
+   .toEqual([0,1,3,2,4,5,6,7].map(i=>'/videos/'+videoId(i)));
+ });
  it('withholds pending latest buckets without reverting to old revisions or inventing comparable totals',async()=>{
   await db.execute('INSERT INTO ts_tag_cache_lineage(selection_key,the_date,vocabulary_version,coverage,rule_version,status,generated_at,unknown_view_videos) VALUES(?,?,?,?,?,?,?,0)',['[[4],[],[]]',day,'fixture','full','fixture','pending',stamp]);
   try{const {data,meta}=await get();expect(data.summary.daily).toMatchObject({observedCategories:3,observedTotal:6,total:null});expect(data.summary.change).toBeNull();expect(data.summary.rolling.observedBuckets).toBe(27);expect(meta.coverage.signals.withheldBuckets).toBe(1);}finally{await db.execute('DELETE FROM ts_tag_cache_lineage WHERE the_date=? AND selection_key=?',[day,'[[4],[],[]]']);}
@@ -56,6 +68,23 @@ describe.skipIf(!url)('neutral mayor-person bounded source MariaDB contract',()=
  it('independent deterministic summary remains when the AI output is withheld',async()=>{
   const key={city_key:'taipei',person:name,the_date:day,user_token:suffix};await db.execute('INSERT INTO ts_ai_runs(run_id,workflow,business_key_sha256,input_sha256,input_json,status,result_json,target_pk,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[runId,'ai.mayor_person',aiBusinessKey('urt_mayor_person_ai',key),'0'.repeat(64),'{}','validated','{}',aiPk,stamp,stamp]);
   try{const {data,meta}=await get();expect(meta.coverage.ai.withheldSources).toBe(1);expect(data.summary.daily.total).toBe(10);expect(data.notes.some((n:string)=>n.startsWith('AI 摘要：'))).toBe(false);expect(data.notes.join(' ')).toContain('增加 6');}finally{await db.execute('DELETE FROM ts_ai_runs WHERE run_id=?',[runId]);}
+ });
+ it('selects the newest literal match within all 365 Taipei dates, falling back only on a miss',async()=>{
+  const term='查%_'+suffix,path='/api/v1/mayor/cities/taipei/people/'+encodeURIComponent(term);
+  const oldest=new Date(Date.parse('2077-03-09')-364*86400000).toISOString().slice(0,10);
+  let n=0;
+  async function add(at:string,title:string,description=''){
+   await db.execute("INSERT INTO urt_video(u_id,videoId,title,publishedAt,ctime,viewCount,id,channelId,thumbnails,channelTitle,playlistId,position,description) VALUES(?,?,?,?,?,?,'fixture','fixture','','fixture','fixture',0,?)",
+    [uid,'A'+suffix+(++n),title,at,stamp,100-n,description]);
+  }
+  await add('2077-03-10 00:00:00',term);
+  await add('2076-03-09 23:59:59',term);
+  await add('2077-03-09 11:00:00','查XX'+suffix);
+  expect((await get(path)).meta.coverage).toMatchObject({date:'2077-03-08',dateSource:'yesterday'});
+  await add(oldest+' 00:00:00',term);
+  expect((await get(path)).meta.coverage).toMatchObject({date:oldest,dateSource:'source-video'});
+  await add('2077-03-09 23:59:59','Other',term);
+  expect((await get(path)).meta.coverage).toMatchObject({date:'2077-03-09',dateSource:'source-video'});
  });
  it('default AI anchor excludes future and old dates, accepts visible boundary history and preserves explicit old dates',async()=>{
   const path='/api/v1/mayor/cities/taipei/people/'+encodeURIComponent(name),today='2077-03-09',oldest=new Date(Date.parse(today)-364*86400000).toISOString().slice(0,10),expired=new Date(Date.parse(today)-365*86400000).toISOString().slice(0,10);

@@ -1,3 +1,4 @@
+import {mayorVideoDayLookup} from '../src/reports/mayor-person.js';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -35,12 +36,18 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
     }
     expect((await get('巴臺')).rows).toEqual([]);
     expect((await get('古巴',{from:'2034-07-12'})).rows).toEqual([]);
+    const annual=mayorVideoDayLookup(reader,async input=>index.lookup(input));
+    expect(await annual('2034-07-12','古巴%_=')).toBe('2034-07-11');
+    expect(await annual('2034-07-10','古巴%_=')).toBeNull();
+    const windows:(string|undefined)[]=[];
     const broad=reports(reader,()=>new Date('2034-07-12T04:00:00Z'),undefined,undefined,undefined,undefined,undefined,undefined,
-        async input=>input.lower?index.lookup(input):{keys:new Uint32Array(),since:'2020-01-01 00:00:00',high:0,broad:true});
+        async input=>{windows.push(input.lower);return input.lower?index.lookup(input):{keys:new Uint32Array(),since:'2020-01-01 00:00:00',high:0,broad:true};});
     const scoped={channelId:String(uid),limit:'2'};
     expect((await broad.videos({...scoped,q:term})).rows.map(v=>v.id)).toEqual((await get(term)).rows.map(v=>v.id));
+    expect(windows).toHaveLength(2);windows.length=0;
     // A prefix lacking an extra hit still has to check earlier history.
     expect((await broad.videos({...scoped,q:'古巴'})).rows.map(v=>v.id)).toEqual([id]);
+    expect(windows).toHaveLength(3);
     const first=await get(term),second=await get(term,{cursor:first.nextCursor!});
     expect(second.rows).toHaveLength(2);
     expect(second.rows.some(r=>first.rows.some(x=>x.id===r.id))).toBe(false);
@@ -87,6 +94,14 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
    expect(data.total).toBe(1010);
   }
   expect(await get({q:'',or:'999',not:'999',column:'likeCount'})).toMatchObject({rows:[],total:0,hasNext:false});
+ });
+ it('intersects owner keys with metric prefixes and still checks a sparse tail or an extra filter',async()=>{
+  for(const offset of [0,1000,1010])for(const min of ['', '25']){
+   const data=await get({q:'',channelId:String(uid),column:'likeCount',limit:'10',offset:String(offset),min});
+   const [expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=?'+(min?' AND viewCount>=25':'')+' ORDER BY likeCount DESC,pk DESC LIMIT 11 OFFSET ?',[uid,offset]);
+   expect(data.rows.map((r:any)=>r.id)).toEqual(expected.slice(0,10).map(r=>r.videoId));
+   expect(data.hasNext).toBe(expected.length>10);
+  }
  });
  it('retains exact nontext counts and limit+1 pagination across a NULL metric tail and all ties',async()=>{
   for(const column of ['publishedAt','viewCount','likeCount','commentCount'])for(const offset of [0,1000,100000]){const response=await app.inject('/api/v1/videos?'+new URLSearchParams({channelIds:String(uid),column,limit:'10',offset:String(offset)}));expect(response.statusCode,response.body).toBe(200);const data=response.json().data,[expected]=await db.query<RowDataPacket[]>('SELECT videoId FROM urt_video WHERE u_id=? ORDER BY `'+column+'` DESC,pk DESC LIMIT 11 OFFSET ?',[uid,offset]);expect(data).toMatchObject({total:1010,totalStatus:'exact',hasNext:expected.length>10});expect(data.rows.map((row:any)=>row.id)).toEqual(expected.slice(0,10).map(row=>row.videoId));}

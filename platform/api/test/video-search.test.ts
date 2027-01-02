@@ -91,7 +91,8 @@ it('ranks a channel by sorting its own keys and isolates large date-range counts
  const other:Reader={close:async()=>{},async rows(_,options){background.push(options?.operation??'');return [{total:0}] as any;}};
  const service=reports(reader,undefined,undefined,undefined,undefined,undefined,other);
  await service.videos({channelId:'2',column:'commentCount'});
- expect(statements[0]).toContain('ORDER BY v.`commentCount`+0 DESC,v.pk DESC');
+ expect(statements[0]).toContain('matching ON matching.pk=ranked.pk');
+ expect(statements.some(s=>s.includes('ORDER BY v.`commentCount`+0 DESC,v.pk DESC'))).toBe(true);
  expect(statements[0]).not.toContain('MIN(boundary');
  const result=await service.videos({channelId:'2',column:'viewCount',from:'2025-01-01',to:'2026-01-01'});
  expect(background).toEqual(['video-list-count']);

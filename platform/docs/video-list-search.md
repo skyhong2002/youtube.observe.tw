@@ -107,7 +107,8 @@ a rare absent term, ordering and a cursor continuation after deployment.
 
 Above 300,000 candidates, newest-first searches with offset plus limit
 up to 1,000 first try a narrower range starting 14 days before the effective
-end time. Only a verified extra hit proves that the page is complete.
+end time. When that prefix is sparse, try 180 days. Only a verified extra
+hit proves that the page is complete.
 Insufficient hits, a larger prefix or an unavailable index still use the
 bounded SQL fallback, which can reach its deadline. A failed query must
 remain distinguishable from a successful empty result.
@@ -115,7 +116,7 @@ remain distinguishable from a successful empty result.
 ## Channel taxonomy and report capacity
 
 For a positive channel tag filter without text or a vocabulary keyword,
-metric-sorted pages can check the top 8,192 keys with the full predicate
+pages can check the top 8,192 keys with the full predicate
 and PK tie-break. If the prefix cannot prove another hit, select the page
 from matching channels using the video owner index. The total always
 uses the full filter. An exclusion-only filter must retain videos with
@@ -127,9 +128,18 @@ Distinct callers can wait on the same worker window without opening more
 SQL connections. Check `peopleWorkerRejected` separately from
 `peopleRejected` and `listingRejected` when diagnosing pressure.
 
-For numeric sorts constrained to channel IDs, sort the matching owner
-keys before loading full rows. This avoids scanning an unrelated global
+For a plain numeric sort on one channel, intersect the owner's primary keys
+with the leading 131,072 keys of the requested metric index. Return a page
+only when an extra row proves it. Otherwise, or when additional filters
+are present, sort the matching owner keys before loading full rows. This avoids scanning an unrelated global
 popularity ranking. For non-keyword listings with explicit dates at least
 90 days apart, optional counts use the isolated aggregate reader. If a count
 is pending, the page can return with an unavailable total and a retry can
 reuse the completed result.
+
+The fallback that locates the newest mention of a mayoral candidate also
+uses the search index, with the same 365 Taipei dates and literal LIKE
+verification. Published AI and stored observations retain precedence.
+The separate people reader allows 5.2 seconds to acquire its single
+connection while a previous statement finishes. The five-second SQL limit
+is unchanged. Video evidence can wait up to 4.5 seconds for a permit.
