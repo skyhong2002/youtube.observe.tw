@@ -13,8 +13,8 @@ const lists=new Set(['/videos','/videos/:id','/channels','/channels/:id','/chann
 // Cache the public report DTO only. The quota, authentication, media policy and
 // response envelope still run per request. Do not cache cursors or partial totals.
 export function publicReads(){
-    const cache=keywordVideoCache<Result>({maxKeys:512,maxPending:128,maxBytes:32*1024*1024,
-        maxResultBytes:768*1024,ttlMs:30000,cacheable:({data})=>{
+    const cache=keywordVideoCache<Result>({maxKeys:1024,maxPending:160,maxBytes:48*1024*1024,
+        maxResultBytes:768*1024,ttlMs:60000,cacheable:({data})=>{
             const v=data as {totalStatus?:string;hasNext?:boolean};
             return !!v&&v.totalStatus!=='unavailable';
         }});

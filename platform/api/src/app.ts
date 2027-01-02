@@ -1,3 +1,4 @@
+import {searchReader} from './archive-search.js';
 import {peopleReader,videoDetailReader} from './video-detail-reader.js';
 import {observeReport} from './report-counters.js';
 import {publicReads} from './reports/read-pressure.js';
@@ -95,13 +96,15 @@ export function buildApp(options: AppOptions = {}) {
     // Four shared connections, one for video detail and one for people reports.
     // An injected reader or URL must never cause a worker to read the environment.
     const isolateDetails=!!options.trends&&!options.reader&&options.databaseUrl===undefined&&!!process.env.DATABASE_URL;
+    const archive=isolateDetails&&options.trends?.path?searchReader(options.trends.path):undefined;
     const app = Fastify({ logger: false, routerOptions:{maxParamLength:240}, trustProxy: trustedProxies(process.env.AUTH_TRUSTED_PROXY_CIDRS), requestTimeout: 15000, bodyLimit: 16384 }), reader = options.reader ?? createReader(options.databaseUrl ?? process.env.DATABASE_URL,undefined,{queueLimit:96,connectionLimit:isolateDetails?4:6}), clock = options.clock ?? (() => new Date()), keywordStore = options.keywordStore===false?undefined:sqlKeywordWindowStore<KeywordWindows>(process.env),
         // The homepage keyword refresh runs in the background on its own connection with a 60-second ceiling.
         keywordReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,{acquireMs:3000,statementMs:60000},{maxStatementMs:60000,connectionLimit:1}),
         // Optional large coverage scans never consume a request or home refresh connection.
         coverageReader = options.reader?undefined:createReader(options.databaseUrl ?? process.env.DATABASE_URL,
             {acquireMs:1500,statementMs:30000},{maxStatementMs:30000,connectionLimit:1}),
-        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},coverageReader,options.trends);
+        service = reports(reader, clock, homeDiagnosticSink(line=>{writeSync(2,line);}, clock),rankingPools,keywordStore,keywordReader&&{reader:keywordReader,statementMs:60000},coverageReader,options.trends,archive?.lookup);
+    if(archive)app.addHook('onClose',archive.close);
     const details=isolateDetails?videoDetailReader(async id=>{
         const data=await service.video(id);
         await enrichPublicMedia(reader,data);

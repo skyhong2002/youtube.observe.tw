@@ -29,7 +29,7 @@ export function readQueue(active:number,waiting:number,waitMs:number,kind:'detai
 export function reportAdmission(){
     // During bursts each listing can launch its own identity, page, total,
     // and media queries. Leave live, readiness and home off this queue.
-    const listings=readQueue(16,96,1500);
+    const listings=readQueue(16,96,3250);
     const evidence=readQueue(4,32,2200,'detailRejected');
     const detail=readQueue(6,48,2500,'detailRejected');
     return <T>(path:string,response:ServerResponse,load:()=>Promise<T>)=>

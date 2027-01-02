@@ -234,3 +234,16 @@ it('late old-window lookup completion cannot delete or charge the new network re
   await get();expect(calls).toBe(21);
  }finally{for(const release of releases)release(null);await app.close();}
 });
+
+it('reserves dashboard reads only on loopback and preserves the shared public IP quota',async()=>{
+ const app=appForPolicy({internalLimit:1});
+ app.get('/api/v1/home',async()=>({data:{}}));
+ try{
+   const read=(url:string,remoteAddress='127.0.0.1')=>app.inject({url,remoteAddress});
+   expect((await read('/api/v1/videos')).statusCode).toBe(200);
+   expect((await read('/api/v1/videos')).statusCode).toBe(429);
+   expect((await read('/api/v1/home')).statusCode).toBe(200);
+   for(let i=0;i<60;i++)await read('/api/v1/videos','192.0.2.11');
+   expect((await read('/api/v1/home','192.0.2.11')).statusCode).toBe(429);
+ }finally{await app.close();}
+});

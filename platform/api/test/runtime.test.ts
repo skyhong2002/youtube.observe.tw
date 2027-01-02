@@ -55,3 +55,16 @@ it('bounds every part of the readiness check so liveness never judges a stale re
         expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
 });
+
+it('requires both a real homepage ranking link and populated matching API windows',async()=>{
+    const {homeChecks}=await import('../../runtime/readiness.js');
+    const page={statusCode:200,body:'<div id="home-keyword-ranking"><a href="?rankingPool=early">古巴</a></div>'};
+    const w={status:'synchronized',version:'a',rows:[{term:'古巴',videoCount:10}]};
+    const report=(version='a')=>({statusCode:200,body:JSON.stringify({data:{summary:{videos:12},exploration:{keywords:w,keywordToday:{...w,version}}}})});
+    expect(homeChecks(page,report(),true)).toEqual({homepage:'ready',homeData:'ready'});
+    expect(homeChecks({...page,body:'資料暫時無法讀取'},report(),true).homepage).toBe('unavailable');
+    expect(homeChecks({...page,statusCode:503},report(),true).homepage).toBe('unavailable');
+    expect(homeChecks(page,report('b'),true).homeData).toBe('unavailable');
+    expect(homeChecks(page,{statusCode:429,body:'{}'},true).homeData).toBe('unavailable');
+    w.rows=[];expect(homeChecks(page,report(),true).homeData).toBe('unavailable');
+});

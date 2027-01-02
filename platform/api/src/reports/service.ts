@@ -1,3 +1,4 @@
+import {indexedSearch,type Lookup} from '../archive-search.js';
 import type {TrendStore} from '../trend-store.js';
 import {recentCandidates} from '../video-index.js';
 import {keywordCoverage} from './keyword-coverage.js';
@@ -50,7 +51,7 @@ export interface ReportService {
 const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.description,c.publishedAt,c.mtime,c.stime,c.ctime,
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
-export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader,trends?:TrendStore): ReportService {
+export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader,trends?:TrendStore,lookup?:Lookup): ReportService {
     const makeVideoCache=()=>keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // A long-running archive search must not consume the last slot for a
     // published leaderboard. Each lane still bounds pending work and bytes.
@@ -245,6 +246,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 ?sql`(m.published<${cursor.publishedAt} OR (m.published=${cursor.publishedAt} AND v.pk<${cursor.pk}))`
                 :after;
             const filter=seek?sql`${where} AND (${seek})`:where;
+            if(term&&!keyword&&lookup){
+                const match=await lookup({text:query.q as string,lower,upper,channels:channelId===null?ids:[channelId],
+                    before:cursor?.publishedAt,maxPk:cursor?.maxPk});
+                if(match&&!match.broad){
+                    return indexedSearch(reader,match,fields,filter,order,column,limit,offset);
+                }
+            }
             if(extended && byDate && column==='publishedAt' && !term && offset+limit<=512){
                 const rows=await reader.rows(sql`SELECT ${fields} FROM (
                     SELECT STRAIGHT_JOIN v.pk

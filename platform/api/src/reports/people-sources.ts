@@ -213,6 +213,7 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
 // Cache completed public source windows per reader. Never cache individual search
 // strings, raw AI payloads or partial computations. A successful load carries the
 // actual publication timestamps and is replaced as a whole on refresh.
+const eventCosts=new WeakMap<PeopleEvent,number>();
 const completed=new WeakMap<Reader, Map<string,{value:PeopleWindow;expires:number;bytes:number}>>();
 export function enablePeopleCache(reader:Reader){
     completed.set(reader,new Map());
@@ -257,7 +258,7 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     const current = windows.get(reader) ?? new Map<string,Promise<PeopleWindow>>();
     const existing = current.get(key);
     if (existing) return existing;
-    const run=queues.get(reader)??readQueue(4,8,1500,'peopleRejected');
+    const run=queues.get(reader)??(cache?readQueue(4,24,4000,'peopleRejected'):readQueue(4,8,1500,'peopleRejected'));
     queues.set(reader,run);
     windows.set(reader,current);
     let held = 0;
@@ -307,7 +308,9 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
             countReport('peopleLoaded');
             let bytes=0;
             for(const event of value.events){
-                bytes+=JSON.stringify(event).length*2+512;
+                let size=eventCosts.get(event);
+                if(size===undefined){size=JSON.stringify(event).length*2+512;eventCosts.set(event,size);}
+                bytes+=size;
                 if(bytes>32*1024*1024)break;
             }
             if(bytes<=32*1024*1024) {

@@ -33,3 +33,21 @@ export function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('deadline exceeded')), ms); });
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
+
+/** Probe both paths. A cached ISR document can outlive a failing report reader,
+ * and a working API cannot prove that Next delivered a usable HTML document. */
+export function homeChecks(page:{statusCode:number;body:string},report:{statusCode:number;body:string},requireRanking:boolean){
+  const markup=page.body;
+  const documentOK=page.statusCode===200&&!markup.includes('資料暫時無法讀取')&&
+    markup.includes('id="home-keyword-ranking"')&&(!requireRanking||/<a\b[^>]*rankingPool=early/.test(markup));
+  let dataOK=false;
+  try{
+    const {data}=JSON.parse(report.body);
+    const {keywords,keywordToday}=data.exploration;
+    dataOK=report.statusCode===200&&Number.isSafeInteger(data.summary.videos)&&(!requireRanking||
+      (data.summary.videos>0&&!!keywords.version&&keywords.version===keywordToday.version&&
+      [keywords,keywordToday].every(w=>w.status==='synchronized'&&Array.isArray(w.rows)&&w.rows.length>0&&
+        w.rows.every((r:{term:string;videoCount:number})=>typeof r.term==='string'&&r.term.length&&Number.isInteger(r.videoCount)&&r.videoCount>0))));
+  }catch{/* Only fixed state names leave this check. */}
+  return {homepage:documentOK?'ready':'unavailable',homeData:dataOK?'ready':'unavailable'};
+}

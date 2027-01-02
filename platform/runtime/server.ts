@@ -13,7 +13,7 @@ import { buildApp } from '../api/src/app.js';
 import { registerOps } from '../api/src/ops/index.js';
 import { registerWebsub } from '../api/src/websub.js';
 import { registerUiProxy } from '../api/src/ui-proxy.js';
-import { readinessProbe, runtimeLiveness, withDeadline, type RuntimeChecks } from './readiness.js';
+import { homeChecks, readinessProbe, runtimeLiveness, withDeadline, type RuntimeChecks } from './readiness.js';
 import {frontendDatabases} from '../api/src/db/frontend.js';
 import {publicScriptManifest} from '../api/src/public-html.js';
 import {THEME_SCRIPT} from '../shared/public-render-contract.js';
@@ -25,7 +25,7 @@ const databases=frontendDatabases(process.env);
 const apiKeys=databases.state?mysqlApiKeyStore(databases.state):null;
 const apiKeysReady=apiKeys?await apiKeys.ready():false;
 const trends=configuredTrends();
-const app = buildApp({trends,sitemapWarmup:true,homeWarmup:true,publicApi:{keys:apiKeysReady?apiKeys:null}});
+const app = buildApp({trends,sitemapWarmup:true,homeWarmup:true,publicApi:{internalLimit:7200,keys:apiKeysReady?apiKeys:null}});
 if(apiKeys)app.addHook('onClose',()=>apiKeys.close());
 const auth=await registerAuth(app,{databaseUrl:databases.auth,env:{...process.env,DATABASE_URL:databases.auth}});
 await registerTrendRequests(app,auth,trends);
@@ -61,10 +61,21 @@ const ready = readinessProbe(async () => {
   if (readinessChecks.api === 'ready') apiSeenReady = true;
   return Object.values(readinessChecks).every(state => state === 'ready');
 });
+let homeState={homepage:'unchecked',homeData:'unchecked'};
+const homeReady=readinessProbe(async()=>{
+  const check=(url:string)=>withDeadline(app.inject({method:'GET',url,remoteAddress:'127.0.0.1',
+    headers:{accept:url==='/'?'text/html':'application/json','accept-encoding':'identity'}}),5000)
+    .catch(()=>({statusCode:503,body:''}));
+  const [page,report]=await Promise.all([check('/'),check('/api/v1/home')]);
+  homeState=homeChecks(page,report,!!trends&&process.env.DATASET_KIND!=='fixture');
+  return homeState.homepage==='ready'&&homeState.homeData==='ready';
+});
 app.get('/runtime/ready', async (_request, reply) => {
   reply.header('Cache-Control', 'no-store');
   if (stopping) return reply.code(503).send({ status: 'unavailable', checks: { lifecycle: 'stopping' } });
-  return !await ready() ? reply.code(503).send({ status: 'unavailable', checks: readinessChecks }) : { status: 'ready', checks: readinessChecks };
+  const [basic,home]=await Promise.all([ready(),homeReady()]);
+  const checks={...readinessChecks,...homeState};
+  return basic&&home?{status:'ready',checks}:reply.code(503).send({status:'unavailable',checks});
 });
 // Container healthcheck: keeps a running web task when only its data source is degraded.
 app.get('/runtime/live', async (_request, reply) => {

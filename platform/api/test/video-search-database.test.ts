@@ -1,3 +1,10 @@
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {build,appendChanges} from '../../runtime/search-build.js';
+import {archiveIndex} from '../src/search-index.js';
+import {createReader} from '../src/db/client.js';
+import {reports} from '../src/reports/service.js';
 import {beforeAll,afterAll,describe,it,expect} from 'vitest';
 import mysql,{type Connection,type RowDataPacket} from 'mysql2/promise';
 import {randomInt,randomUUID} from 'node:crypto';
@@ -10,6 +17,39 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
  beforeAll(async()=>{db=await mysql.createConnection({uri:url!,dateStrings:true});await db.execute("INSERT INTO urt_count(u_id,ctime,tags) VALUES(?,'2034-07-12','[1][999]')",[uid]);
   const values=Array.from({length:1010},(_,i)=>[uid,prefix+(i===0?'Aa01':i===1?'aa01':String(i).padStart(4,'0')),i===0?'description-only':term, i===0?'前'.repeat(300)+term+' %_='+'後'.repeat(300):'plain description',i%2?'2034-07-12 09:00:00':'2034-07-11 09:00:00',i%3===0?null:i%31,i%7,i%5]);
   await db.query("INSERT INTO urt_video(u_id,videoId,title,description,publishedAt,viewCount,likeCount,commentCount,ctime,id,channelId,channelTitle,thumbnails,playlistId,position) VALUES "+values.map(()=>"(?,?,?,?,?,?,?,?,'2034-07-12','fixture','fixture','fixture','','fixture',0)").join(','),values.flat());
+ });
+ it('uses the archive superset, exact SQL, edits, inserts, cursors and channel/date filters together',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'yt-search-'));
+  const reader=createReader(url);
+  const conn=await mysql.createConnection({uri:url!,dateStrings:true});
+  const id=prefix+'Aa01',special='臺灣古巴%_=Ａé🐸',key=prefix+'new1';
+  try{
+   await conn.execute("UPDATE urt_video SET title=?,ctime='2020-01-01' WHERE u_id=? AND BINARY videoId=BINARY ?",[special,uid,id]);
+   await conn.execute("UPDATE urt_video SET ctime='2020-01-01' WHERE u_id=?",[uid]);
+   await build(conn,dir,true,10485760);
+   const index=archiveIndex(dir);
+   try{
+    const get=(q:string,extra:Record<string,string>={})=>reports(reader,()=>new Date('2034-07-12T04:00:00Z'),undefined,undefined,undefined,undefined,undefined,undefined,async input=>index.lookup(input)).videos({q,channelId:String(uid),limit:'2',...extra});
+    for(const q of ['古巴','%_=','aE','🐸','臺','前前','%_=Ａé🐸']){
+     expect((await get(q)).rows.map(r=>r.id)).toEqual([id]);
+    }
+    expect((await get('巴臺')).rows).toEqual([]);
+    expect((await get('古巴',{from:'2034-07-12'})).rows).toEqual([]);
+    const first=await get(term),second=await get(term,{cursor:first.nextCursor!});
+    expect(second.rows).toHaveLength(2);
+    expect(second.rows.some(r=>first.rows.some(x=>x.id===r.id))).toBe(false);
+    await conn.execute("UPDATE urt_video SET title='變更標題',ctime=UTC_TIMESTAMP()+INTERVAL 435 MINUTE WHERE u_id=? AND BINARY videoId=BINARY ?",[uid,id]);
+    await conn.execute("INSERT INTO urt_video(u_id,videoId,title,description,publishedAt,ctime,id,channelId,channelTitle,thumbnails,playlistId,position) VALUES(?,?,'變更標題','','2034-07-12','2020-01-01','test','test','test','','test',0)",[uid,key]);
+    expect((await get('古巴')).rows).toEqual([]);
+    expect((await get('變更標題')).rows.map(r=>r.id)).toEqual([key,id]);
+    await appendChanges(conn,dir,10485760);
+    expect((await get('變更標題',{column:'viewCount'})).rows.map(r=>r.id).sort()).toEqual([key,id].sort());
+   }finally{index.close();}
+  }finally{
+   await conn.execute('DELETE FROM urt_video WHERE u_id=? AND BINARY videoId=BINARY ?',[uid,key]);
+   await conn.execute("UPDATE urt_video SET title='description-only',ctime='2034-07-12' WHERE u_id=? AND BINARY videoId=BINARY ?",[uid,id]);
+   await reader.close();conn.destroy();rmSync(dir,{recursive:true,force:true});
+  }
  });
  afterAll(async()=>{await app.close();if(db){await db.execute('DELETE FROM urt_video WHERE u_id=?',[uid]);await db.execute('DELETE FROM urt_count WHERE u_id=?',[uid]);await db.end();}});
  const get=async(query:Record<string,string>)=>{const response=await app.inject('/api/v1/videos?'+new URLSearchParams({q:term,...query}));expect(response.statusCode,response.body).toBe(200);return response.json().data;};

@@ -26,7 +26,9 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
     .header('Cache-Control','public, max-age=300')
     .header('X-Content-Type-Options','nosniff')
     .send(robotsText));
-  const slots=new HtmlRenderSlots();
+  const slots=new HtmlRenderSlots(8,40,3000);
+  // Slow streaming reports must not occupy all permits for the landing page or probes.
+  const homeSlots=new HtmlRenderSlots(2,12,2500),aboutSlots=new HtmlRenderSlots(1,6,2000);
   const cacheDiagnostics=options.cacheDiagnostics??publicCacheDiagnostics({emit:record=>{
     // Fixed aggregate JSON only, visible even with Fastify logger:false. Never
     // enqueue more logs when stderr is backed up; counters remain cumulative.
@@ -122,7 +124,8 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
         void (async()=>{
           let release:(()=>void)|null=null;
           try {
-            release=await slots.acquire(waiting.signal);
+            const path=request.url.split('?',1)[0];
+            release=await (path==='/'?homeSlots:path==='/about'?aboutSlots:slots).acquire(waiting.signal);
             if(!release){
               fail();
               return;
@@ -140,7 +143,7 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
             if(reply.statusCode===200 && result.reportUnavailable){
               // Match Next's decoded segment without splitting a term containing %2F.
               const leaf=/^\/keywords\/[^/?]+\/([^/?]+)(?:\?|$)/.exec(request.url)?.[1];
-              if(leaf && decodeURIComponent(leaf)==='videos')reply.code(503).header('Retry-After','5');
+              if(path==='/' || (leaf && decodeURIComponent(leaf)==='videos'))reply.code(503).header('Retry-After','5');
             }
             const vary=publicHtmlVary(reply.getHeader('vary'));
             const ttl=publicHtmlTtl(request);

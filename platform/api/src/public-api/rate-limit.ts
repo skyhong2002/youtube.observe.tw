@@ -54,6 +54,9 @@ function publicPath(request:FastifyRequest){const route=request.routeOptions.url
 function loopback(request:FastifyRequest){const ip=request.socket.remoteAddress;return ip==='127.0.0.1'||ip==='::1'||ip==='::ffff:127.0.0.1';}
 /** Register before all public GET routes. Auth/ops/private RSS are outside scope. */
 export function registerPublicApiPolicy(app:FastifyInstance,options:PublicApiPolicyOptions={}){
+ // The trusted Next loopback and the data probe share a bounded dashboard
+ // reserve. No client-controlled forwarding header can select this lane.
+ const dashboard=publicApiBudgets({internalLimit:600});
  const lookupLimit=options.lookupGlobalLimit??12000;
  if(!Number.isSafeInteger(lookupLimit)||lookupLimit<1||lookupLimit>12000)throw new Error('Invalid key lookup quota');
  const clock=options.clock??(()=>new Date()),take=publicApiBudgets(options),lookupBudgets=publicApiBudgets({internalLimit:3000,globalLimit:lookupLimit,anonymousLimit:0,keyTrafficLimit:lookupLimit});
@@ -90,7 +93,8 @@ export function registerPublicApiPolicy(app:FastifyInstance,options:PublicApiPol
     finally{finishLookup(miss);}
    }else finishLookup(false);
   }
-  const decision=take(ip,ownerId,internal,+at);state.set(request,{decision,private:privateResponse});
+  const budget=internal&&(path==='/api/v1/home'||path==='/api/v1/keywords/illustrations')?dashboard:take;
+  const decision=budget(ip,ownerId,internal,+at);state.set(request,{decision,private:privateResponse});
   if(!decision.allowed)return reply.header('Retry-After',String(Math.max(1,decision.reset-Math.floor(+at/1000)))).code(429).send({error:'API rate limit exceeded',code:'RATE_LIMITED'});
  });
  app.addHook('onSend',async(request,reply,payload)=>{
