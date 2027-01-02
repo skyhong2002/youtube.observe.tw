@@ -262,10 +262,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 // For a broad term, prove a newest-first page in a smaller
                 // index range before considering an unbounded LIKE scan. A
                 // sparse prefix never proves a last page or an empty result.
-                if(match?.broad&&column==='publishedAt'&&offset+limit<=1000){
+                if(match?.broad&&column==='publishedAt'){
                     const end=[upper,cursor?.publishedAt].filter((v):v is string=>!!v).sort()[0];
                     const anchor=end?Date.parse(end.replace(' ','T')+'+08:00'):+windowNow;
-                    for(const days of [14,180]){
+                    // Start with a wider interval on deep pages. Keep the
+                    // same SQL tail, filters and PK tie-break at every depth.
+                    const deep=offset+limit>1000;
+                    for(const days of (deep?[90,365,1460]:[14,90,365,1460])){
                         const start=taipeiSql(new Date(anchor-days*86400000));
                         if(lower&&start<=lower)break;
                         const prefix=await lookup({...input,lower:start});
@@ -273,6 +276,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                         const page=await indexedSearch(reader,prefix,fields,sql`${filter} AND v.publishedAt>=${start}`,order,column,limit,offset);
                         if(page.hasNext){countReport('searchPrefix');return page;}
                     }
+                    countReport(deep?'searchDeepFallback':'searchSparseFallback');
                 }
                 countReport(!match?'searchIndexUnavailable':'searchBroadFallback');
             }

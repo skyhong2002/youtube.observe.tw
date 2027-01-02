@@ -97,6 +97,9 @@ its progress and refuses to overwrite a published manifest. One MariaDB
 advisory lock protects both builds and updates. Publish only a complete
 manifest and restart the Web reader after first installation.
 
+On startup the worker reads offset tables for at most 224 shards in the
+background (about 504 MiB). SEARCH_WARM marks completion. During warmup
+or after segment replacement, missing tables use individual disk reads.
 The worker starts a refresh 15 seconds after startup and schedules the next
 one 30 minutes after completion. It keeps a 15-minute overlap and compacts
 the open segment. At less than 12 GiB free it stops writing segments.
@@ -105,10 +108,12 @@ pages still check the SQL tail, whose cost grows with lag. Check
 `SEARCH_READY` and `SEARCH_UPDATED`, disk space, actual search results,
 a rare absent term, ordering and a cursor continuation after deployment.
 
-Above 300,000 candidates, newest-first searches with offset plus limit
-up to 1,000 first try a narrower range starting 14 days before the effective
-end time. When that prefix is sparse, try 180 days. Only a verified extra
-hit proves that the page is complete.
+Above 300,000 candidates, newest-first searches try prefixes of 14, 90,
+365 and 1,460 days before the effective end time. Pages with offset plus
+limit above 1,000 start at 90 days. Stop expanding at the candidate cap
+or the original date boundary. Only a verified extra hit proves that the
+page is complete. Track searchDeepFallback and searchSparseFallback
+without storing the query.
 Insufficient hits, a larger prefix or an unavailable index still use the
 bounded SQL fallback, which can reach its deadline. A failed query must
 remain distinguishable from a successful empty result.
@@ -143,3 +148,8 @@ verification. Published AI and stored observations retain precedence.
 The separate people reader allows 5.2 seconds to acquire its single
 connection while a previous statement finishes. The five-second SQL limit
 is unchanged. Video evidence can wait up to 4.5 seconds for a permit.
+
+The dedicated people worker starts loading 7, 30 and 90 days in sequence
+immediately. Live requests can join the same load. Skip background work
+while busy and refresh only 7 and 30 days on the minute timer. The source
+freshness deadline remains one minute.

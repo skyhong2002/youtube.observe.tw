@@ -31,6 +31,10 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
    const index=archiveIndex(dir);
    try{
     const get=(q:string,extra:Record<string,string>={})=>reports(reader,()=>new Date('2034-07-12T04:00:00Z'),undefined,undefined,undefined,undefined,undefined,undefined,async input=>index.lookup(input)).videos({q,channelId:String(uid),limit:'2',...extra});
+    const cold=await get('古巴');
+    await index.warm();
+    expect((await get('古巴')).rows).toEqual(cold.rows);
+    expect(index.lookup({text:term,channels:[uid],lower:'2099-01-01 00:00:00'}).keys).toHaveLength(0);
     for(const q of ['古巴','%_=','aE','🐸','臺','前前','%_=Ａé🐸']){
      expect((await get(q)).rows.map(r=>r.id)).toEqual([id]);
     }
@@ -45,9 +49,13 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
     const scoped={channelId:String(uid),limit:'2'};
     expect((await broad.videos({...scoped,q:term})).rows.map(v=>v.id)).toEqual((await get(term)).rows.map(v=>v.id));
     expect(windows).toHaveLength(2);windows.length=0;
+    const deep=await broad.videos({...scoped,q:term,offset:'1001'});
+    expect(deep.hasNext).toBe(true);
+    expect(deep.rows.map(v=>v.id)).toEqual((await get(term,{offset:'1001'})).rows.map(v=>v.id));
+    expect(windows).toEqual([undefined,'2034-04-13 12:00:00']);windows.length=0;
     // A prefix lacking an extra hit still has to check earlier history.
     expect((await broad.videos({...scoped,q:'古巴'})).rows.map(v=>v.id)).toEqual([id]);
-    expect(windows).toHaveLength(3);
+    expect(windows).toHaveLength(5);
     const first=await get(term),second=await get(term,{cursor:first.nextCursor!});
     expect(second.rows).toHaveLength(2);
     expect(second.rows.some(r=>first.rows.some(x=>x.id===r.id))).toBe(false);

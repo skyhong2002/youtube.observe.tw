@@ -12,6 +12,7 @@ port.on('message',({seq,input}:{seq:number;input:SearchInput})=>{
     }catch{console.error('SEARCH_LOOKUP_FAILED');port.postMessage({seq});}
 });
 port.postMessage({ready:true});
+void index.warm().then(()=>console.log('SEARCH_WARM'),()=>console.error('SEARCH_WARM_FAILED'));
 async function refresh(){
     let db:mysql.Connection|undefined;
     try{

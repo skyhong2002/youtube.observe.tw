@@ -216,17 +216,21 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
 // actual publication timestamps and is replaced as a whole on refresh.
 const eventCosts=new WeakMap<PeopleEvent,number>();
 const completed=new WeakMap<Reader, Map<string,{value:PeopleWindow;expires:number;bytes:number}>>();
-export function enablePeopleCache(reader:Reader){
+export function enablePeopleCache(reader:Reader,preload=false){
     completed.set(reader,new Map());
     slices.set(reader,{items:new Map(),bytes:0});
     let stopped=false;
-    const warm=async()=>{
-        for(const days of ['7','30']){
+    // The dedicated worker can populate overlapping inputs before the first
+    // burst. Do not hold up readiness or start a second fill under load.
+    const warm=async(initial=false)=>{
+        for(const days of initial?['7','30','90']:['7','30']){
             if(stopped)return;
             if(!windows.get(reader)?.size)await peopleWindow(reader,{days}).catch(()=>{});
         }
     };
-    const first=setTimeout(warm,5000).unref(),timer=setInterval(warm,60000).unref();
+    if(preload)void warm(true);
+    const first=preload?undefined:setTimeout(()=>void warm(),5000).unref();
+    const timer=setInterval(()=>void warm(),60000).unref();
     return ()=>{stopped=true;clearTimeout(first);clearInterval(timer);completed.delete(reader);slices.delete(reader);};
 }
 

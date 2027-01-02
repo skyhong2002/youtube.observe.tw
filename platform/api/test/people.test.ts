@@ -252,6 +252,21 @@ it('allows a large overlapping people window to use memory released during its s
 });
 
 import {enablePeopleCache} from '../src/reports/people-sources.js';
+it('preloads the dedicated worker in sequence, reuses its windows and stops the timer',async()=>{
+    vi.useFakeTimers();
+    const {reader,calls}=fixture([]);
+    const stop=enablePeopleCache(reader,true);
+    try{
+        await vi.advanceTimersByTimeAsync(1);
+        const reads=()=>calls.filter(s=>s.includes('JOIN (SELECT MAX(pk)')).length;
+        expect(reads()).toBe(3);
+        for(const days of ['7','30','90'])await peopleReport(reader,{days});
+        expect(reads()).toBe(3);
+        stop();
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(reads()).toBe(3);
+    }finally{stop();vi.useRealTimers();}
+});
 it('reuses overlapping channel/day sources after checking current revisions and rechecks replacement rows',async()=>{
     const rows=[source(1,[event])],{reader,calls}=fixture(rows);
     const stop=enablePeopleCache(reader);

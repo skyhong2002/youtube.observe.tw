@@ -1,4 +1,5 @@
 import {openSync,readSync,closeSync,readFileSync,statSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
 import {join} from 'node:path';
 import {bins,grams,type SearchManifest,type SearchShard} from './search-grams.js';
 
@@ -21,7 +22,12 @@ function segment(dir:string,part:SearchShard){
     const fd=openSync(path,'r'),base=header+part.rows*12;
     try{
         const meta=new Uint32Array(read(fd,header,part.rows*12).buffer);
-        return {meta,fd,base};
+        let newest=0,oldest=Infinity;
+        for(let i=1;i<meta.length;i+=3){
+            newest=Math.max(newest,meta[i]);
+            oldest=Math.min(oldest,meta[i]);
+        }
+        return {meta,fd,base,newest,oldest,offsets:undefined as Buffer|undefined};
     }catch(e){closeSync(fd);throw e;}
 }
 const seconds=(s:string)=>Date.parse(s.replace(' ','T')+'Z')/1000;
@@ -30,8 +36,26 @@ export function archiveIndex(dir:string){
     if(weights.length!==131072)throw Error('Invalid weights');
     const map=new Uint16Array(weights.buffer,weights.byteOffset,65536);
     const handles=new Map<string,ReturnType<typeof segment>>();
+    // A handful of independent 8-byte reads per shard means thousands
+    // of random reads on a cold disk. Keep up to 504 MiB of immutable
+    // offset tables and yield to incoming queries between shards.
+    let closed=false;
     return {
-        close(){for(const h of handles.values())closeSync(h.fd);handles.clear();},
+        async warm(){
+            const {parts}:SearchManifest=JSON.parse(readFileSync(join(dir,'manifest.json'),'utf8'));
+            for(const part of parts.slice(0,224)){
+                if(closed)return;
+                let h=handles.get(part.name);
+                if(!h){
+                    if(handles.size>=360)break;
+                    h=segment(dir,part);
+                    handles.set(part.name,h);
+                }
+                h.offsets??=read(h.fd,0,header);
+                await delay(15);
+            }
+        },
+        close(){closed=true;for(const h of handles.values())closeSync(h.fd);handles.clear();},
         lookup(input:SearchInput):CandidateSet{
             const {parts,since,high,format}:SearchManifest=JSON.parse(readFileSync(join(dir,'manifest.json'),'utf8'));
             if(format!==1||!parts.length||!Number.isSafeInteger(high)||!Number.isFinite(seconds(since)))throw Error('Invalid index');
@@ -54,15 +78,20 @@ export function archiveIndex(dir:string){
                 }
                 const {fd,base,meta}=h;
                 try{
-                    const spans=keys.map(k=>{
-                        const offsets=read(fd,k*4,8),start=offsets.readUInt32LE(),end=offsets.readUInt32LE(4);
+                    if(h.newest<min||h.oldest>=max)continue;
+                    // With resident offsets choose the rarest grams, including
+                    // for long inputs. A subset can only add SQL candidates.
+                    const table=h.offsets;
+                    const spans=(table?all:keys).map(k=>{
+                        const offsets=table??read(fd,k*4,8),pos=table?k*4:0;
+                        const start=offsets.readUInt32LE(pos),end=offsets.readUInt32LE(pos+4);
                         if(start>end||end-start>part.rows||base+end*2>part.bytes)throw Error('Posting range');
                         return {start,n:end-start};
-                    }).sort((a,b)=>a.n-b.n);
+                    }).sort((a,b)=>a.n-b.n).slice(0,10);
                     if(!spans[0].n)continue;
                     let ids:Uint16Array|undefined;
                     for(const {start,n} of spans){
-                        if(ids&&(!ids.length||n>Math.max(16384,ids.length*500)))break;
+                        if(ids&&(ids.length<=2||n>Math.max(16384,ids.length*500)))break;
                         const posting=new Uint16Array(read(fd,base+start*2,n*2).buffer);
                         if(!ids){ids=posting;continue;}
                         let out=0,j=0;

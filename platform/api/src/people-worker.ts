@@ -7,7 +7,7 @@ import {BadQuery,NotFound} from './reports/query.js';
 if(!parentPort)throw Error('Dedicated report worker required');
 const port=parentPort;
 const reader=createReader(process.env.DATABASE_URL,{acquireMs:5200,statementMs:5000},{connectionLimit:1,queueLimit:16});
-enablePeopleCache(reader);
+enablePeopleCache(reader,true);
 port.on('message',async({input,seq}:{input:PeopleRequest;seq:number})=>{
     try{
         const data=await loadPeople(reader,input);
