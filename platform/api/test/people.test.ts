@@ -250,3 +250,20 @@ it('allows a large overlapping people window to use memory released during its s
     await new Promise(r=>setTimeout(r,5));gate.resolve();
     for(const result of await Promise.all([one,two]))expect(result.coverage.withheldSources).toBe(600);
 });
+
+import {enablePeopleCache} from '../src/reports/people-sources.js';
+it('reuses overlapping channel/day sources after checking current revisions and rechecks replacement rows',async()=>{
+    const rows=[source(1,[event])],{reader,calls}=fixture(rows);
+    const stop=enablePeopleCache(reader);
+    try{
+        const first=await peopleReport(reader,query);
+        const next=await peopleReport(reader,{...query,days:'4'});
+        expect(next.ranking.map(r=>r.name)).toEqual(first.ranking.map(r=>r.name));
+        expect(calls.filter(s=>s.includes('JOIN (SELECT MAX(pk)'))).toHaveLength(2);
+        expect(calls.filter(s=>s.includes('NOT EXISTS'))).toHaveLength(1);
+        rows[0]=source(2,[{...event,人物:['全新人名']}]);
+        const changed=await peopleReport(reader,{...query,days:'5'});
+        expect(changed.ranking.map(r=>r.name)).toEqual(['全新人名']);
+        expect(calls.filter(s=>s.includes('NOT EXISTS'))).toHaveLength(2);
+    }finally{stop();}
+});

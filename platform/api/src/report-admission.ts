@@ -5,7 +5,7 @@ import {BoundedSlots} from './html-render-slots.js';
 
 /** Hold a permit for a whole report (including its secondary reads), never
  * while sending the response. The SQL pool keeps its own hard limits. */
-export function readQueue(active:number,waiting:number,waitMs:number,kind:'searchRejected'|'listingRejected'|'peopleRejected'|'aggregateRejected'='listingRejected'){
+export function readQueue(active:number,waiting:number,waitMs:number,kind:'detailRejected'|'searchRejected'|'listingRejected'|'peopleRejected'|'aggregateRejected'='listingRejected'){
     const slots=new BoundedSlots(active,waiting,waitMs);
     return async function run<T>(load:()=>Promise<T>,response?:ServerResponse):Promise<T>{
         const controller=new AbortController();
@@ -29,9 +29,11 @@ export function readQueue(active:number,waiting:number,waitMs:number,kind:'searc
 export function reportAdmission(){
     // During bursts each listing can launch its own identity, page, total,
     // and media queries. Leave live, readiness and home off this queue.
-    const listings=readQueue(16,96,750);
-    const detail=readQueue(6,32,1200);
+    const listings=readQueue(16,96,1500);
+    const evidence=readQueue(4,32,2200,'detailRejected');
+    const detail=readQueue(6,48,2500,'detailRejected');
     return <T>(path:string,response:ServerResponse,load:()=>Promise<T>)=>
-        path==='/videos/:id'||path==='/videos/:id/tags'?detail(load,response):
+        path==='/videos/:id/tags'?evidence(load,response):
+        path==='/videos/:id'?detail(load,response):
         /^\/(?:channels|videos|tags)(?:\/|$)/.test(path)?listings(load,response):load();
 }

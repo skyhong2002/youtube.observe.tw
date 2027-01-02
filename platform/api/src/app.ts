@@ -1,3 +1,4 @@
+import {observeReport} from './report-counters.js';
 import {publicReads} from './reports/read-pressure.js';
 import {enablePeopleCache} from './reports/people-sources.js';
 import {reportAdmission} from './report-admission.js';
@@ -141,6 +142,9 @@ export function buildApp(options: AppOptions = {}) {
     const admit=reportAdmission();
     const sharedReads=options.trends&&!options.reader?publicReads():undefined;
     if(sharedReads) {
+        app.addHook('onResponse',async(request,reply)=>{
+            observeReport(request.routeOptions.url??'',reply.statusCode,reply.elapsedTime);
+        });
         const stop=enablePeopleCache(reader);
         app.addHook('onClose',async()=>stop());
     }
@@ -233,7 +237,12 @@ export function buildApp(options: AppOptions = {}) {
     register('/keywords/:keyword/illustration',p=>tagIllustration.report(p.keyword!));
     register('/keywords/illustrations',()=>tagIllustration.pictures());
     register('/videos/:id', (p) => service.video(videoId(p.id)));
-    register('/videos/:id/tags', (p) => videoTagEvidence(reader, videoId(p.id),options.trends,clock()));
+    // The old ranking connection is idle after publication. Reuse its single
+    // permit with the ordinary query deadline so free-text scans cannot starve evidence.
+    const evidenceReader:Reader=keywordReader?{
+        rows:(query,opts)=>keywordReader.rows(query,{...opts,statementMs:5000}),close:async()=>{}
+    }:reader;
+    register('/videos/:id/tags', (p) => videoTagEvidence(options.trends?.publication()?evidenceReader:reader, videoId(p.id),options.trends,clock()));
     register('/live/current', (_p, q) => service.live(q));
     register('/live/upcoming', () => upcomingLive(reader, clock()));
     register('/tags', (_p, q) => service.tags(q));

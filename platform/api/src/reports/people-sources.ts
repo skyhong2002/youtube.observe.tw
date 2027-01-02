@@ -47,14 +47,39 @@ async function resolveVideos(reader: Reader, ids: string[], reserve: Reserve) {
     return videos;
 }
 
+// Reuse the public, verified portion of a channel/day when two date ranges overlap.
+// Every window still selects the latest PKs and checks the complete input budget.
+// Cache before cross-topic reconciliation: an excluded date can change a conflict.
+type SourceSlice = {
+    events: PeopleEvent[]; invalid: number; updatedAt: string|null;
+    links: string[][]; missing: string[]; expires: number; bytes: number;
+};
+type SliceCache = {items: Map<string,SourceSlice>; bytes:number};
+const slices=new WeakMap<Reader,SliceCache>();
+function remember(cache:SliceCache,key:string,source:SourceSlice){
+    const size=JSON.stringify(source).length*2+source.events.length*512+512;
+    const cap=80*1024*1024;
+    if(size>cap/4)return;
+    const old=cache.items.get(key);
+    if(old){cache.bytes-=old.bytes;cache.items.delete(key);}
+    while(cache.bytes+size>cap||cache.items.size>=6000){
+        const first=cache.items.keys().next().value!;
+        cache.bytes-=cache.items.get(first)!.bytes;
+        cache.items.delete(first);
+    }
+    source.bytes=size;
+    cache.items.set(key,source);
+    cache.bytes+=size;
+}
+
 /** Latest revision per channel/day. Never fall back to an older version if the latest is pending.
  * Source metadata first bounds payloads. Each batch rechecks ownership, revision and size before
  * using the same publication gate as exact channel citations. No partial result on budget overflow.
  */
-async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?: number): Promise<PeopleWindow> {
+async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?: number, cache?:SliceCache, freshness?:{expires:number}): Promise<PeopleWindow> {
     const from = dates[0], to = dates.at(-1)!;
     const active = id ? sql`c.u_id=${id}` : sql`(c.flag_del IS NULL OR c.flag_del<1)`;
-    const metadata = await reader.rows(sql`SELECT a.pk,a.u_id,a.date_from,OCTET_LENGTH(a.result_json) AS bytes
+    const metadata = await reader.rows(sql`SELECT a.pk,a.u_id,a.date_from,a.mtime,OCTET_LENGTH(a.result_json) AS bytes
         FROM urt_channel_ai a JOIN urt_channel c ON c.u_id=a.u_id
         JOIN (SELECT MAX(pk) AS pk FROM urt_channel_ai
             WHERE data_type='oneday' AND del_flag IS NULL AND TIME(date_from)='00:00:00'
@@ -63,12 +88,23 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
         WHERE ${active} ORDER BY a.date_from DESC,a.pk DESC LIMIT ${maxSources+1}`);
     const bytes = metadata.reduce((n,r) => n + Number(r.bytes),0);
     checkBounds(metadata.length > maxSources || bytes > maxBytes);
-    await reserve(bytes);
+    const now=performance.now();
+    const selected=new Map<string,SourceSlice>(), pending=new Map<string,string>();
+    const needed=metadata.filter(r=>{
+        const key=JSON.stringify([r.pk,r.u_id,r.date_from,r.bytes,r.mtime]);
+        const found=cache?.items.get(key);
+        if(!found||found.expires<=now){pending.set(String(r.pk),key);return true;}
+        selected.set(String(r.pk),found);
+        if(freshness)freshness.expires=Math.min(freshness.expires,found.expires);
+        return false;
+    });
+    if(cache && selected.size)countReport('peopleSliceHit');
+    await reserve(needed.reduce((n,r)=>n+Number(r.bytes),0));
     const observed = new Set<string>(), channels = new Set<number>(), ids = new Set<string>();
-    const events: PeopleEvent[] = [], tones = new Map<PeopleEvent, Row>();
+    const fresh: PeopleEvent[] = [], tones = new Map<PeopleEvent, Row>();
     let updatedAt: string | null = null, sources = 0, invalid = 0, references = 0, names = 0, personReferences = 0;
-    for (let i = 0; i < metadata.length; i += 200) {
-        const batch = metadata.slice(i,i+200);
+    for (let i = 0; i < needed.length; i += 200) {
+        const batch = needed.slice(i,i+200);
         const rows = await reader.rows(sql`SELECT a.pk,a.u_id,a.date_from,a.date_to,a.data_type,a.user_token,
             a.ai_type,a.ctime,a.mtime,a.result_json,LEFT(c.title,256) AS channelTitle
             FROM urt_channel_ai a JOIN urt_channel c ON c.u_id=a.u_id WHERE ${active}
@@ -84,17 +120,16 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
             const raw = aiItems(row.result_json);
             const topics = channelTopics(raw);
             if (!topics.some(topic => topic.title)) continue;
-            observed.add(date);
-            channels.add(channelId);
-            sources++;
-            updatedAt = latest(updatedAt,row.ctime,row.mtime);
+            const slice:SourceSlice={events:[],links:[],missing:[],invalid:0,
+                updatedAt:latest(row.ctime,row.mtime),expires:now+60000,bytes:0};
+            selected.set(String(row.pk),slice);
             for (const [item,topic] of topics.entries()) {
                 if (!topic.title) continue;
                 const people = topic.people.filter(personLabel);
                 references += topic.videos.length;
                 names += people.length;
                 personReferences += people.length * topic.videos.length;
-                checkBounds(events.length >= maxEvents || references > maxReferences || names > maxNames
+                checkBounds(fresh.length >= maxEvents || references > maxReferences || names > maxNames
                     || people.length > 100 || topic.videos.length > 500 || personReferences > maxPersonReferences);
                 const event: PeopleEvent = {
                     date, channelId, channelTitle:text(row.channelTitle), model:text(row.ai_type) || null,
@@ -103,8 +138,10 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
                     href:channelEventHref({channelId,pk:Number(row.pk),event:topic.title,item}),
                     videos:topic.videos.map(videoId => ({videoId,title:''})), evidence:[]
                 };
-                events.push(event);
-                invalid += topic.invalidReferences;
+                fresh.push(event);
+                slice.events.push(event);
+                slice.links.push(topic.videos);
+                slice.invalid += topic.invalidReferences;
                 for (const video of topic.videos) ids.add(video);
                 const ratings = object(raw[item]).人物評價;
                 if (row.tsPublished && Array.isArray(ratings)) tones.set(event,{人物評價:ratings});
@@ -116,25 +153,57 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
     const unresolved = new Set<string>();
     const seen = new Map<string, MediaTone | null>();
     const key = (e:ToneEvidence) => e.videoId + ':' + e.name;
-    for (const event of events) {
-        event.videos = event.videos.filter(video => {
-            const source = resolved.get(video.videoId);
-            if (source?.owner !== event.channelId) {
-                unresolved.add(event.channelId + ':' + video.videoId);
-                return false;
+    const events:PeopleEvent[]=[];
+    references=names=personReferences=0;
+    for(const r of metadata){
+        const pk=String(r.pk),slice=selected.get(pk);
+        if(!slice)continue;
+        const token=pending.get(pk);
+        if(token){
+            for(const event of slice.events){
+                event.videos=event.videos.filter(video=>{
+                    const source=resolved.get(video.videoId);
+                    if(source?.owner!==event.channelId){
+                        slice.missing.push(event.channelId+':'+video.videoId);
+                        return false;
+                    }
+                    video.title=source.title;
+                    return true;
+                });
+                const raw=tones.get(event);
+                if(raw)event.evidence=validatedEvidence(event,raw);
             }
-            video.title = source.title;
-            return true;
-        });
-        const raw = tones.get(event);
-        if (raw) event.evidence = validatedEvidence(event,raw);
-        for (const entry of event.evidence) {
-            const previous = seen.get(key(entry));
-            seen.set(key(entry),previous === undefined || previous === entry.tone ? entry.tone : null);
+        }
+        sources++;
+        observed.add(slice.events[0]!.date);
+        channels.add(slice.events[0]!.channelId);
+        updatedAt=latest(updatedAt,slice.updatedAt);
+        invalid+=slice.invalid;
+        for(const k of slice.missing)unresolved.add(k);
+        for(const [i,event] of slice.events.entries()){
+            const links=slice.links[i]!;
+            for(const video of links)ids.add(video);
+            names+=event.people.length;
+            references+=links.length;
+            personReferences+=links.length*event.people.length;
+            checkBounds(events.length>=maxEvents||ids.size>maxVideos||names>maxNames||
+                references>maxReferences||personReferences>maxPersonReferences);
+            events.push(event);
+            for(const entry of event.evidence){
+                const previous=seen.get(key(entry));
+                seen.set(key(entry),previous===undefined||previous===entry.tone?entry.tone:null);
+            }
         }
     }
-    // A single video-person pair cannot count toward opposite tone buckets across topics.
-    for (const event of events) event.evidence = event.evidence.filter(entry => seen.get(key(entry)) !== null);
+    // Copy only conflicting entries. Never mutate evidence held by another window.
+    for(const [i,event] of events.entries()){
+        if(event.evidence.some(entry=>seen.get(key(entry))===null))
+            events[i]={...event,evidence:event.evidence.filter(entry=>seen.get(key(entry))!==null)};
+    }
+    if(cache)for(const [pk,token] of pending){
+        const part=selected.get(pk);
+        if(part)remember(cache,token,part);
+    }
     return {dates, observed, events, coverage:{
         from,to,days:dates.length,observedDays:observed.size,channels:channels.size,sources,
         withheldSources:metadata.length - sources,unresolvedVideos:unresolved.size + invalid,updatedAt
@@ -147,6 +216,7 @@ async function readWindow(reader: Reader, dates: string[], reserve: Reserve, id?
 const completed=new WeakMap<Reader, Map<string,{value:PeopleWindow;expires:number;bytes:number}>>();
 export function enablePeopleCache(reader:Reader){
     completed.set(reader,new Map());
+    slices.set(reader,{items:new Map(),bytes:0});
     let stopped=false;
     const warm=async()=>{
         for(const days of ['7','30']){
@@ -155,7 +225,7 @@ export function enablePeopleCache(reader:Reader){
         }
     };
     const first=setTimeout(warm,5000).unref(),timer=setInterval(warm,60000).unref();
-    return ()=>{stopped=true;clearTimeout(first);clearInterval(timer);completed.delete(reader);};
+    return ()=>{stopped=true;clearTimeout(first);clearInterval(timer);completed.delete(reader);slices.delete(reader);};
 }
 
 // Bound aggregate input across overlapping, unrelated windows. This budget counts database
@@ -220,8 +290,9 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     };
     // Coalesce per window before admission. Queued windows hold no SQL
     // connection or payload bytes, and count towards the same 10s deadline.
+    const freshness={expires:performance.now()+60000};
     const load = run(async()=>{
-        try{return await readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id);}
+        try{return await readWindow(timed,Array.from({length:days},(_,i) => shift(to,i+1-days)),reserve,id,slices.get(reader),freshness);}
         finally{
             if(held){
                 reserved.set(reader,(reserved.get(reader)??0)-held);
@@ -245,7 +316,7 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
                 let total=bytes;
                 for(const [k,v] of cache)if(v.expires<=now)cache.delete(k);else total+=v.bytes;
                 for(const [k,v] of cache){if(total<=64*1024*1024&&cache.size<96)break;cache.delete(k);total-=v.bytes;}
-                cache.set(key,{value,bytes,expires:now+60000});
+                cache.set(key,{value,bytes,expires:freshness.expires});
             }
         }
         return value;

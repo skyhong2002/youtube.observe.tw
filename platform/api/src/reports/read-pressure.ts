@@ -7,6 +7,7 @@ import {countReport} from '../report-counters.js';
 
 type Result={channel:ChannelIdentity|undefined;data:unknown};
 const lists=new Set(['/videos','/videos/:id','/channels','/channels/:id','/channels/:id/videos',
+    '/channels/:id/insights','/ai/channel-comparison','/people','/people/:name',
     '/tags','/tags/videos','/tags/:id/videos','/tags/:id/channels']);
 
 // Cache the public report DTO only. The quota, authentication, media policy and
@@ -19,7 +20,8 @@ export function publicReads(){
         }});
     const search=readQueue(2,12,1500,'searchRejected');
     return async(path:string,params:Record<string,string>,query:Query,response:ServerResponse,load:()=>Promise<Result>)=>{
-        if(!lists.has(path)||query.keyword!==undefined)return load();
+        countReport('reportRequests');
+        if(!lists.has(path))return load();
         const run=()=>query.q&&path.endsWith('/videos')?search(load,response):load();
         if(query.cursor!==undefined||Object.values(query).some(v=>typeof v!=='string'))return run();
         const key=JSON.stringify([path,params,Object.entries(query).sort(([a],[b])=>a<b?-1:a>b?1:0)]);
