@@ -22,11 +22,15 @@ export async function buildVideoIndex(path:string,db:Connection,snapshot:Vocabul
     const out=new DatabaseSync(staging);
     let closed=false;
     try {
-        out.exec(`PRAGMA journal_mode=OFF; PRAGMA cache_size=-16384; PRAGMA max_page_count=524288;`);
+        // Node's defensive SQLite mode rejects journal_mode=OFF. Keep rollback
+        // pages in memory only for this private file. A rebuild starts empty,
+        // so a single transaction avoids rewriting the term tree every 250 rows.
+        out.exec(`PRAGMA journal_mode=MEMORY; PRAGMA cache_size=${previous?-16384:-65536}; PRAGMA max_page_count=524288;`);
         if(previous){
             if(out.prepare('SELECT version FROM metadata').get()?.version!==snapshot.id)throw Error('Wrong base index');
             out.exec('DELETE FROM metadata; CREATE TEMP TABLE seen(pk INTEGER PRIMARY KEY)');
         }else out.exec(`
+            BEGIN;
             CREATE TABLE metadata(version TEXT, "from" TEXT, until TEXT, matchedAt TEXT, videos INTEGER, rule TEXT);
             CREATE TABLE videos(pk INTEGER PRIMARY KEY, id TEXT, channel INTEGER, digest TEXT, profile TEXT, hits TEXT,published TEXT,views INTEGER,name TEXT,youtube TEXT);
             CREATE TABLE terms(term TEXT,pk INTEGER,title INTEGER,PRIMARY KEY(term,pk)) WITHOUT ROWID;`);
@@ -84,7 +88,7 @@ export async function buildVideoIndex(path:string,db:Connection,snapshot:Vocabul
                 if(!result.profile || profiles.size>=6000) throw Error('Video profile unavailable');
                 profiles.set(id,result.profile);
             }
-            out.exec('BEGIN');
+            if(previous)out.exec('BEGIN');
             for (const row of changed) {
                 const video={pk:Number(row.pk),channelId:Number(row.u_id),videoId:row.videoId,title:row.title??'',description:row.description??''};
                 if(!Number.isSafeInteger(video.pk)||video.pk<1||!/^[a-zA-Z0-9_-]{11}$/.test(video.videoId)
@@ -100,7 +104,7 @@ export async function buildVideoIndex(path:string,db:Connection,snapshot:Vocabul
                 for(const [term,title] of terms)link.run(term,video.pk,title);
                 videos++;
             }
-            out.exec('COMMIT');
+            if(previous)out.exec('COMMIT');
             const last=rows.at(-1)!;
             before=last.publishedAt;
             pk=Number(last.pk);
@@ -113,12 +117,20 @@ export async function buildVideoIndex(path:string,db:Connection,snapshot:Vocabul
         if(previous){
             const removed=out.prepare('SELECT pk,hits FROM videos WHERE pk NOT IN (SELECT pk FROM seen) LIMIT 10001').all();
             if(removed.length>10000)throw Error('Unexpected source loss');
-            for(const row of removed)discard(Number(row.pk),String(row.hits));
-            out.exec('DELETE FROM videos WHERE pk NOT IN (SELECT pk FROM seen)');
+            const remove=out.prepare('DELETE FROM videos WHERE pk=?');
+            for(let i=0;i<removed.length;i+=100){
+                out.exec('BEGIN');
+                for(const row of removed.slice(i,i+100)){
+                    discard(Number(row.pk),String(row.hits));
+                    remove.run(Number(row.pk));
+                }
+                out.exec('COMMIT');
+            }
         }
         if(out.prepare('SELECT COUNT(*) n FROM videos').get()?.n!==videos)throw Error('Index row mismatch');
         const meta:IndexMeta={version:snapshot.id,from,until,matchedAt:new Date().toISOString(),videos,rule:MATCH_RULE};
         out.prepare('INSERT INTO metadata VALUES(?,?,?,?,?,?)').run(meta.version,from,until,meta.matchedAt,videos,MATCH_RULE);
+        if(!previous)out.exec('COMMIT');
         if(out.prepare('PRAGMA quick_check').get()?.quick_check!=='ok') throw Error('Video index verification failed');
         out.close();
         closed=true;

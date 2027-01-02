@@ -46,8 +46,8 @@ export function parseManifest(bytes:Buffer):AvatarManifest{
  return value;
 }
 async function manifestOrThrow(root:string):Promise<AvatarManifest>{return parseManifest(await readBoundedFile(join(await checkedRoot(root),'manifest.json'),MEDIA_LIMITS.manifestBytes));}
-const metadataCache=new Map<string,{key:string;until:number;value:AvatarManifest|null}>();
-/** Metadata stat on each request, bytes/JSON cached for5s; replacements invalidate
+const metadataCache=new Map<string,{key:string;until:number;value:Promise<AvatarManifest|null>}>();
+/** Metadata stat on each request, bytes/JSON cached for 5s; replacements invalidate
  * immediately. Invalid/missing replacements never return stale identity mappings. */
 export async function readManifest(root:string):Promise<AvatarManifest|null>{
  try{
@@ -55,7 +55,9 @@ export async function readManifest(root:string):Promise<AvatarManifest|null>{
   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n||stat.size>BigInt(MEDIA_LIMITS.manifestBytes))throw Error();
   const key=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':'),cached=metadataCache.get(root);
   if(cached?.key===key&&cached.until>Date.now())return cached.value;
-  let value:AvatarManifest|null;try{value=await manifestOrThrow(root);}catch{value=null;}
+  // Publish the in-flight read before awaiting file I/O. A burst of detail
+  // requests must not parse and validate the entire same manifest in parallel.
+  const value=manifestOrThrow(root).catch(()=>null);
   if(metadataCache.size>=4&&!metadataCache.has(root))metadataCache.delete(metadataCache.keys().next().value!);
   metadataCache.set(root,{key,until:Date.now()+5000,value});return value;
  }catch{metadataCache.delete(root);return null;}

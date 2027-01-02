@@ -14,7 +14,8 @@ export type Hit = [field: 'title'|'description', start:number, end:number, term:
 export interface VideoText { pk:number; videoId:string; channelId:number; title:string; description:string }
 export interface IndexMeta { version:string; from:string; until:string; matchedAt:string; videos:number; rule:string }
 export interface RecentCandidates extends IndexMeta {
-    candidates: [number,string,string,number][];
+    ranked?: boolean;
+    candidates: [number,string,string,number,string?][];
 }
 export const indexFile = (path:string) => path+'.videos.sqlite';
 
@@ -53,15 +54,23 @@ export function indexedVideo(path:string,video:VideoText,version:string,lead=40)
     });
 }
 
-export function recentCandidates(path:string,keyword:string,lower?:string,upper?:string) {
+export function recentCandidates(path:string,keyword:string,lower?:string,upper?:string,ranked=false) {
     return read(path,(db,meta):RecentCandidates|undefined=>{
         if ((upper && upper<=meta.from) || (lower && lower>=meta.until)) return;
         const candidates:RecentCandidates['candidates']=[];
-        for (const row of db.prepare('SELECT v.pk,v.id,v.digest,v.channel FROM terms t JOIN videos v ON v.pk=t.pk WHERE t.term=? LIMIT 80001').iterate(asciiCaseFold(keyword))) {
+        // Only ranking links pin the publication time. A source may move a
+        // scheduled premiere across the rolling cutoff after ranking.
+        const rows=ranked
+            ? db.prepare(`SELECT v.pk,v.id,v.digest,v.channel,v.published FROM terms t JOIN videos v ON v.pk=t.pk
+                WHERE t.term=? AND v.published>=? AND v.published<? LIMIT 80001`).iterate(asciiCaseFold(keyword),lower!,upper!)
+            : db.prepare('SELECT v.pk,v.id,v.digest,v.channel FROM terms t JOIN videos v ON v.pk=t.pk WHERE t.term=? LIMIT 80001').iterate(asciiCaseFold(keyword));
+        for (const row of rows) {
             if(candidates.length>=80000) throw new ReportReadBound('Video keyword exceeds candidate budget');
-            candidates.push([Number(row.pk),String(row.id),String(row.digest),Number(row.channel)]);
+            const candidate:RecentCandidates['candidates'][number]=[Number(row.pk),String(row.id),String(row.digest),Number(row.channel)];
+            if(ranked)candidate.push(String(row.published));
+            candidates.push(candidate);
         }
-        return {...meta,candidates};
+        return {...meta,candidates,ranked};
     });
 }
 

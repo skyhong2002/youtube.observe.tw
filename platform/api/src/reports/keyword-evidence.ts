@@ -1,5 +1,8 @@
+import type {TrendStore} from '../trend-store.js';
+import {rematchVideo} from './vocabulary.js';
+import {sourceTextFingerprint} from '../../../shared/video-fingerprint.js';
 import {asciiCaseFold} from '../../../shared/ascii-case.js';
-import {indexedVideo,type IndexMeta} from '../video-index.js';
+import {indexedVideo,type IndexMeta,type RecentCandidates} from '../video-index.js';
 import {sql} from 'drizzle-orm';
 import {DataSourceUnavailable,type Reader,type Row} from '../db/client.js';
 import type {VideoRow} from '../contracts.js';
@@ -38,7 +41,7 @@ export function boundedKeywordEvidence(rows:Row[],ids:Set<string>){
  return result;
 }
 
-export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:VideoRow[],path:string,meta:IndexMeta,keyword:string){
+export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:VideoRow[],path:string,meta:IndexMeta,keyword:string,edits?:Edits){
     const selected=new Map<number,VideoRow>(), archive:VideoRow[]=[];
     for(const [i,row] of rows.slice(0,50).entries()){
         const date=String(row.publishedAt);
@@ -53,8 +56,10 @@ export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:Vide
             const pk=Number(row.pk),video=selected.get(pk);
             if(!video || video.id!==row.videoId) continue;
             // The listing shows eight leading units. Clip once at a Unicode boundary.
-            const evidence=indexedVideo(path,{pk,videoId:video.id,channelId:Number(row.u_id),
-                title:String(row.title??''),description:String(row.description??'')},meta.version,8);
+            const input={pk,videoId:video.id,channelId:Number(row.u_id),title:String(row.title??''),description:String(row.description??'')};
+            const edit=edits?.get(pk);
+            const evidence=edit&&edit.channel===input.channelId&&edit.digest===sourceTextFingerprint(input.title,input.description)
+                ?edit.evidence:indexedVideo(path,input,meta.version,8);
             video.keywordEvidence=evidence?.rows.filter(hit=>asciiCaseFold(hit.term)===asciiCaseFold(keyword))
                 .slice(0,3).map(({term,field,start,end,snippet,snippetStart})=>({
                     term,field:field==='title'?'title':'description',start,end,snippet,snippetStart,
@@ -62,4 +67,27 @@ export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:Vide
         }
     } catch(error) { if(!(error instanceof DataSourceUnavailable)) throw error; }
     return archive;
+}
+
+type Edits=Map<number,{digest:string;channel:number;evidence:NonNullable<Awaited<ReturnType<typeof rematchVideo>>>}>;
+/** Recheck a small number of edits between publications. Never include a stale
+ * match merely because the video appeared on a previously generated ranking. */
+export async function verifyRankedEdits(reader:Reader,trends:TrendStore,recent:RecentCandidates,
+    keyword:string,source:import('drizzle-orm').SQL,now:Date){
+    const edits:Edits=new Map();
+    const rows=await reader.rows(sql`SELECT v.pk,v.videoId,v.u_id,LEFT(v.title,1001) title,
+        LEFT(v.description,20001) description ${source}
+        WHERE BINARY m.source_text_sha256<>BINARY ${videoTextDigest()} ORDER BY v.pk DESC LIMIT 12`,
+        {operation:'keyword-video-snippets'});
+    for(const row of rows){
+        const pk=Number(row.pk),candidate=recent.candidates.find(c=>c[0]===pk);
+        if(!candidate||candidate[1]!==row.videoId||candidate[3]!==Number(row.u_id))continue;
+        const video={pk,videoId:candidate[1],channelId:candidate[3],title:String(row.title??''),description:String(row.description??'')};
+        if(video.title.length>1000||video.description.length>20000)continue;
+        const evidence=await rematchVideo(reader,trends,video,now,8);
+        if(evidence?.version!==recent.version||!evidence.rows.some(h=>asciiCaseFold(h.term)===asciiCaseFold(keyword)))continue;
+        candidate[2]=sourceTextFingerprint(video.title,video.description);
+        edits.set(pk,{digest:candidate[2],channel:video.channelId,evidence});
+    }
+    return edits;
 }

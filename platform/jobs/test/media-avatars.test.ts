@@ -45,6 +45,16 @@ describe('media identity and local cache',()=>{
   expect((await readCachedChannelIds()).has(1)).toBe(true);
   for(const changed of [{...avatar,url:'https://evil.test/x'},{...avatar,url:avatar.url.replace('/1/','/01/')},{...avatar,revision:'b'.repeat(64)},{...avatar,width:10},{...avatar,cachedAt:'2026-02-30T00:00:00.000Z'}])expect(isChannelAvatar(changed)).toBe(false);
  });
+ it('shares one validated manifest across a cold burst and discards it after replacement',async()=>{
+  const r=await root();process.env.MEDIA_CACHE_ROOT=r;await seed(r);
+  const path=join(r,'manifest.json');
+  await writeFile(path,Buffer.concat([await readFile(path),Buffer.from(' ')]));
+  const manifests=await Promise.all(Array.from({length:64},()=>readManifest(r)));
+  expect(manifests[0]).not.toBeNull();
+  expect(new Set(manifests).size).toBe(1);
+  await writeFile(path,'broken');
+  expect(await readManifest(r)).toBeNull();
+ });
  it('manifest replacements invalidate memo immediately and corruption cannot reuse old identities',async()=>{
   const r=await root();process.env.MEDIA_CACHE_ROOT=r;await seed(r);expect((await readChannelAvatars([input()])).size).toBe(1);
   await writeFile(join(r,'manifest.json'),'broken');expect(await readManifest(r)).toBeNull();expect((await readCachedChannelIds()).size).toBe(0);expect((await readChannelAvatars([input()])).size).toBe(0);

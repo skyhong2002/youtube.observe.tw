@@ -177,6 +177,10 @@ export function buildApp(options: AppOptions = {}) {
                 if((record.streams as {record?:unknown}[]).some(s=>s.record===undefined)){markPublicV1Partial(reply);m.warnings.push('本站收錄資料暫時無法取得，未核對不代表未收錄。');}
             }
             if(record.totalStatus==='unavailable')markPublicV1Partial(reply);
+            if(typeof m.coverage.rankingSnapshotVideos==='number'&&typeof record.total==='number'&&record.total<m.coverage.rankingSnapshotVideos){
+                markPublicV1Partial(reply);
+                m.warnings.push('排行快照中有影片已更新或無法重新核對。清單只列出目前仍能確認命中的影片。');
+            }
             if(m.coverage.coverageStatus==='unavailable'){markPublicV1Partial(reply);m.warnings.push('比對涵蓋統計暫時無法取得；影片仍依有效比對證據顯示，未取得的統計不代表零。');}
             if(m.coverage.coverageStatus==='not-calculated')m.warnings.push(record.totalStatus==='not-computed'
                 ? '全歷史查詢未計算符合總數與全站比對涵蓋統計。請依 hasNext 判斷是否還有下一頁。'

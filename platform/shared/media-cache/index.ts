@@ -1,9 +1,15 @@
 import type {ChannelAvatar,ChannelAvatarIdentity} from '../media-assets.js';
 import {channelAvatarUrl,isChannelAssetId} from '../media-assets.js';
 import {listAvatarRevisions,readManifest} from './store.js';
+const cachedIds=new WeakMap<object,ReadonlySet<number>>();
 export async function readCachedChannelIds():Promise<ReadonlySet<number>>{
  const root=process.env.MEDIA_CACHE_ROOT,manifest=root?await readManifest(root):null;
- return new Set(manifest?Object.keys(manifest.entries).map(Number):[]);
+ if(!manifest)return new Set<number>();
+ const cached=cachedIds.get(manifest);
+ if(cached)return cached;
+ const ids=new Set(Object.keys(manifest.entries).map(Number));
+ cachedIds.set(manifest,ids);
+ return ids;
 }
 /** Reads bounded local cache metadata only. Never fetches, enqueues or reads DB. */
 export async function readChannelAvatars(identities:ChannelAvatarIdentity[]):Promise<Map<number,ChannelAvatar>>{

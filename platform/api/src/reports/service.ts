@@ -6,7 +6,7 @@ import type {HomeDiagnosticCallback} from './home-diagnostics.js';
 import {homeResultCache} from './home-result-cache.js';
 import {matchingRuleForSnapshot,tagDisplayExclusion} from '../../../shared/youtube-match-policy.js';
 import {maintainedKeywordIdentities} from './keyword-alias.js';
-import {enrichKeywordEvidence,enrichIndexedEvidence} from './keyword-evidence.js';
+import {enrichKeywordEvidence,enrichIndexedEvidence,verifyRankedEdits} from './keyword-evidence.js';
 import {keywordCandidateSource, keywordIdentityPredicate, latestKeywordVideo, newerKeywordVideo} from './keyword-candidates.js';
 import {keywordVideoCache} from './keyword-video-cache.js';
 import {cursorPk,cursorTimestamp,decodeVideoCursor,encodeVideoCursor,videoFilterDigest} from '../public-api/cursor.js';
@@ -120,23 +120,23 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // Relative windows stay anchored to the first page across a cursor walk.
         const windowNow=cursor?new Date(cursor.anchor):now;
         const dayFrom=days===null?null:new Date(Date.parse(taipeiDate(windowNow))-days*86400000).toISOString().slice(0,10);
-        const scope = sql `${tagFilter(query)} ${requestedScope==='taxonomy'?sql`AND n.u_id IS NOT NULL`:sql``}
-      ${channelId === null ? sql `` : sql `AND v.u_id=${channelId}`}
-      ${ids.length ? sql `AND v.u_id IN (${sql.join(ids.map(v => sql `${v}`), sql `, `)})` : sql ``}
-      ${term ? sql `AND (v.title LIKE ${term} ESCAPE '=' OR v.description LIKE ${term} ESCAPE '=')` : sql ``}
-      ${exactWindow?sql`AND v.publishedAt>=${taipeiSql(new Date(exactWindow.since))} AND v.publishedAt<${taipeiSql(new Date(exactWindow.until))}`:sql``}
-      ${from ? sql `AND v.publishedAt>=${from + ' 00:00:00'}` : sql ``}
-      ${to ? sql `AND v.publishedAt<=${to + ' 23:59:59'}` : sql ``}
-      ${hours === null ? sql `` : sql `AND v.publishedAt>=${taipeiSql(new Date(windowNow.getTime() - hours * 3600000))}`}
-      ${min === null ? sql `` : sql `AND v.viewCount>=${min}`}
-      ${dayFrom===null?sql``:sql`AND v.publishedAt>=${dayFrom+' 00:00:00'} AND v.publishedAt<=${taipeiDate(windowNow)+' 23:59:59'}`} ${cursor?sql`AND v.pk<=${cursor.maxPk}`:sql``}`;
         const pinned = keyword ? (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id AND r.status='published' WHERE c.source='https://tag.observe.tw' LIMIT 1`))[0] : undefined;
         const version=pinned?text(pinned.run_id)||null:null,rule=matchingRuleForSnapshot({matchingRule:pinned?.matching_rule??undefined});
         const lower=exactWindow?taipeiSql(new Date(exactWindow.since)):from?from+' 00:00:00':dayFrom?dayFrom+' 00:00:00':
             hours!==null?taipeiSql(new Date(+windowNow-hours*3600000)):undefined;
         const upper=exactWindow?taipeiSql(new Date(exactWindow.until)):to?taipeiSql(new Date(Date.parse(to+'T00:00:00+08:00')+86400000)):undefined;
         const indexPath=trends?.videoPath(published?.slot);
-        const recent=keyword&&indexPath&&(!qualifiedEvidence||published)?recentCandidates(indexPath,keyword,lower,upper):undefined;
+        const recent=keyword&&indexPath&&(!qualifiedEvidence||published)?recentCandidates(indexPath,keyword,lower,upper,qualifiedEvidence):undefined;
+        const scope = sql `${tagFilter(query)} ${requestedScope==='taxonomy'?sql`AND n.u_id IS NOT NULL`:sql``}
+      ${channelId === null ? sql `` : sql `AND v.u_id=${channelId}`}
+      ${ids.length ? sql `AND v.u_id IN (${sql.join(ids.map(v => sql `${v}`), sql `, `)})` : sql ``}
+      ${term ? sql `AND (v.title LIKE ${term} ESCAPE '=' OR v.description LIKE ${term} ESCAPE '=')` : sql ``}
+      ${exactWindow&&!recent?.ranked?sql`AND v.publishedAt>=${taipeiSql(new Date(exactWindow.since))} AND v.publishedAt<${taipeiSql(new Date(exactWindow.until))}`:sql``}
+      ${from ? sql `AND v.publishedAt>=${from + ' 00:00:00'}` : sql ``}
+      ${to ? sql `AND v.publishedAt<=${to + ' 23:59:59'}` : sql ``}
+      ${hours === null ? sql `` : sql `AND v.publishedAt>=${taipeiSql(new Date(windowNow.getTime() - hours * 3600000))}`}
+      ${min === null ? sql `` : sql `AND v.viewCount>=${min}`}
+      ${dayFrom===null?sql``:sql`AND v.publishedAt>=${dayFrom+' 00:00:00'} AND v.publishedAt<=${taipeiDate(windowNow)+' 23:59:59'}`} ${cursor?sql`AND v.pk<=${cursor.maxPk}`:sql``}`;
         if(recent&&published&&recent.version!==published.version)throw new DataSourceUnavailable();
         const listingVersion=recent?.version??version;
         if(cursor&&cursor.vocabulary!==listingVersion)throw new BadQuery('Vocabulary changed; restart video pagination.');
@@ -190,7 +190,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const snippet=term ? sql`,CASE WHEN LOCATE(${query.q},v.description)>0
             THEN SUBSTRING(v.description,GREATEST(1,LOCATE(${query.q},v.description)-24),160)
             ELSE '' END AS description` : sql``;
-        const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,v.publishedAt,v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
+        const fields=sql`v.pk,v.videoId,v.u_id,LEFT(v.channelId,128) AS channelId,LEFT(v.channelTitle,256) AS channelTitle,LEFT(v.title,512) AS title,LEFT(v.thumbnails,2048) AS thumbnails,${recent?.ranked?sql`page_keys.published AS publishedAt`:sql`v.publishedAt`},v.viewCount,v.likeCount,v.commentCount,v.dislikeCount,v.mtime,v.ctime,LEFT(n.tags,4096) AS tags${snippet}`;
         const order=sql`${sql.identifier('v')}.${sql.identifier(column)} DESC,v.pk DESC`;
         // Positive membership excludes channels without a count row. Start on this
         // small table so an empty intersection never walks the publication index.
@@ -205,7 +205,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // Reject unrelated videos from that narrow range before the random marker
         // and full evidence reads. The range is only a superset: verified still
         // checks exact bytes, rule, latest identity and the current source digest.
-        const source=byDate ? sql`FROM urt_video v
+        let source=byDate ? sql`FROM urt_video v
             STRAIGHT_JOIN (SELECT DISTINCT BINARY video_id AS video_id FROM ts_video_tag_evidence WHERE ${termRange}) term_ids
                 ON term_ids.video_id=BINARY v.videoId
             ${marker} LEFT JOIN urt_count n ON n.u_id=v.u_id`
@@ -237,7 +237,10 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // predicate matches nearly the whole archive, and the publishedAt,pk
             // order then filesorts every full-width row (~2 s in Production).
             const after=!cursor?null:cursor.publishedAt===null?sql`v.publishedAt IS NULL AND v.pk<${cursor.pk}`:sql`(v.publishedAt<${cursor.publishedAt} OR (v.publishedAt=${cursor.publishedAt} AND v.pk<${cursor.pk}) OR v.publishedAt IS NULL)`;
-            const filter=after?sql`${where} AND (${after})`:where;
+            const seek=recent?.ranked&&cursor
+                ?sql`(m.published<${cursor.publishedAt} OR (m.published=${cursor.publishedAt} AND v.pk<${cursor.pk}))`
+                :after;
+            const filter=seek?sql`${where} AND (${seek})`:where;
             if(extended && byDate && column==='publishedAt' && !term && offset+limit<=512){
                 const rows=await reader.rows(sql`SELECT ${fields} FROM (
                     SELECT STRAIGHT_JOIN v.pk
@@ -281,12 +284,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             // Count keyword matches before cursor filtering (as for the separate count).
             if(indexedTags || keyword){
                 const together=keyword && !cursor && !term;
-                const page=sql`SELECT ${keyword?sql`STRAIGHT_JOIN `:sql``}v.pk ${together?sql`,COUNT(*) OVER() AS matched_total`:sql``}
+                const rankedOrder=recent?.ranked&&column==='publishedAt';
+                const page=sql`SELECT ${keyword?sql`STRAIGHT_JOIN `:sql``}v.pk ${recent?.ranked?sql`,m.published`:sql``} ${together?sql`,COUNT(*) OVER() AS matched_total`:sql``}
                     ${indexedTags?byChannel:source} WHERE ${filter}
-                    ORDER BY ${order} LIMIT ${limit+1} OFFSET ${offset}`;
+                    ORDER BY ${rankedOrder?sql`m.published DESC,v.pk DESC`:order} LIMIT ${limit+1} OFFSET ${offset}`;
                 const rows=await reader.rows(sql`SELECT ${fields} ${together?sql`,page_keys.matched_total`:sql``}
                     FROM (${page}) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
-                    LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,
+                    LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${rankedOrder?sql`page_keys.published DESC,v.pk DESC`:order}`,
                     {operation:keyword?'keyword-video-page':'taxonomy-video-page',statementMs:keyword?10000:5000});
                 if(together && rows.length){
                     const n=integer(rows[0]!.matched_total);
@@ -395,8 +399,19 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         // An empty offset page has no window row to carry the total. Only then
         // issue the separate count. Cursor counts retain their original scope.
         const selectedPage=selection();
-        const [selected, counted, coverageRows] = await Promise.all([selectedPage,
+        let [selected, counted, coverageRows] = await Promise.all([selectedPage,
             keyword && !term && (!cursor || (extended && byDate)) ? selectedPage.then(count) : count(),coverage()]);
+        let edits:Awaited<ReturnType<typeof verifyRankedEdits>>|undefined;
+        const unfilteredRanking=recent?.ranked&&!term&&!taggedScope&&channelId===null&&!ids.length&&min===null;
+        if(recent?.ranked&&trends&&keyword&&(!unfilteredRanking||counted.total!==recent.candidates.length)){
+            edits=await verifyRankedEdits(reader,trends,recent,keyword,source,now);
+            if(edits.size){
+                source=keywordCandidateSource(version!,[],rule,false,recent);
+                pageTotal=undefined;
+                selected=await selection();
+                counted=await count();
+            }
+        }
         const {rows,hasNext}=selected,{total,totalStatus}=counted;
         let nextCursor:string|null=null;
         if(column==='publishedAt'&&hasNext&&rows.length){
@@ -416,11 +431,12 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         const listingScope=keyword?'keyword':requestedScope??(channelId!==null?'channel':idList(query.tagid).length||idList(query.or).length||idList(query.not).length?'taxonomy':'general');
         const enriched=await enrichVideoListings(reader,rows,listingScope,listingScope==='taxonomy'?await names():new Map());
         if(keyword && recent && trends) {
-            const archive=await enrichIndexedEvidence(reader,rows,enriched,indexPath!,recent,keyword);
+            const archive=await enrichIndexedEvidence(reader,rows,enriched,indexPath!,recent,keyword,edits);
             if(version) await enrichKeywordEvidence(reader,archive,version,rule,identities);
         } else if(keyword&&version)await enrichKeywordEvidence(reader,enriched,version,rule,identities);
         if(published&&trends?.publication()?.revision!==published.revision)throw new DataSourceUnavailable();
         return { rows: enriched, total,hasNext,totalStatus, limit, offset,...(column==='publishedAt'?{nextCursor}:{}),evidenceCoverage:{totalStatus,...(keyword? { status: 'synchronized', vocabularyVersion: listingVersion,
+            ...(unfilteredRanking&&recent?{rankingSnapshotVideos:recent.candidates.length}:{}),
             ...(recent?{archiveVersion:includeArchive?version:null,indexedFrom:recent.from,indexedUntil:recent.until,indexedVideos:recent.videos,indexedAt:recent.matchedAt}:{}),
             coverageStatus:recent&&lower?'partial':omitHistoricalCoverage?'not-calculated':coverageRows===null?'unavailable':'available',sourceVideos:coverageRows===null?null:integer(c?.sourceVideos) ?? 0, freshVideos:coverageRows===null?null:integer(c?.freshVideos) ?? 0, staleVideos:coverageRows===null?null:integer(c?.staleVideos) ?? 0, unprocessedVideos:coverageRows===null?null:integer(c?.unprocessedVideos) ?? 0, keywordMatchedVideos: total }:{})} };
     };

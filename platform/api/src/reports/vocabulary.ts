@@ -1,4 +1,4 @@
-import { indexedVideo, renderHits, matchVideo } from '../video-index.js';
+import { indexedVideo, renderHits, matchVideo, type VideoText } from '../video-index.js';
 import { buildDescriptionTemplateProfile } from '../../../jobs/src/description-templates.js';
 import type { TrendStore } from '../trend-store.js';
 import {rankingPoolWindows,type RankedPoolClient} from './tag-ranked-pool.js';
@@ -63,14 +63,8 @@ export async function videoTagEvidence(reader: Reader, videoId: string, trends?:
         if(indexed) return indexed;
         // New uploads, edited videos and older publications need current matches
         // even before the next scheduled pass. A public read never creates work.
-        const sample=await reader.rows(sql`SELECT pk,videoId,publishedAt,LEFT(description,20001) description
-            FROM urt_video WHERE u_id=${channelId} AND publishedAt>='1000-01-01 00:00:00' AND publishedAt<=${taipeiSql(now)}
-            ORDER BY publishedAt DESC,pk DESC LIMIT 20`);
-        const profile=buildDescriptionTemplateProfile(channelId,sample.map(r=>({
-            pk:Number(r.pk), videoId:text(r.videoId),publishedAt:text(r.publishedAt),description:text(r.description),
-        })));
-        const snapshot=trends.vocabularyForText(video.title,video.description);
-        if(snapshot) return renderHits(video,matchVideo(video,snapshot,profile),snapshot.id,now.toISOString());
+        const result=await rematchVideo(reader,trends,video,now);
+        if(result)return result;
     }
     const current = (await reader.rows(sql `SELECT c.run_id,JSON_UNQUOTE(JSON_EXTRACT(r.snapshot,'$.matchingRule')) AS matching_rule FROM ts_vocabulary_current c JOIN ts_vocabulary_runs r ON r.id=c.run_id WHERE c.source=${source} AND r.status='published' LIMIT 1`))[0];
     const version = current ? text(current.run_id) : null,rule=matchingRuleForSnapshot({matchingRule:current?.matching_rule??undefined});
@@ -84,4 +78,16 @@ export async function videoTagEvidence(reader: Reader, videoId: string, trends?:
     const digest = sourceTextFingerprint(text(v.title), text(v.description));
     const rows = await reader.rows(sql `SELECT term_key,term,field_name,start_offset,end_offset,matched_text,snippet,snippet_start,rule_version FROM ts_video_tag_evidence WHERE video_id=${videoId} AND vocabulary_version=${version} ORDER BY field_name,start_offset,term_key`);
     return { ...base, status: text(marker.rule_version)===rule && rows.every(r=>r.rule_version===rule) && integer(v.pk) !== null && integer(v.pk) === integer(marker.source_pk) && digest === text(marker.source_text_sha256) ? 'matched' : 'stale', matchedAt: marker.matched_epoch !== null && Number.isFinite(Number(marker.matched_epoch)) ? new Date(Number(marker.matched_epoch)).toISOString() : null, rows: rows.map(r => ({ key: text(r.term_key), term: text(r.term), field: text(r.field_name), start: integer(r.start_offset) ?? 0, end: integer(r.end_offset) ?? 0, text: text(r.matched_text), snippet: text(r.snippet), snippetStart: integer(r.snippet_start) ?? 0, ruleVersion: text(r.rule_version) })) };
+}
+
+// The same template rules apply to a freshly edited individual video and to a ranked listing.
+export async function rematchVideo(reader:Reader,trends:TrendStore,video:VideoText,now:Date,lead=40){
+    const sample=await reader.rows(sql`SELECT pk,videoId,publishedAt,LEFT(description,20001) description
+        FROM urt_video WHERE u_id=${video.channelId} AND publishedAt>='1000-01-01 00:00:00' AND publishedAt<=${taipeiSql(now)}
+        ORDER BY publishedAt DESC,pk DESC LIMIT 20`);
+    const profile=buildDescriptionTemplateProfile(video.channelId,sample.map(r=>({
+        pk:Number(r.pk), videoId:text(r.videoId),publishedAt:text(r.publishedAt),description:text(r.description),
+    })));
+    const snapshot=trends.vocabularyForText(video.title,video.description);
+    if(snapshot) return renderHits(video,matchVideo(video,snapshot,profile),snapshot.id,now.toISOString(),lead);
 }

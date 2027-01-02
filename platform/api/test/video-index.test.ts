@@ -118,6 +118,8 @@ it('publishes one catalog, per-video index, ranking and review key set and rejec
     const path=store.videoPath(0);
     await buildVideoIndex(path,db,snapshot,now,new AbortController().signal);
     const windows=computeRanking(path,snapshot,pools,[]);
+    const hits=recentCandidates(path,'古巴','2027-01-01 17:30:00','2027-01-02 17:30:00',true);
+    expect(hits?.candidates.map(r=>[r[0],r[4]])).toEqual([[100,'2027-01-02 11:00:00']]);
     expect(windows.keywordToday.rows[0]).toMatchObject({term:'古巴',videoCount:1,titleVideos:1,descriptionOnlyVideos:0});
     expect(windows.keywords.rows[0]).toMatchObject({videoCount:2,views:100,channelCount:1,representativeVideoId:'VideoTest00'});
     expect(windows.keywordToday.rows[0]!.trend.filter(d=>d.heat)).toHaveLength(2);
@@ -134,4 +136,22 @@ it('publishes one catalog, per-video index, ranking and review key set and rejec
     await buildVideoIndex(store.videoPath(1),db,snapshot,now,new AbortController().signal,undefined,path);
     expect(recentCandidates(store.videoPath(1),'古巴')?.candidates).toHaveLength(1);
     expect(store.publishedRanking()?.keywords.rows[0]?.views).toBe(100);
+});
+
+import {verifyRankedEdits} from '../src/reports/keyword-evidence.js';
+import {sql} from 'drizzle-orm';
+it('revalidates edits that retain the ranked term, and excludes edits that dropped it',async()=>{
+    const {store,path}=await fixture();
+    const recent=recentCandidates(path,'古巴','2027-01-01 00:00:00','2027-01-02 00:00:00',true)!;
+    const old=recent.candidates[0]![2];
+    const source={...video,title:'已更新',description:''};
+    const reader={async rows(q:Parameters<Reader['rows']>[0]){
+        return dialect.sqlToQuery(q).sql.includes('LIMIT 20')?samples:[source];
+    },async close(){}} as unknown as Reader;
+    expect((await verifyRankedEdits(reader,store,recent,'古巴',sql``,now)).size).toBe(0);
+    expect(recent.candidates[0]![2]).toBe(old);
+    source.title='古巴已更新';
+    const result=await verifyRankedEdits(reader,store,recent,'古巴',sql``,now);
+    expect(result.get(video.pk)?.evidence.rows[0]?.snippet).toBe(source.title);
+    expect(recent.candidates[0]![2]).toBe(sourceTextFingerprint(source.title,''));
 });
