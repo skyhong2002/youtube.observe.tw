@@ -26,7 +26,7 @@ it('channel analysis serializes source instants without changing daily buckets o
  expect(result.rows[0]).toMatchObject({date:'2026-10-12',title:'2026-10-12 00:00:00'});expect(result.period).toEqual({from:'2026-10-12',to:'2026-10-12'});
  expect(result.sections?.find(section=>section.key==='sources')?.rows[0]).toMatchObject({from:'2026-10-11T16:00:00.000Z',to:'2026-10-12T15:59:59.000Z'});
  expect(source.date_from).toBe('2026-10-12 00:00:00');expect(source.date_to).toBe('2026-10-12 23:59:59');
- expect(queries.find(query=>query.sql.includes('FROM ts_ai_runs'))?.params).toContain(aiBusinessKey('urt_channel_ai',{date_from:source.date_from,date_to:source.date_to,data_type:source.data_type,user_token:source.user_token,u_id:8}));
+ expect(JSON.parse(String(queries.find(query=>query.sql.includes('FROM ts_ai_runs'))?.params[0]))[0][1]).toBe(aiBusinessKey('urt_channel_ai',{date_from:source.date_from,date_to:source.date_to,data_type:source.data_type,user_token:source.user_token,u_id:8}));
 });
 it('prompt preview exposes UTC period while retaining the exact planner SQL window and prompt',async()=>{
  const statements:{sql:string;params:unknown[]}[]=[],query=(sql:string,params:unknown[])=>{statements.push({sql,params});return sql.includes('COUNT(')&&!sql.includes('AS active_records')?[{n:0}]:[];},reader=readerFor(query),{handlers,register}=registry();

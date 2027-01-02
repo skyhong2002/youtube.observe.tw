@@ -30,14 +30,15 @@ function checkBounds(exceeded: boolean) {
 async function resolveVideos(reader: Reader, ids: string[], reserve: Reserve) {
     let titleBytes = 0;
     const videos = new Map<string, {owner: number; title: string} | null>();
-    for (let i = 0; i < ids.length; i += 1000) {
-        const batch = ids.slice(i,i+1000);
-        const rows = await reader.rows(sql`SELECT videoId,u_id,LEFT(title,512) AS title FROM urt_video
-            WHERE videoId IN (${sql.join(batch.map(id => sql`${id}`),sql`,`)})
-            AND BINARY videoId IN (${sql.join(batch.map(id => sql`BINARY ${id}`),sql`,`)}) LIMIT 2001`);
+    for (let i = 0; i < ids.length; i += 2000) {
+        const batch = ids.slice(i,i+2000);
+        const rows = await reader.rows(sql`SELECT v.videoId,v.u_id,LEFT(v.title,512) AS title
+            FROM JSON_TABLE(${JSON.stringify(batch)},'$[*]' COLUMNS(
+                requested VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$')) ids
+            STRAIGHT_JOIN urt_video v ON v.videoId=ids.requested AND BINARY v.videoId=BINARY ids.requested LIMIT 4001`);
         const bytes = rows.reduce((total,row) => total + Buffer.byteLength(text(row.title)),0);
         titleBytes += bytes;
-        checkBounds(rows.length > 2000 || titleBytes > maxTitleBytes);
+        checkBounds(rows.length > 4000 || titleBytes > maxTitleBytes);
         await reserve(bytes);
         for (const row of rows) {
             const id = text(row.videoId);
@@ -233,6 +234,7 @@ export function enablePeopleCache(reader:Reader){
 // payload bytes, not actual heap usage, and is released even if the next batch fails.
 const reserved = new WeakMap<Reader,number>();
 const queues = new WeakMap<Reader,ReturnType<typeof readQueue>>();
+const longQueues = new WeakMap<Reader,ReturnType<typeof readQueue>>();
 const waitingForBytes = new WeakMap<Reader,Set<()=>void>>();
 // Only an initial reservation may wait. A batch already holding memory
 // cannot wait for another batch holding memory. Recheck after waking.
@@ -258,11 +260,12 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     const current = windows.get(reader) ?? new Map<string,Promise<PeopleWindow>>();
     const existing = current.get(key);
     if (existing) return existing;
-    // The dedicated worker has one connection. Finish publishing its verified
-    // slices before the next overlapping window decides what is missing.
-    // An exact match still joins current above, without taking another slot.
-    const run=queues.get(reader)??(cache?readQueue(1,72,7500,'peopleRejected'):readQueue(4,8,1500,'peopleRejected'));
-    queues.set(reader,run);
+    // Long cross-channel histories yield between SQL batches so a short
+    // window or single channel can progress on the same connection. Serialize
+    // fills in each lane. Both lanes share the same payload reservation.
+    const lane=cache&&!id&&days>30?longQueues:queues;
+    const run=lane.get(reader)??(cache?readQueue(1,72,7500,'peopleRejected'):readQueue(4,8,1500,'peopleRejected'));
+    lane.set(reader,run);
     windows.set(reader,current);
     let held = 0;
     const reserve = async (bytes: number) => {

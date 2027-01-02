@@ -31,7 +31,7 @@ it('adds Laravel visible channel tags, filter tag names and the 傾向 balance f
  const reader={close:async()=>{},rows:async(query:any)=>{const q=new MySqlDialect().sqlToQuery(query);statements.push(q);
   if(q.sql.includes('AS bytes'))return [1,2,3].map(pk=>({pk,bytes:20}));
   if(q.sql.includes('ai.result_json,c.title'))return [1,2,3].map(pk=>({pk,u_id:pk*10,date_from:'2026-10-10 00:00:00',date_to:'2026-10-10 23:59:59',data_type:'aspect',user_token:'cli',ctime:'2026-10-10 00:00:00',mtime:null,result_json:JSON.stringify(payloads[pk]),title:'ch'+pk}));
-  if(q.sql.includes('ts_ai_runs'))return q.params.filter(v=>typeof v==='number').map(pk=>({pk,published:1,pending:0,published_before:0}));
+  if(q.sql.includes('ts_ai_runs'))return (JSON.parse(String(q.params[0])) as [number,string,string][]).map(([pk])=>({pk,published:1,pending:0,published_before:0}));
   if(q.sql.includes('FROM urt_count'))return [{u_id:10,tags:'[12][4][1][4][81][99]'},{u_id:30,tags:null}];
   if(q.sql.includes('FROM urt_tag'))return [{tag_id:1,tag_name:'社論'},{tag_id:2,tag_name:'政治人物'},{tag_id:3,tag_name:'泛藍'},{tag_id:4,tag_name:'泛綠'},{tag_id:5,tag_name:null}];
   return [];}} as Reader;

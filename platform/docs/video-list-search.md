@@ -105,8 +105,11 @@ pages still check the SQL tail, whose cost grows with lag. Check
 `SEARCH_READY` and `SEARCH_UPDATED`, disk space, actual search results,
 a rare absent term, ordering and a cursor continuation after deployment.
 
-When the index is unavailable or a term has over 300,000 candidates, the
-original bounded SQL plan can still reach its deadline. A failed query must
+Above 300,000 candidates, newest-first searches with offset plus limit
+up to 1,000 first try a narrower range starting 14 days before the effective
+end time. Only a verified extra hit proves that the page is complete.
+Insufficient hits, a larger prefix or an unavailable index still use the
+bounded SQL fallback, which can reach its deadline. A failed query must
 remain distinguishable from a successful empty result.
 
 ## Channel taxonomy and report capacity
@@ -123,3 +126,10 @@ reserve 16 MiB for people reports and 32 MiB for other lists and details.
 Distinct callers can wait on the same worker window without opening more
 SQL connections. Check `peopleWorkerRejected` separately from
 `peopleRejected` and `listingRejected` when diagnosing pressure.
+
+For numeric sorts constrained to channel IDs, sort the matching owner
+keys before loading full rows. This avoids scanning an unrelated global
+popularity ranking. For non-keyword listings with explicit dates at least
+90 days apart, optional counts use the isolated aggregate reader. If a count
+is pending, the page can return with an unavailable total and a retry can
+reuse the completed result.

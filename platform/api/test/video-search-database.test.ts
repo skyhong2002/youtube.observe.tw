@@ -35,6 +35,12 @@ describe.skipIf(!url)('indexed full-history video search on isolated MariaDB',()
     }
     expect((await get('巴臺')).rows).toEqual([]);
     expect((await get('古巴',{from:'2034-07-12'})).rows).toEqual([]);
+    const broad=reports(reader,()=>new Date('2034-07-12T04:00:00Z'),undefined,undefined,undefined,undefined,undefined,undefined,
+        async input=>input.lower?index.lookup(input):{keys:new Uint32Array(),since:'2020-01-01 00:00:00',high:0,broad:true});
+    const scoped={channelId:String(uid),limit:'2'};
+    expect((await broad.videos({...scoped,q:term})).rows.map(v=>v.id)).toEqual((await get(term)).rows.map(v=>v.id));
+    // A prefix lacking an extra hit still has to check earlier history.
+    expect((await broad.videos({...scoped,q:'古巴'})).rows.map(v=>v.id)).toEqual([id]);
     const first=await get(term),second=await get(term,{cursor:first.nextCursor!});
     expect(second.rows).toHaveLength(2);
     expect(second.rows.some(r=>first.rows.some(x=>x.id===r.id))).toBe(false);

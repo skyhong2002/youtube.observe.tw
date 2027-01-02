@@ -26,13 +26,18 @@ export async function publishedChannelAi(reader:Reader,rows:Row[]){
  if(rows.reduce((n,r)=>n+Buffer.byteLength(text(r.result_json)),0)>16*1024*1024)throw new ChannelAiBoundError('Channel analysis exceeds the 16 MiB review bound.');
  const withheldDates:string[]=[],divergedDates:string[]=[],malformedDates:string[]=[];
  if(!rows.length)return {rows,withheld:0,diverged:0,malformed:0,withheldDates,divergedDates,malformedDates};
- let checks:Row[];try{checks=await reader.rows(sql.join(rows.map(row=>{
-  const key=aiBusinessKey('urt_channel_ai',{date_from:row.date_from,date_to:row.date_to,data_type:row.data_type,user_token:row.user_token,u_id:Number(row.u_id)}),digest=createHash('sha256').update(text(row.result_json)).digest('hex');
-  return sql`SELECT ${row.pk} AS pk,
-   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.business_key_sha256=${key} AND r.workflow='ai.channel' AND r.target_pk=${row.pk} AND r.status='published' AND SHA2(CONVERT(r.result_json USING utf8mb4),256)=${digest}) AS published,
-   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.business_key_sha256=${key} AND r.workflow='ai.channel' AND (r.target_pk=${row.pk} OR r.target_pk IS NULL) AND r.status<>'published' AND SHA2(CONVERT(r.result_json USING utf8mb4),256)=${digest}) AS pending,
-   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.workflow='ai.channel' AND r.target_pk=${row.pk} AND r.status='published') AS published_before`;
- }),sql` UNION ALL `));}catch(error){if(error instanceof DataQueryFailed&&error.driverCode==='ER_NO_SUCH_TABLE')throw new MissingChannelAiSidecar();throw error;}
+ // A constant statement shape avoids preparing three EXISTS subqueries
+ // per row. All comparisons still use the exact publication key and digest.
+ const inputs=rows.map(row=>[row.pk,
+  aiBusinessKey('urt_channel_ai',{date_from:row.date_from,date_to:row.date_to,data_type:row.data_type,user_token:row.user_token,u_id:Number(row.u_id)}),
+  createHash('sha256').update(text(row.result_json)).digest('hex')]);
+ let checks:Row[];try{checks=await reader.rows(sql`SELECT c.pk,
+   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.business_key_sha256=c.business_key AND r.workflow='ai.channel' AND r.target_pk=c.pk AND r.status='published' AND BINARY SHA2(CONVERT(r.result_json USING utf8mb4),256)=BINARY c.digest) AS published,
+   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.business_key_sha256=c.business_key AND r.workflow='ai.channel' AND (r.target_pk=c.pk OR r.target_pk IS NULL) AND r.status<>'published' AND BINARY SHA2(CONVERT(r.result_json USING utf8mb4),256)=BINARY c.digest) AS pending,
+   EXISTS(SELECT 1 FROM ts_ai_runs r WHERE r.workflow='ai.channel' AND r.target_pk=c.pk AND r.status='published') AS published_before
+   FROM JSON_TABLE(${JSON.stringify(inputs)},'$[*]' COLUMNS(
+    pk BIGINT UNSIGNED PATH '$[0]',business_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PATH '$[1]',
+    digest CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PATH '$[2]')) c`);}catch(error){if(error instanceof DataQueryFailed&&error.driverCode==='ER_NO_SUCH_TABLE')throw new MissingChannelAiSidecar();throw error;}
  const byPk=new Map(checks.map(r=>[Number(r.pk),r]));let withheld=0,diverged=0,malformed=0;
  const visible=rows.filter(row=>{
   const state=byPk.get(Number(row.pk));if(!state)throw new Error('Missing channel publication observation');

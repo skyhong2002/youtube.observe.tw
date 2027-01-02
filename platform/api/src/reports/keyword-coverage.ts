@@ -21,11 +21,11 @@ export function keywordCoverage(reader:Reader,background?:Reader,waitMs=4500){
     const totals=keywordVideoCache<Row[]>({maxKeys:32,maxPending:2,maxResultBytes:1024,maxBytes:64*1024});
     const longTotals=keywordVideoCache<Row[]>({ttlMs:60000,maxKeys:16,maxPending:1,maxResultBytes:1024,maxBytes:32*1024});
     const serial=readQueue(1,1,31000,'aggregateRejected');
-    return async (statement:SQL,large:boolean,operation:'keyword-video-count'|'keyword-video-coverage'='keyword-video-coverage'):Promise<Row[]|null>=>{
+    return async (statement:SQL,large:boolean,operation:'keyword-video-count'|'video-list-count'|'keyword-video-coverage'='keyword-video-coverage'):Promise<Row[]|null>=>{
         const {sql,params}=dialect.sqlToQuery(statement);
         const key=videoFilterDigest({sql,params});
         const isolated=large&&background;
-        const total=operation==='keyword-video-count';
+        const total=operation!=='keyword-video-coverage';
         const cache=total?(isolated?longTotals:totals):(isolated?long:shared);
         const read=cache({keyword:key},undefined,async()=>{
             const scan=()=>{

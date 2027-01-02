@@ -251,10 +251,26 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                 :after;
             const filter=seek?sql`${where} AND (${seek})`:where;
             if(term&&!keyword&&lookup){
-                const match=await lookup({text:query.q as string,lower,upper,channels:channelId===null?ids:[channelId],
-                    before:cursor?.publishedAt,maxPk:cursor?.maxPk});
+                const input={text:query.q as string,lower,upper,channels:channelId===null?ids:[channelId],
+                    before:cursor?.publishedAt,maxPk:cursor?.maxPk};
+                const match=await lookup(input);
                 if(match&&!match.broad){
                     return indexedSearch(reader,match,fields,filter,order,column,limit,offset);
+                }
+                // For a broad term, prove a newest-first page in a smaller
+                // index range before considering an unbounded LIKE scan. A
+                // sparse prefix never proves a last page or an empty result.
+                if(match?.broad&&column==='publishedAt'&&offset+limit<=1000){
+                    const end=[upper,cursor?.publishedAt].filter((v):v is string=>!!v).sort()[0];
+                    const anchor=end?Date.parse(end.replace(' ','T')+'+08:00'):+windowNow;
+                    const start=taipeiSql(new Date(anchor-14*86400000));
+                    if(!lower||start>lower){
+                        const prefix=await lookup({...input,lower:start});
+                        if(prefix&&!prefix.broad){
+                            const page=await indexedSearch(reader,prefix,fields,sql`${filter} AND v.publishedAt>=${start}`,order,column,limit,offset);
+                            if(page.hasNext)return page;
+                        }
+                    }
                 }
             }
             if(extended && byDate && column==='publishedAt' && !term && offset+limit<=512){
@@ -340,6 +356,18 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
                     {operation:term?'video-search-page':'video-list-page'});
                 return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
             }
+            if(!keyword&&!term&&column!=='publishedAt'&&(channelId!==null||ids.length)){
+                // A global metric index can scan millions of unrelated rows
+                // for a small channel. Sort only the matching owner keys.
+                // Adding zero preserves integer order and the NULL tail while
+                // preventing the optimizer from choosing an ordered index walk.
+                const rows=await reader.rows(sql`SELECT ${fields} FROM (
+                    SELECT STRAIGHT_JOIN v.pk ${source} WHERE ${filter}
+                    ORDER BY v.${sql.identifier(column)}+0 DESC,v.pk DESC LIMIT ${limit+1} OFFSET ${offset}
+                ) page_keys STRAIGHT_JOIN urt_video v ON v.pk=page_keys.pk
+                LEFT JOIN urt_count n ON n.u_id=v.u_id ORDER BY ${order}`,{operation:'video-list-page'});
+                return {rows:rows.slice(0,limit),hasNext:rows.length>limit};
+            }
             // The single-column metric index can stop at the requested boundary.
             // Include every tie at that boundary before applying the original pk
             // tie-break; sorting only the first N metric rows would lose ties.
@@ -383,7 +411,13 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             const tagScoped=taggedScope;
             const countSource=indexedTags?byChannel:keyword||tagScoped?source:sql`FROM urt_video v`;
             const unfiltered=!keyword&&!tagScoped&&channelId===null&&!ids.length&&!exactWindow&&!from&&!to&&hours===null&&min===null&&dayFrom===null&&!cursor;
-            const total=async()=>integer((await reader.rows(sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`,{operation:keyword?'keyword-video-count':'video-list-count'}))[0]?.total)??0;
+            const statement=sql`SELECT COUNT(*) AS total ${countSource} WHERE ${where}`;
+            if(!keyword&&coverageReader&&from&&to&&Date.parse(to)-Date.parse(from)>=90*86400000){
+                const rows=await readAggregate(statement,true,'video-list-count');
+                const n=integer(rows?.[0]?.total);
+                return n===null?{total:null,totalStatus:'unavailable'}:{total:n,totalStatus:'exact'};
+            }
+            const total=async()=>integer((await reader.rows(statement,{operation:keyword?'keyword-video-count':'video-list-count'}))[0]?.total)??0;
             try{return {total:unfiltered?await archiveTotal(true):await total(),totalStatus:'exact'};}
             catch(error){if(error instanceof DataSourceUnavailable)return {total:null,totalStatus:'unavailable'};throw error;}
         };

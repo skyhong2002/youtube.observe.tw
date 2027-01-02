@@ -48,7 +48,7 @@ function fixture(rows:Row[], checks?:Row[], videos?:Row[]) {
             if (sql.includes('JOIN (SELECT MAX(pk)')) return rows.map(r=>({...r,bytes:Buffer.byteLength(String(r.result_json))})) as unknown as T[];
             if (sql.includes('NOT EXISTS')) return rows.filter(r => params.includes(r.pk)) as T[];
             if (sql.includes('published_before')) return (checks ?? rows.map(r => ({pk:r.pk,published:1,pending:0,published_before:1}))) as T[];
-            if (sql.includes('FROM urt_video')) return (videos ?? [{videoId:a,u_id:1,title},{videoId:b,u_id:1,title:'人物乙出席活動'},{videoId:c,u_id:2,title:'另一頻道'}]) as T[];
+            if (sql.includes('JOIN urt_video v')) return (videos ?? [{videoId:a,u_id:1,title},{videoId:b,u_id:1,title:'人物乙出席活動'},{videoId:c,u_id:2,title:'另一頻道'}]) as T[];
             if (sql.includes('FROM urt_channel WHERE')) return [{u_id:1,title:'測試頻道1'}] as unknown as T[];
             throw new Error('Unexpected query');
         }
@@ -283,4 +283,20 @@ it('publishes verified slices once across simultaneous overlapping windows and k
         expect(calls.filter(s=>s.includes('JOIN (SELECT MAX(pk)'))).toHaveLength(2);
         expect(calls.filter(s=>s.includes('NOT EXISTS'))).toHaveLength(1);
     }finally{stop();}
+});
+
+it('lets short reports use the connection between batches of a long cold history',async()=>{
+ const gate=deferred<void>(),started=deferred<void>();
+ let calls=0;
+ const reader:Reader={close:async()=>{},async rows(){
+   if(++calls===1){started.resolve();await gate.promise;}
+   return [];
+ }};
+ const stop=enablePeopleCache(reader);
+ const history=peopleReport(reader,{...query,days:'90'});
+ try{
+   await started.promise;
+   const short=await peopleReport(reader,{...query,days:'7'});
+   expect(short.total).toBe(0);expect(calls).toBe(2);
+ }finally{gate.resolve();await history;stop();}
 });
