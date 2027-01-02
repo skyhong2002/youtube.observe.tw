@@ -52,8 +52,9 @@ export async function enrichIndexedEvidence(reader:Reader,rows:Row[],videos:Vide
         for(const row of sources){
             const pk=Number(row.pk),video=selected.get(pk);
             if(!video || video.id!==row.videoId) continue;
+            // The listing shows eight leading units. Clip once at a Unicode boundary.
             const evidence=indexedVideo(path,{pk,videoId:video.id,channelId:Number(row.u_id),
-                title:String(row.title??''),description:String(row.description??'')},meta.version);
+                title:String(row.title??''),description:String(row.description??'')},meta.version,8);
             video.keywordEvidence=evidence?.rows.filter(hit=>asciiCaseFold(hit.term)===asciiCaseFold(keyword))
                 .slice(0,3).map(({term,field,start,end,snippet,snippetStart})=>({
                     term,field:field==='title'?'title':'description',start,end,snippet,snippetStart,

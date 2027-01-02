@@ -5,7 +5,7 @@ import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import type {Connection} from 'mysql2/promise';
 import {it,expect,afterEach} from 'vitest';
 import {TrendStore} from '../src/trend-store.js';
-import {indexedVideo,recentCandidates} from '../src/video-index.js';
+import {indexedVideo,recentCandidates,renderHits} from '../src/video-index.js';
 import {videoTagEvidence} from '../src/reports/vocabulary.js';
 import {reports} from '../src/reports/service.js';
 import type {Reader,Row} from '../src/db/client.js';
@@ -83,4 +83,14 @@ it('lists and hydrates only verified keyword hits with the matching version',asy
     const query=queries.find(q=>q.includes('JSON_TABLE'))!;
     for(const clause of ['m.channel_id=v.u_id','BINARY v.videoId=BINARY m.video_id','source_text_sha256=BINARY SHA2','newer.pk>v.pk'])expect(query).toContain(clause);
     expect(query).not.toContain('ts_video_tag_evidence');
+});
+
+it('keeps supplementary characters intact at both snippet boundaries',()=>{
+    for(const lead of [8,40]){
+        const start=lead+1, end=start+2;
+        const title='👉'+'a'.repeat(lead-1)+'古巴'+'b'.repeat(39)+'🌐';
+        const [hit]=renderHits({...input,title},[['title',start,end,'古巴']],'v',now.toISOString(),lead).rows;
+        expect(hit.snippet).toEqual('a'.repeat(lead-1)+'古巴'+'b'.repeat(39));
+        expect(hit.snippet.slice(start-hit.snippetStart,end-hit.snippetStart)).toEqual('古巴');
+    }
 });

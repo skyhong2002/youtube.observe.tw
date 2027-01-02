@@ -30,22 +30,26 @@ function read<T>(path:string, load:(db:DatabaseSync,meta:IndexMeta)=>T): T|undef
     } finally { db.close(); }
 }
 
-export function renderHits(video:VideoText,hits:Hit[],version:string,matchedAt:string):VideoTagEvidenceData {
+export function renderHits(video:VideoText,hits:Hit[],version:string,matchedAt:string,lead=40):VideoTagEvidenceData {
     return {videoId:video.videoId,version,matchedAt,status:'matched',source:SOURCE,
         rows:hits.map(([field,start,end,term])=>{
-            const value=video[field], snippetStart=Math.max(0,start-40);
+            const value=video[field];
+            // Offsets use UTF-16. Keep both boundaries between complete code points.
+            let snippetStart=Math.max(0,start-lead), snippetEnd=Math.min(value.length,end+40);
+            if(snippetStart<start && /[\uDC00-\uDFFF]/.test(value[snippetStart])) snippetStart++;
+            if(snippetEnd>end && /[\uD800-\uDBFF]/.test(value[snippetEnd-1])) snippetEnd--;
             return {key:termKey(term),term,field,start,end,text:value.slice(start,end),
-                snippet:value.slice(snippetStart,end+40),snippetStart,ruleVersion:MATCH_RULE};
+                snippet:value.slice(snippetStart,snippetEnd),snippetStart,ruleVersion:MATCH_RULE};
         })};
 }
 
-export function indexedVideo(path:string,video:VideoText,version:string) {
+export function indexedVideo(path:string,video:VideoText,version:string,lead=40) {
     return read(path,(db,meta)=>{
         if (meta.version!==version) return;
         const row=db.prepare('SELECT digest,hits FROM videos WHERE pk=? AND id=? AND channel=?')
             .get(video.pk,video.videoId,video.channelId);
         if (row?.digest!==sourceTextFingerprint(video.title,video.description)) return;
-        return renderHits(video,JSON.parse(String(row.hits)),meta.version,meta.matchedAt);
+        return renderHits(video,JSON.parse(String(row.hits)),meta.version,meta.matchedAt,lead);
     });
 }
 
