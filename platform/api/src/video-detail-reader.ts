@@ -1,3 +1,4 @@
+import {countReport} from './report-counters.js';
 import {Worker} from 'node:worker_threads';
 import type {VideoData} from './contracts.js';
 import {DataQueryFailed,DataSourceUnavailable} from './db/client.js';
@@ -15,7 +16,7 @@ export function videoDetailReader(fallback:(id:string)=>Promise<VideoData>){
 }
 
 export function peopleReader(fallback:(input:PeopleRequest)=>ReturnType<typeof loadPeople>){
-    return reportReader<PeopleRequest,Awaited<ReturnType<typeof loadPeople>>>('PEOPLE',fallback,32,384);
+    return reportReader<PeopleRequest,Awaited<ReturnType<typeof loadPeople>>>('PEOPLE',fallback,112,512);
 }
 
 function reportReader<I,T>(kind:'VIDEO_DETAIL'|'PEOPLE',fallback:(input:I)=>Promise<T>,limit:number,heap:number){
@@ -59,7 +60,10 @@ function reportReader<I,T>(kind:'VIDEO_DETAIL'|'PEOPLE',fallback:(input:I)=>Prom
             start();
             const worker=active;
             if(!worker||!ready)return fallback(input);
-            if(pending.size>=limit)throw new DataSourceUnavailable(undefined,'pool-admission');
+            if(pending.size>=limit){
+                countReport(kind==='PEOPLE'?'peopleWorkerRejected':'detailRejected');
+                throw new DataSourceUnavailable(undefined,'pool-admission');
+            }
             return new Promise((resolve,reject)=>{
                 const key=++seq;
                 const timer=setTimeout(()=>{

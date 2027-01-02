@@ -18,7 +18,7 @@ const brotliAsync=promisify(brotliCompress);
 export type HtmlSecurityOptions = {assets:ReadonlyMap<string,string>;themeScript:string;analytics?:boolean}&UnavailableAssets;
 
 /** The gateway owns API/ops namespaces; the exact read-only console page reaches Next. */
-export async function registerUiProxy(app: FastifyInstance, options: { origin: string; dashboard?:boolean; htmlSecurity?:HtmlSecurityOptions;cacheDiagnostics?:ReturnType<typeof publicCacheDiagnostics> }) {
+export async function registerUiProxy(app: FastifyInstance, options: { origin: string; dashboardPort?:number; htmlSecurity?:HtmlSecurityOptions;cacheDiagnostics?:ReturnType<typeof publicCacheDiagnostics> }) {
   const origin = new URL(options.origin);
   if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Invalid UI origin');
   // Keep this exact route independent of Next, including during a rolling restart.
@@ -27,7 +27,7 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
     .header('Cache-Control','public, max-age=300')
     .header('X-Content-Type-Options','nosniff')
     .send(robotsText));
-  const validators=options.dashboard&&options.htmlSecurity?htmlChecks(options.htmlSecurity):undefined;
+  const validators=options.dashboardPort&&options.htmlSecurity?htmlChecks(options.htmlSecurity):undefined;
   if(validators)app.addHook('onClose',validators.close);
   const slots=new HtmlRenderSlots(8,40,3000);
   // Slow streaming reports must not occupy all permits for the landing page or probes.
@@ -41,7 +41,9 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
   const unavailable=unavailableResponder(options.htmlSecurity??{});
   if(unavailable.css)app.get('/errors/unavailable.css',(_request,reply)=>reply.header('Cache-Control','public, max-age=300, no-transform').header('X-Content-Type-Options','nosniff').type('text/css; charset=utf-8').send(unavailable.css));
   await app.register(proxy, {
-    upstream: origin.origin,
+    // reply-from's Undici transport always prefers a configured base URL
+    // over getUpstream. Leave it unset when routing to two loopback ports.
+    upstream: options.dashboardPort?'':origin.origin,
     prefix: '/',
     websocket: false,
     // The gateway serves Next at the root, so there is no prefix to rewrite. The library's rewrite
@@ -78,10 +80,10 @@ export async function registerUiProxy(app: FastifyInstance, options: { origin: s
       // A second loopback renderer runs the identical build. Only fixed
       // local origins are eligible, regardless of any incoming headers.
       getUpstream(request,base){
-        if(!options.dashboard)return base;
+        if(!options.dashboardPort)return base;
         const [path,query]=request.url.split('?',2);
         return path==='/'||path==='/about'||(path==='/videos'&&new URLSearchParams(query).has('q'))
-          ?'http://127.0.0.1:3101':base;
+          ?`http://127.0.0.1:${options.dashboardPort}`:origin.origin;
       },
       ...(options.htmlSecurity?{retryDelay:()=>null,onError(reply){if(!reply.sent&&!reply.raw.destroyed&&!reply.request.raw.aborted)unavailable.send(reply);}}:{}),
       // Forward a repeated Location as the single value it is.

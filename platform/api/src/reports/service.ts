@@ -1,3 +1,4 @@
+import {readQueue} from '../report-admission.js';
 import {indexedSearch,type Lookup} from '../archive-search.js';
 import type {TrendStore} from '../trend-store.js';
 import {recentCandidates} from '../video-index.js';
@@ -52,7 +53,10 @@ const channelSelect = sql `c.u_id,c.youtube_id,c.title,c.thumbnails,c.descriptio
   CASE WHEN n.u_id IS NULL THEN c.viewCount ELSE n.viewCount END AS viewCount,CASE WHEN n.u_id IS NULL THEN c.subscriberCount ELSE n.subscriberCount END AS subscriberCount,
   CASE WHEN n.u_id IS NULL THEN c.videoCount ELSE n.videoCount END AS videoCount,n.view_week,n.view_month,n.sub_week,n.sub_month,n.video_week,n.video_month,n.views_pred_week,n.views_pred_month,n.tags,n.mtime AS count_mtime`;
 export function reports(reader: Reader, clock: () => Date = () => new Date(), diagnostic?:HomeDiagnosticCallback,rankingPools?:RankedPoolClient,keywordStore?:KeywordWindowStore<KeywordWindows>,keywordSource?:KeywordSource,coverageReader?:Reader,trends?:TrendStore,lookup?:Lookup): ReportService {
-    const makeVideoCache=()=>keywordVideoCache<VideoCollection>({cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
+    // Queue only distinct cache misses. Keep optional coverage work from
+    // occupying all four report slots while it runs on the isolated reader.
+    const keywordReads=readQueue(4,20,4000),rankingReads=readQueue(4,20,4000);
+    const makeVideoCache=()=>keywordVideoCache<VideoCollection>({maxPending:24,cacheable:(value,query)=>query.cursor===undefined&&value.totalStatus!=='unavailable'&&value.evidenceCoverage?.coverageStatus!=='unavailable'});
     // A long-running archive search must not consume the last slot for a
     // published leaderboard. Each lane still bounds pending work and bytes.
     let cachedKeywordVideos=makeVideoCache(),cachedRankingVideos=makeVideoCache(),revision:string|undefined;
@@ -62,7 +66,7 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
             revision=next;cachedHome=homeResultCache();cachedKeywordVideos=makeVideoCache();cachedRankingVideos=makeVideoCache();
         }
     }
-    const readAggregate=keywordCoverage(reader,coverageReader);
+    const readAggregate=keywordCoverage(reader,coverageReader,600);
     let cachedHome=homeResultCache();const cachedKeywordWindows=keywordWindowCache<KeywordWindows>(value=>[value.keywords,value.keywordToday].every(w=>w.status==='synchronized'&&w.exclusions?.youtubePolicyVersion===YOUTUBE_DISPLAY_POLICY_VERSION),{store:keywordStore});
     // InnoDB has no stored row count: the unfiltered archive total scans an index
     // (~0.8 s under load). It only grows with ingestion, so share it for 5 minutes.
@@ -481,8 +485,9 @@ export function reports(reader: Reader, clock: () => Date = () => new Date(), di
         videos: (query={},scope)=>{
             if(query.keyword===undefined)return videoRows(query,scope);
             checkPublication();
-            const cache=query.rankingPool==='early'&&revision?cachedRankingVideos:cachedKeywordVideos;
-            return cache(query,scope,()=>videoRows(query,scope));
+            const ranked=query.rankingPool==='early'&&revision;
+            const cache=ranked?cachedRankingVideos:cachedKeywordVideos;
+            return cache(query,scope,()=>(ranked?rankingReads:keywordReads)(()=>videoRows(query,scope)));
         },
         live: liveRows, tags: tagRows, aiDays,
         channel: async (id) => {

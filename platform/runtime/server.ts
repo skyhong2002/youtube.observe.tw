@@ -45,7 +45,7 @@ await registerWebsub(app,{databaseUrl:databases.state});
 const uiOrigin = process.env.UI_ORIGIN ?? 'http://127.0.0.1:3100';
 const assets=await publicScriptManifest(fileURLToPath(new URL('../web/.next/standalone/web/.next/static/',import.meta.url)));
 const unavailable=await loadUnavailableAssets(new URL('../web/.next/standalone/web/public/errors/',import.meta.url));
-await registerUiProxy(app, { origin: uiOrigin,dashboard:process.env.TS_LOCAL_DASHBOARD==='1',htmlSecurity:{assets,themeScript:THEME_SCRIPT,...unavailable,analytics:analyticsTransportEnabled(process.env)} });
+await registerUiProxy(app, { origin: uiOrigin,dashboardPort:process.env.TS_LOCAL_DASHBOARD==='1'?3101:undefined,htmlSecurity:{assets,themeScript:THEME_SCRIPT,...unavailable,analytics:analyticsTransportEnabled(process.env)} });
 let readinessChecks: RuntimeChecks = { api: 'unchecked', ui: 'unchecked', security: 'unchecked' };
 let apiSeenReady = false;
 const ready = readinessProbe(async () => {

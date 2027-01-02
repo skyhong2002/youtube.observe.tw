@@ -53,6 +53,22 @@ function person(window: PeopleWindow, events: PeopleEvent[], name: string): Pers
         latestDate:events[0]?.date ?? '',tones:countTones(events,name),trend:trend(window,events,name)
     };
 }
+// Windows and their events are immutable once publication checks and
+// cross-source conflicts are resolved. Release this index with its window.
+const byPerson=new WeakMap<PeopleWindow,Map<string,PeopleEvent[]>>();
+function personEvents(window:PeopleWindow){
+    let groups=byPerson.get(window);
+    if(!groups){
+        groups=new Map();
+        for(const event of window.events)for(const name of new Set(event.people)){
+            const bucket=groups.get(name);
+            if(bucket)bucket.push(event);
+            else groups.set(name,[event]);
+        }
+        byPerson.set(window,groups);
+    }
+    return groups;
+}
 const rankingKeys = ['name','events','videos','channels','latest','analysed'] as const;
 function rankingOrder({sort:key = 'events', order = key === 'name' ? 'asc' : 'desc'}: Query) {
     const sort = rankingKeys.find(field => field === key);
@@ -60,16 +76,10 @@ function rankingOrder({sort:key = 'events', order = key === 'name' ? 'asc' : 'de
     return {sort, direction:order === 'asc' ? 1 : -1};
 }
 function rank(window: PeopleWindow, offset: number, limit: number, query = '', {sort,direction} = rankingOrder({})) {
-    const groups = new Map<string,PeopleEvent[]>();
     const match = query.toLowerCase();
-    for (const event of window.events) for (const name of event.people) {
-        if (!name.toLowerCase().includes(match)) continue;
-        const existing = groups.get(name);
-        if (existing) existing.push(event);
-        else groups.set(name,[event]);
-    }
+    const groups = [...personEvents(window)].filter(([name])=>!match||name.toLowerCase().includes(match));
     // Use the same distinct counts as the detail view. Only build trends for the requested page.
-    const sorted = [...groups].map(([name,events]) => ({
+    const sorted = groups.map(([name,events]) => ({
         name, events, videos:videoCount(events),
         channels:sort === 'channels' ? new Set(events.map(e => e.channelId)).size : 0,
         analysed:sort === 'analysed' ? Object.values(countTones(events,name)).reduce((n,count) => n+count,0) : 0,
@@ -80,7 +90,7 @@ function rank(window: PeopleWindow, offset: number, limit: number, query = '', {
             : sort === 'events' ? a.events.length-b.events.length : a[sort]-b[sort];
         return direction*primary || b.events.length-a.events.length || b.videos-a.videos || collator.compare(a.name,b.name);
     });
-    return {total:groups.size,ranking:sorted.slice(offset,offset+limit).map(r => person(window,r.events,r.name))};
+    return {total:groups.length,ranking:sorted.slice(offset,offset+limit).map(r => person(window,r.events,r.name))};
 }
 
 export async function peopleReport(reader: Reader, q: Query = {}): Promise<PeopleReport> {
@@ -97,7 +107,7 @@ export async function personReport(reader: Reader, name: string, q: Query = {}):
     const channelId = q.channelId === undefined ? null : positiveId(q.channelId);
     if (q.tone !== undefined && !mediaTones.includes(q.tone as MediaTone)) throw new BadQuery('Invalid title tone.');
     const window = await peopleWindow(reader,q);
-    const events = window.events.filter(e => e.people.includes(name));
+    const events = personEvents(window).get(name) ?? [];
     // A timeline filter must not change the denominator of the media comparison or trends.
     const media = group(events,e => e.channelId).map(items => ({
         channelId:items[0].channelId,channelTitle:items[0].channelTitle,events:items.length,

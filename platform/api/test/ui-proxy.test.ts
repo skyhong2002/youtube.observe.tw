@@ -219,3 +219,20 @@ it('uses the same HTML security checks on both isolated validation threads and r
   await expect(pool.check(Buffer.from(html.toString().replace('古巴','<script>bad()</script>')))).rejects.toThrow();
  }finally{await pool.close();}
 },15000);
+
+it('dispatches to both actual loopback renderers even with a fixed upstream available',async()=>{
+ const main=Fastify(),dashboard=Fastify(),gateway=Fastify();
+ main.get('/*',()=>({server:'main'}));
+ dashboard.get('/*',()=>({server:'dashboard'}));
+ try{
+   const origin=await main.listen({host:'127.0.0.1',port:0});
+   const dashboardPort=Number(new URL(await dashboard.listen({host:'127.0.0.1',port:0})).port);
+   await registerUiProxy(gateway,{origin,dashboardPort});
+   for(const url of ['/','/?test=1','/about','/videos?q=abc']){
+     expect((await gateway.inject({url,headers:{host:'example.invalid'}})).json()).toEqual({server:'dashboard'});
+   }
+   for(const url of ['/videos','/videos/ABC','/channels?q=abc']){
+     expect((await gateway.inject(url)).json()).toEqual({server:'main'});
+   }
+ }finally{await gateway.close();await Promise.all([main.close(),dashboard.close()]);}
+});

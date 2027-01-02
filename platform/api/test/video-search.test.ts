@@ -1,3 +1,4 @@
+import {deferred} from './deferred.js';
 import {it,expect} from 'vitest';
 import {MySqlDialect} from 'drizzle-orm/mysql-core';
 import {readerOperation} from '../src/db/observation.js';
@@ -65,4 +66,18 @@ it('the unfiltered archive total is shared across requests; filtered and failed 
  expect(await service.videos({})).toMatchObject({total:2});expect(counts).toHaveLength(2);
  for(const query of [{channelId:'12'},{channelIds:'3'},{from:'2026-10-01'},{to:'2026-10-01'},{hours:'24'},{min:'100'},{since:'2026-10-01T00:00:00.000Z',until:'2026-10-02T00:00:00.000Z'},{tagid:'3'}])await service.videos(query);
  expect(counts).toHaveLength(10);
+});
+
+it('queues distinct keyword misses without launching a fifth concurrent source read or starving identical waiters',async()=>{
+ const release=deferred<void>();
+ let active=0,peak=0,calls=0;
+ const reader:Reader={close:async()=>{},async rows(){
+    calls++;peak=Math.max(peak,++active);
+    await release.promise;active--;return [];
+ }};
+ const service=reports(reader);
+ const all=Promise.all(['a','b','c','d','e','e'].map(keyword=>service.videos({keyword})));
+ try{await new Promise(resolve=>setImmediate(resolve));expect(active).toBe(4);}
+ finally{release.resolve();}
+ expect(await all).toHaveLength(6);expect(calls).toBe(5);expect(peak).toBe(4);
 });

@@ -267,3 +267,20 @@ it('reuses overlapping channel/day sources after checking current revisions and 
         expect(calls.filter(s=>s.includes('NOT EXISTS'))).toHaveLength(2);
     }finally{stop();}
 });
+
+it('publishes verified slices once across simultaneous overlapping windows and keeps name filters independent',async()=>{
+    const {reader,calls}=fixture([source(1,[event])]);
+    const stop=enablePeopleCache(reader);
+    try{
+        const [first,second,detail]=await Promise.all([
+            peopleReport(reader,{...query,q:'甲'}),
+            peopleReport(reader,{...query,days:'4',q:'乙'}),
+            personReport(reader,'人物乙',query)
+        ]);
+        expect(first.ranking.map(r=>r.name)).toEqual(['人物甲']);
+        expect(second.ranking.map(r=>r.name)).toEqual(['人物乙']);
+        expect(detail.events).toBe(1);
+        expect(calls.filter(s=>s.includes('JOIN (SELECT MAX(pk)'))).toHaveLength(2);
+        expect(calls.filter(s=>s.includes('NOT EXISTS'))).toHaveLength(1);
+    }finally{stop();}
+});

@@ -58,7 +58,7 @@ type SliceCache = {items: Map<string,SourceSlice>; bytes:number};
 const slices=new WeakMap<Reader,SliceCache>();
 function remember(cache:SliceCache,key:string,source:SourceSlice){
     const size=JSON.stringify(source).length*2+source.events.length*512+512;
-    const cap=80*1024*1024;
+    const cap=112*1024*1024;
     if(size>cap/4)return;
     const old=cache.items.get(key);
     if(old){cache.bytes-=old.bytes;cache.items.delete(key);}
@@ -258,7 +258,10 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
     const current = windows.get(reader) ?? new Map<string,Promise<PeopleWindow>>();
     const existing = current.get(key);
     if (existing) return existing;
-    const run=queues.get(reader)??(cache?readQueue(4,24,4000,'peopleRejected'):readQueue(4,8,1500,'peopleRejected'));
+    // The dedicated worker has one connection. Finish publishing its verified
+    // slices before the next overlapping window decides what is missing.
+    // An exact match still joins current above, without taking another slot.
+    const run=queues.get(reader)??(cache?readQueue(1,72,7500,'peopleRejected'):readQueue(4,8,1500,'peopleRejected'));
     queues.set(reader,run);
     windows.set(reader,current);
     let held = 0;
@@ -311,14 +314,14 @@ export async function peopleWindow(reader: Reader, q: Query, id?: number): Promi
                 let size=eventCosts.get(event);
                 if(size===undefined){size=JSON.stringify(event).length*2+512;eventCosts.set(event,size);}
                 bytes+=size;
-                if(bytes>32*1024*1024)break;
+                if(bytes>64*1024*1024)break;
             }
-            if(bytes<=32*1024*1024) {
+            if(bytes<=64*1024*1024) {
                 const now=performance.now();
                 cache.delete(key);
                 let total=bytes;
                 for(const [k,v] of cache)if(v.expires<=now)cache.delete(k);else total+=v.bytes;
-                for(const [k,v] of cache){if(total<=64*1024*1024&&cache.size<96)break;cache.delete(k);total-=v.bytes;}
+                for(const [k,v] of cache){if(total<=112*1024*1024&&cache.size<160)break;cache.delete(k);total-=v.bytes;}
                 cache.set(key,{value,bytes,expires:freshness.expires});
             }
         }

@@ -52,7 +52,7 @@ it('report integration shares actual reader work only within one report instance
  const reader:Reader={async rows<T extends Row>(){reads++;return await gate.promise as T[];},async close(){}};
  const first=reports(reader),other=reports(reader);
  const a=first.videos({keyword:'AI'}),b=first.videos({keyword:'AI'});
- await Promise.resolve();expect(reads).toBe(1);gate.resolve([]);await Promise.all([a,b]);
+ await new Promise(resolve=>setImmediate(resolve));expect(reads).toBe(1);gate.resolve([]);await Promise.all([a,b]);
  await first.videos({keyword:'AI'});expect(reads).toBe(1);
  await other.videos({keyword:'AI'});expect(reads).toBe(2);
  await first.videos({keyword:'AI',days:'1'});expect(reads).toBe(3);
